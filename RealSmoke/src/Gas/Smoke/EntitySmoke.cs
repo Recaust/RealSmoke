@@ -1,0 +1,395 @@
+using System;
+using RealSmoke.Config;
+using Vintagestory.API.Client;
+using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
+using Vintagestory.API.MathTools;
+using Vintagestory.API.Server;
+
+namespace RealSmoke;
+
+public class EntitySmoke : EntityGasBase
+{
+    // constants
+    public override float Density => 1.3f;
+    public override float SpecificHeat => 1.5f;
+    public override float DragCoefficient => 0.8f;
+    
+    private const int MAX_TEMP = 300;
+    private const int VHIGH_TEMP = 220;
+    private const int SINK_THRESHOLD = 70;
+    private const int DISSIPATION_THRESHOLD = 2;
+    
+    // ticking
+    private static float TICK_WAIT = 0.5f; // ticks per second
+    private float sinceLastTick = 0;
+    private static float BASE_TICK_WAIT = 0.1f; // base entity ticks (essentially physics ticks)
+    private float sinceLastServerBaseTick = 0;
+    private float sinceLastClientBaseTick = 0;
+    private static float particleFrequency = 0.9f;
+    protected float sinceLastParticles = 0.75f;
+    private float sinceLastDissipation = 0;
+    private float sinceLastSpread = 0;
+    
+    // client despawning
+    private float _clientLastKnownLifetime = 0;
+    private int _noServerUpdateCount = 0;
+    private bool _clientDespawned = false;
+    
+    // other variables
+    public EntitySmoke LastAffectedSmokeEntity = null;
+    
+    public float CarbonContent
+    {
+        get => WatchedAttributes.GetFloat("carbonContent", 0);
+        protected set
+        {
+            WatchedAttributes.SetFloat("carbonContent", GameMath.Clamp(value, 0, 1));
+            WatchedAttributes.MarkPathDirty("carbonContent");
+        }
+    }
+
+    public float MoistureContent
+    {
+        get => WatchedAttributes.GetFloat("moistureContent", 0);
+        protected set
+        {
+            WatchedAttributes.SetFloat("moistureContent", GameMath.Clamp(value, 0, 1));
+            WatchedAttributes.MarkPathDirty("moistureContent");
+        }
+    }
+
+    public float UnburntContent
+    {
+        get => WatchedAttributes.GetFloat("unburntContent", 0);
+        protected set
+        {
+            WatchedAttributes.SetFloat("unburntContent", GameMath.Clamp(value, 0, 1));
+            WatchedAttributes.MarkPathDirty("unburntContent");
+        }
+    }
+
+    public bool Despawning
+    {
+        get => WatchedAttributes.GetBool("despawning", false);
+        protected set => WatchedAttributes.SetBool("despawning", value);
+    }
+
+    public float Lifetime
+    {
+        get => WatchedAttributes.GetFloat("lifetime", 0);
+        protected set
+        {
+            WatchedAttributes.SetFloat("lifetime", Math.Max(1, value));
+            WatchedAttributes.MarkPathDirty("lifetime");
+        }
+    }
+
+    private ICoreServerAPI _sapi;
+    private ICoreClientAPI _capi;
+    
+    public EntitySmoke()
+    {
+        Code = new AssetLocation("realsmoke:smoke");
+    }
+    
+    public override void Initialize(EntityProperties properties, ICoreAPI api, long InChunkIndex3d)
+    {
+        Properties = properties;
+        
+        base.Initialize(properties, api, InChunkIndex3d);
+
+        CollisionBox = new Cuboidf(-0.005f, 0f, -0.005f, 0.005f, 0.01f, 0.005f);
+        SelectionBox = new Cuboidf(-0.5f, 0f, -0.5f, 0.5f, 1f, 0.5f);
+        
+        _sapi = api as ICoreServerAPI;
+        if (api is ICoreServerAPI)
+        {
+            SmokeUtils.SmokeEntityCount++;
+            // if (SmokeUtils.SmokeEntityCount % 200 == 0)
+            //     _sapi.World.Logger.Event("count:" + SmokeUtils.SmokeEntityCount);
+            SimulationRange = RealSmokeConfig.Instance.MaxSmokeDistanceToPlayer;
+        }
+        _capi = api as ICoreClientAPI;
+    }
+    
+    // Called every 1/75 second
+    public override void OnGameTick(float deltaTime)
+    {
+        if (Despawning) return;
+        
+        if (Api.Side == EnumAppSide.Server)
+        {
+            if ( ! RealSmokeConfig.Instance.Enabled)
+            {
+                Despawn();
+                return;
+            }
+            
+            sinceLastServerBaseTick += deltaTime;
+            if (sinceLastServerBaseTick > BASE_TICK_WAIT)
+            {
+                base.OnGameTick(sinceLastServerBaseTick);   
+                sinceLastServerBaseTick = 0;
+            }
+            
+            sinceLastTick += deltaTime;
+            if (sinceLastTick < TICK_WAIT) return;
+            deltaTime = sinceLastTick;
+            sinceLastTick = 0;
+            sinceLastDissipation += deltaTime;
+            sinceLastSpread += deltaTime;
+            Lifetime += deltaTime;
+            
+            if (Dissipate())
+            {
+                return;
+            };
+
+            // climate could be null because the entity is ticking while outside the loaded world
+            ClimateCondition climate = World.BlockAccessor.GetClimateAt(ServerPos.AsBlockPos);
+            if (climate != null)
+            {
+                EnvironmentTemperature = climate.Temperature;
+            }
+            
+            ApplyEnvironmentalHeatOrCold(deltaTime);
+
+            LoseCarbon(deltaTime);
+
+            AffectOtherSmoke();
+
+            if (LastAffectedSmokeEntity != null)
+            {
+                sinceLastSpread = 0;
+            } else {
+                Spread();
+            }
+        }
+        else if (Api.Side == EnumAppSide.Client)
+        {
+            if (!RealSmokeConfig.Instance.Enabled || _clientDespawned) return; 
+            
+            sinceLastClientBaseTick += deltaTime;
+            if (sinceLastClientBaseTick > BASE_TICK_WAIT)
+            {
+                base.OnGameTick(sinceLastClientBaseTick);   
+                sinceLastClientBaseTick = 0;
+            }
+            
+            sinceLastParticles += deltaTime;
+            OnClientTick(deltaTime);
+        }
+    }
+
+    private bool AffectOtherSmoke()
+    {
+        if (LastAffectedSmokeEntity != null)
+        {
+            if ( ! LastAffectedSmokeEntity.Despawning
+                 && _sapi.World.IsFullyLoadedChunk(LastAffectedSmokeEntity.ServerPos.AsBlockPos)
+                 && MergeOrRepel(LastAffectedSmokeEntity, false))
+            {
+                LastAffectedSmokeEntity.LastAffectedSmokeEntity = this;
+                return true;
+            }
+
+            LastAffectedSmokeEntity = null;
+        }
+        
+        EntitySmoke nearest = (EntitySmoke) SmokeUtils.GetNearbySmokeEntity(
+            _sapi.World, ServerPos.XYZ, SmokeUtils.SMOKE_INFLUENCE_RANGE, SmokeUtils.SMOKE_INFLUENCE_RANGE,
+            e => e is EntitySmoke && e != this);
+        
+        if (nearest != null && ! nearest.Despawning && _sapi.World.IsFullyLoadedChunk(nearest.ServerPos.AsBlockPos))
+        {
+            MergeOrRepel(nearest, AllowedToMerge() && nearest.AllowedToMerge());
+            LastAffectedSmokeEntity = nearest;
+            nearest.LastAffectedSmokeEntity = this;
+            return true;
+        }
+
+        return false;
+    }
+
+    private void LoseCarbon(float deltaTime)
+    {
+        // loses carbon faster when temperature is lower, since carbon drops away from the smoke
+        float priorCarbon = CarbonContent;
+        CarbonContent /= (MathF.Pow(
+            1 + 0.25f * GameMath.Clamp(Temperature, SINK_THRESHOLD, MAX_TEMP) / MAX_TEMP,
+            deltaTime));
+        UnburntContent += (priorCarbon - CarbonContent) * Math.Min(0.8f, 0.8f - Temperature / 600);
+    }
+
+    private void OnClientTick(float deltaTime)
+    {
+        if (sinceLastParticles > particleFrequency)
+        {
+            SpawnSmokeParticles((World.Rand.NextDouble() - 0.5) * 0.3);
+            sinceLastParticles = 0;
+            
+            // indicates that the entity is no longer known to the server
+            if (Math.Abs(Lifetime - _clientLastKnownLifetime) < 0.0001)
+            {
+                _noServerUpdateCount++;
+                if (_noServerUpdateCount > 5)
+                {
+                    _clientDespawned = true;
+                }
+            }
+            else
+            {
+                _noServerUpdateCount = 0;
+            }
+            
+            _clientLastKnownLifetime = Lifetime;
+        }
+
+
+    }
+
+    private void Spread()
+    {
+        if (sinceLastSpread < 3 || ! Outside) return;
+
+        bool resetLastSpread = false;
+        while (Amount > DISSIPATION_THRESHOLD * 2 && World.Rand.NextDouble() * sinceLastSpread * Amount / MaxAmount > 0.6)
+        {
+            int amountToTransfer = Amount / 3;
+            EntitySmoke targetEntity = new EntitySmoke();
+            targetEntity.ServerPos = new EntityPos().SetFrom(ServerPos);
+            RemoveGas(targetEntity.TransferGas(ref amountToTransfer, Temperature));
+            targetEntity.Lifetime = Lifetime;
+            targetEntity.CarbonContent = CarbonContent;
+            targetEntity.MoistureContent = MoistureContent;
+            targetEntity.sinceLastSpread = sinceLastSpread;
+        
+            World.SpawnEntity(targetEntity);
+            Repel(targetEntity);
+            
+            targetEntity.WatchedAttributes.MarkAllDirty();
+            
+            resetLastSpread = true;
+        }
+        
+        if (resetLastSpread) sinceLastSpread = 0;
+    }
+    
+    private bool Dissipate()
+    {
+        if (Amount <= DISSIPATION_THRESHOLD)
+        {
+            Despawn();
+            return true;
+        }
+
+        if (SmokeUtils.SmokeEntityCount < 0.8 * RealSmokeConfig.Instance.MaxSmokeEntities)
+        {
+            if (World.BlockAccessor.GetDistanceToRainFall(ServerPos.AsBlockPos, 2, 1) > 0 && World.Rand.NextDouble() < 0.7)
+                return false;
+
+            if (LastAffectedSmokeEntity != null && World.Rand.NextDouble() < 0.7)
+                return false;
+
+            if (World.Rand.NextDouble() * sinceLastDissipation * RealSmokeConfig.Instance.DissipationRate < 0.3)
+                return false;
+        }
+        
+        sinceLastDissipation = 0;
+        float allowedEntityRatio = SmokeUtils.SmokeEntityCount / (float) RealSmokeConfig.Instance.MaxSmokeEntities;
+        int excessiveSmokeReduction = (int)Math.Ceiling((Math.Exp(allowedEntityRatio) - 1));
+        
+        RemoveGas(1 + excessiveSmokeReduction);
+        
+        return false;
+    }
+    
+    public bool AllowedToMerge()
+    {
+        return Amount < 32 && sinceLastSpread > 3 && ! Outside;
+    }
+    
+    public int TransferGas(ref int receivable, float temperature, float carbonContent, float moistureContent, float unburntContent)
+    {
+        int transferAmount = TransferGas(ref receivable, temperature);
+        CarbonContent = (carbonContent * transferAmount + CarbonContent * (Amount - transferAmount))
+                             / Amount;
+        MoistureContent = (moistureContent * transferAmount + MoistureContent * (Amount - transferAmount))
+                             / Amount;
+        UnburntContent = (unburntContent * transferAmount + UnburntContent * (Amount - transferAmount))
+                          / Amount;
+
+        return transferAmount;
+    }
+    
+    public int TransferGasLimited(ref int receivable, int temperature, int limit, float carbonContent, float moistureContent, float unburntContent)
+    {
+        int transferAmount = TransferGasLimited(ref receivable, temperature, limit);
+        CarbonContent = (carbonContent * transferAmount + CarbonContent * (Amount - transferAmount))
+                        / Amount;
+        MoistureContent = (moistureContent * transferAmount + MoistureContent * (Amount - transferAmount))
+                          / Amount;
+        UnburntContent = (unburntContent * transferAmount + UnburntContent * (Amount - transferAmount))
+                         / Amount;
+        
+        return transferAmount;
+    }
+
+    public void Despawn()
+    {
+        Despawning = true;
+        _sapi.World.DespawnEntity(this, new EntityDespawnData());
+    }
+    
+    public override void OnEntityDespawn(EntityDespawnData despawn)
+    {
+        Despawning = true;
+        if (_sapi != null)
+        {
+            SmokeUtils.SmokeEntityCount = Math.Max(0, SmokeUtils.SmokeEntityCount - 1);
+        }
+        base.OnEntityDespawn(despawn);
+    }
+    
+    // TODO:
+    // spread out timing of particles
+    // velocityevolve - slow down particles
+    // add wind effect to particles
+    private void SpawnSmokeParticles(double variance)
+    {
+        if (double.IsNaN(SidedPos.Motion.X) || double.IsNaN(SidedPos.Motion.Y) || double.IsNaN(SidedPos.Motion.Z))
+        {
+            return;
+        }
+        Vec3d motion = SidedPos.Motion;
+        float temperature = Temperature;
+        float envTemperature = EnvironmentTemperature;
+        int amount = Amount;
+        float life = Lifetime;
+        
+        int randomizedTemp = GameMath.Clamp((int)(temperature * (1 + variance)), 0, MAX_TEMP);
+        float buoyancy = Buoyancy(temperature, envTemperature, Density);
+        float sizeModifier = GameMath.Clamp(64 / (1 + temperature) * (8f * amount / MaxAmount) + life * 0.05f, 0f, 1f) * 0.45f;
+        float sizeEvolveModifier = GameMath.Clamp(life * 0.15f, 0, 1f);
+        if ( ! Outside ) sizeEvolveModifier = 0;
+        
+        NatFloat emberRedness = NatFloat.createUniform(27f * randomizedTemp / MAX_TEMP, 12);
+        NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.002f * (randomizedTemp - VHIGH_TEMP)), 0.18f);
+        
+        Vec3d wind = GetBehavior<EntityBehaviorGasPhysics>().lastWindSpeed;
+        
+        AdvancedParticleProperties[] emberParticles = Particles.CreateEmberParticles(motion, buoyancy, emberRedness, emberQuantity);
+        AdvancedParticleProperties[] smokeParticles = Particles.CreateSmokeParticles(
+            MoistureContent, CarbonContent, UnburntContent, motion, sizeModifier,
+            sizeEvolveModifier, life, temperature, wind, buoyancy, emberParticles);
+        
+        float amountModifier = (float) Math.Pow(amount / (float) MaxAmount, 2 / 3f);
+        int particleCount = (int)(0.1 + 2 * amountModifier);
+        
+        AdvancedParticleProperties pilotParticle = Particles.CreatePilotParticles(motion, smokeParticles, particleCount);
+        pilotParticle.basePos.Set(SidedPos.X, SidedPos.Y, SidedPos.Z);
+        
+        _capi.World.SpawnParticles(pilotParticle);
+    }
+}

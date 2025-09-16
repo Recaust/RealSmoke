@@ -1,0 +1,7 @@
+Releases
+RealSmoke/bin
+RealSmoke/obj
+CakeBuild/bin
+CakeBuild/obj
+Directory.Build.props
+.idea

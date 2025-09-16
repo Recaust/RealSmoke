@@ -1,0 +1,7 @@
+[
+  {
+    "file": "game:blocktypes/wood/firepit.json",
+    "op": "remove",
+    "path": "/particlePropertiesByType/firepit-lit/1"
+  }
+]
