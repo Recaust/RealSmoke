@@ -33,4 +33,7 @@ public class RealSmokeConfig
     
     [DefaultValue(true)]
     public bool Asphyxiation { get; set; } = true;
+
+    [DefaultValue(false)]
+    public bool DisableSmallEmitters { get; set; } = false;
 }

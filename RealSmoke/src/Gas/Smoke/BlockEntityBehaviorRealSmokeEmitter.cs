@@ -14,7 +14,6 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
     private static int globalTickOffset = 0;
     
     private const int TICK_FREQ = 1;
-    private const int MIN_VENT_AMOUNT = 4;
 
     // Instance-specific functions created from cached factories
     private Func<bool> _isSmoking;
@@ -116,6 +115,8 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         if ( ! RealSmokeConfig.Instance.Enabled) return;
         
         if ( ! _sapi.World.IsFullyLoadedChunk(Pos) || ! IsNearPlayer()) return;
+
+        if (RealSmokeConfig.Instance.DisableSmallEmitters && _baseSmokeProduction <= 2) return;
         
         _settingsCheckTimer += deltaTime;
         if (_settingsCheckTimer > _settingsCheckInterval)
@@ -136,12 +137,12 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         {
             if (_multiVent)
             {
-                if (StoredSmoke > Math.Max(MIN_VENT_AMOUNT * 24, _smokeProduction * 24))
+                if (StoredSmoke > Math.Max(SmokeUtils.MIN_VENT_AMOUNT * 24, _smokeProduction * 24))
                 {
                     _extinguish?.Invoke();
                 }
             }
-            else if (StoredSmoke > Math.Max(MIN_VENT_AMOUNT * 8, _smokeProduction * 8))
+            else if (StoredSmoke > Math.Max(SmokeUtils.MIN_VENT_AMOUNT * 8, _smokeProduction * 8))
             {
                 _extinguish?.Invoke();
             }
@@ -151,10 +152,10 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
     private void ReleaseSmoke()
     {
         if (StoredSmoke < GameMath.Clamp(
-                _smokeProduction * 2, MIN_VENT_AMOUNT, SmokeUtils.SMOKE_PER_BLOCK / 2)) return;
+                _smokeProduction * 2, SmokeUtils.MIN_VENT_AMOUNT, SmokeUtils.SMOKE_PER_BLOCK / 2)) return;
 
         if (_multiVent && StoredSmoke < GameMath.Clamp(
-                _smokeProduction * 6, MIN_VENT_AMOUNT * 3, SmokeUtils.SMOKE_PER_BLOCK))
+                _smokeProduction * 6, SmokeUtils.MIN_VENT_AMOUNT * 3, SmokeUtils.SMOKE_PER_BLOCK))
         {
             if (_sapi.World.Rand.NextDouble() < 0.4)
             {
@@ -170,6 +171,18 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         EstimateSmokeContents(smokeTemp);
         
         BlockPos targetPos = Pos.UpCopy(_ventAboveHeight);
+
+        // Prefer to vent toward chimney
+        if (_canVentSideways)
+        {
+            if (_chimneyRecheckTimer >= CHIMNEY_CHECK_INTERVAL)
+            {
+                _chimneyRecheckTimer = 0;
+                AdjacentChimneySearch();
+            }
+
+            TryVentTowardChimney(smokeTemp, ref amountToVent);
+        }
         
         // Try direct placement above
         if (_multiVent)
@@ -179,14 +192,15 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
                 (int)Math.Ceiling(amountToVent / 3f),
                 _carbonContent, _moistureContent,ref amountToVent);
         }
-        else {
+        else
+        {
             SmokeUtils.TryVentSmoke(
                      _ba, _sapi, Pos, targetPos, smokeTemp,
                      _carbonContent, _moistureContent,ref amountToVent);
         }
 
         // Try sideways venting
-        if (amountToVent >= MIN_VENT_AMOUNT)
+        if (amountToVent >= SmokeUtils.MIN_VENT_AMOUNT)
         {
             if (_canVentSideways)
             {
@@ -200,7 +214,19 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
 
         StoredSmoke += amountToVent;
     }
-    
+
+    private void TryVentTowardChimney(int smokeTemp, ref int releasable)
+    {
+        if (_chimneyDirection != null)
+        {
+            if ( ! SmokeUtils.TryVentSmoke(_ba, _sapi, Pos, _chimneyDirection, smokeTemp,
+                    _carbonContent, _moistureContent, ref releasable))
+            {
+                _chimneyDirection = null;
+            }
+        }
+    }
+
     private void TryVentFront(BlockPos pos, int smokeTemp, ref int releasable)
     {
         BlockFacing facing = BlockFacing.FromCode(Block.Variant["side"]) ??
@@ -213,21 +239,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
     private static readonly BlockFacing[] directions = { BlockFacing.EAST, BlockFacing.WEST, BlockFacing.NORTH, BlockFacing.SOUTH };
     private void TryVentSideways(int smokeTemp, ref int releasable)
     {
-        if (_chimneyRecheckTimer >= CHIMNEY_CHECK_INTERVAL)
-        {
-            _chimneyRecheckTimer = 0;
-            AdjacentChimneySearch();
-        }
-        
-        if (_chimneyDirection != null) {
-            if ( ! SmokeUtils.TryVentSmoke(_ba, _sapi, Pos, _chimneyDirection, smokeTemp,
-                    _carbonContent, _moistureContent, ref releasable) )
-            {
-                _chimneyDirection = null;
-            }
-        }
-        
-        if (releasable <= MIN_VENT_AMOUNT) return;
+        if (releasable <= SmokeUtils.MIN_VENT_AMOUNT) return;
         
         // Fisher-Yates shuffle in-place on a copy of indices
         Span<int> indices = stackalloc int[4] { 0, 1, 2, 3 };
@@ -241,7 +253,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         {
             SmokeUtils.TryVentSmoke(_ba, _sapi, Pos, Pos.AddCopy(directions[idx]), smokeTemp,
                 _carbonContent, _moistureContent, ref releasable);
-            if (releasable <= MIN_VENT_AMOUNT) return;
+            if (releasable < SmokeUtils.MIN_VENT_AMOUNT) return;
         }
     }
 

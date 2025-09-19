@@ -145,6 +145,7 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
         {
             case "below": return pos.DownCopy(distance);
             case "above": return pos.UpCopy(distance);
+            case "within": return pos;
         }
 
         // Relative facings depend on block’s facing variant

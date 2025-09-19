@@ -1,5 +1,6 @@
 using System;
 using RealSmoke.Config;
+using Vintagestory.API.Client;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Datastructures;
@@ -11,12 +12,12 @@ namespace RealSmoke;
 
 public class EntityBehaviorAsphyxiate : EntityBehavior
 {
-    private float _tickTime = 3;
-    private float _inGasTickTime = 0.5f;
+    private const float _tickTime = 3;
+    private const float _inGasTickTime = 0.5f;
     private float _accumulatedTickTime = 0;
     private float _timeOutOfGas = 0;
     private bool _isInGas = false;
-    private float _coughDelay = 2;
+    private const float _coughDelay = 7f;
     private float _sinceLastCough = 0;
     private bool _tookAir = false;
     private bool _secondCheck = false;
@@ -118,7 +119,32 @@ public class EntityBehaviorAsphyxiate : EntityBehavior
         if (_sinceLastCough > _coughDelay)
         {
             entity.talkUtil.Talk(EnumTalkType.Hurt2);
+            // PlayCoughSound(entity);
+            
             _sinceLastCough = 0;
+        }
+    }
+    
+    public void PlayCoughSound(EntityPlayer entity)
+    {
+        var coughPattern = new (float pitch, float volume, int delay)[]
+        {
+            (2.6f, 0.5f, 0),
+            (1.7f, 0.6f, 500)
+        };
+    
+        foreach (var (pitch, volume, delay) in coughPattern)
+        {
+            entity.World.RegisterCallback((dt) => {
+                entity.World.PlaySoundAt(
+                    entity.talkUtil.soundName,
+                    entity,
+                    dualCallByPlayer: null,
+                    pitch: pitch,
+                    range: 8f,
+                    volume: volume
+                );
+            }, delay);
         }
     }
 
@@ -146,6 +172,13 @@ public class EntityBehaviorAsphyxiate : EntityBehavior
         _timeOutOfGas = 0;
         _sinceLastCough = 0;
         _accumulatedTickTime = 0;
+    }
+
+    public override void OnEntityLoaded()
+    {
+        Reset();
+        
+        base.OnEntityLoaded();
     }
 
     public override void OnEntityDeath(DamageSource damageSourceForDeath)

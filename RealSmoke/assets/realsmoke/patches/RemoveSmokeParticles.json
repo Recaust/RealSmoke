@@ -3,5 +3,10 @@
     "file": "game:blocktypes/wood/firepit.json",
     "op": "remove",
     "path": "/particlePropertiesByType/firepit-lit/1"
+  },
+  {
+    "file": "game:blocktypes/charcoalpit.json",
+    "op": "remove",
+    "path": "/particleProperties/0"
   }
 ]

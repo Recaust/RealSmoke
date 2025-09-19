@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 
@@ -48,7 +49,8 @@ public static class Particles
             PosOffset = new NatFloat[3]
             {
                 NatFloat.createUniform(-Math.Sign(motion.X) * 0.1f, 0f),
-                NatFloat.createUniform(-Math.Sign(motion.Y) * 0.1f, 0f),
+                // NatFloat.createUniform(-0.15f, 0f),
+                NatFloat.createUniform(-Math.Sign(motion.Y) * 0.1f - 0.14f, 0f),
                 NatFloat.createUniform(-Math.Sign(motion.Z) * 0.1f, 0f)
             },
             GravityEffect = ZERO,
@@ -80,21 +82,24 @@ public static class Particles
         float zVelocity = (float) GameMath.Clamp(motion.Z, -0.4, 0.4);
         
         float steamSize = sizeModifier;
-        float steamSizeEvolveModifier = 1f + (2f * sizeModifier);
-        float steamBrightness = 145;
-        float steamAlpha = GameMath.Clamp(60 + (250 - temperature) / 2.6f, 60, 130);
-        float steamQuantity = moistureContent * 12 * GameMath.Clamp(life / 8, 0.5f, 1);
+        float steamSizeEvolveModifier = 1f + (1.5f * sizeModifier);
+        float steamBrightness = 150;
+        float steamAlpha = GameMath.Clamp(60 + (250 - temperature) / 2.6f, 60, 125);
+        float steamQuantity = moistureContent * 10 * GameMath.Clamp(life / 8, 0.5f, 1);
         
         float carbonSize = carbonContent * 0.2f + 2 * sizeModifier + 2 * sizeEvolveModifier;
         float carbonBrightness = (100 / GameMath.Clamp(3 * carbonContent, 1, 3));
         float carbonAlpha = 180 * carbonContent * GameMath.Clamp(life / 2, 0.6f,  1);
-        float carbonQuantity = carbonContent * 12;
+        float carbonQuantity = carbonContent * 10;
         
         float unburntSize = sizeModifier;
-        float unburntSizeEvolveModifier = 1f + (1.5f * sizeModifier);
+        float unburntSizeEvolveModifier = 1f + (1.2f * sizeModifier);
         float unburntBrightness = 115;
         float unburntAlpha = 105 * GameMath.Clamp(life * 0.2f, 0.4f, 1);
-        float unburntQuantity = unburntContent * 12 * GameMath.Clamp(life / 10, 0.5f, 1);
+        float unburntQuantity = unburntContent * 10 * GameMath.Clamp(life / 10, 0.5f, 1);
+
+        EvolvingNatFloat evolvingSteamAlpha = CustomEvolvingNatFloat.CreateSinusoidal(steamAlpha, 1);
+        EvolvingNatFloat evolvingUnburntAlpha = CustomEvolvingNatFloat.CreateSinusoidal(unburntAlpha, 1);
         
         return new AdvancedParticleProperties[3]
         {
@@ -112,20 +117,13 @@ public static class Particles
                 GravityEffect = NatFloat.createUniform(-buoyancy / 12000, buoyancy / 18000),
                 Velocity = new NatFloat[3]
                 {
-                    NatFloat.createUniform(xVelocity + (float) wind.X, 0.25f + xVelocity / 4),
-                    NatFloat.createUniform(yVelocity, yVelocity * 0.3f + buoyancy / 200 / 2),
-                    NatFloat.createUniform(zVelocity + (float) wind.Z, 0.25f + zVelocity / 4)
-                },  
-                PosOffset = new NatFloat[3]
-                {
-                    NatFloat.createUniform(0f, 0.05f + sizeEvolveModifier / 1.5f),
-                    NatFloat.createUniform(0f, 0.05f + sizeEvolveModifier / 1.5f),
-                    NatFloat.createUniform(0f, 0.05f + sizeEvolveModifier / 1.5f)
+                    NatFloat.createUniform(xVelocity + (float) wind.X, 0.05f + sizeModifier + xVelocity / 3),
+                    NatFloat.createUniform(yVelocity, 0.05f + sizeModifier + yVelocity * 0.3f + buoyancy / 200 / 2),
+                    NatFloat.createUniform(zVelocity + (float) wind.Z, 0.05f + sizeModifier + zVelocity / 3)
                 },
                 Quantity = NatFloat.createUniform(steamQuantity, steamQuantity / 4),
                 SizeEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, steamSizeEvolveModifier + sizeEvolveModifier),
-                // opacity must be decreased more rapidly than sqrt because particles blink when alpha is near zero
-                OpacityEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, (int) -(MathF.Sqrt(steamAlpha * 1.4f))),
+                OpacityEvolve = evolvingSteamAlpha,
                 DieInLiquid = true,
                 Bounciness = 0.2f,
                 ParticleModel = EnumParticleModel.Quad,
@@ -149,15 +147,9 @@ public static class Particles
                 GravityEffect = NatFloat.createUniform(-buoyancy / 12000 + 0.01f, buoyancy / 18000),
                 Velocity = new NatFloat[3]
                 {
-                    NatFloat.createUniform(xVelocity + (float) wind.X, 0.25f + xVelocity / 4),
-                    NatFloat.createUniform(yVelocity, yVelocity * 0.3f + buoyancy / 200 / 2),
-                    NatFloat.createUniform(zVelocity + (float) wind.Z, 0.25f + zVelocity / 4)
-                },  
-                PosOffset = new NatFloat[3]
-                {
-                    NatFloat.createUniform(0f, sizeEvolveModifier / 2),
-                    NatFloat.createUniform(0f, sizeEvolveModifier / 2),
-                    NatFloat.createUniform(0f, sizeEvolveModifier / 2)
+                    NatFloat.createUniform(xVelocity + (float) wind.X, 0.05f + sizeModifier + xVelocity / 3),
+                    NatFloat.createUniform(yVelocity, 0.05f + sizeModifier + yVelocity * 0.3f + buoyancy / 200 / 2),
+                    NatFloat.createUniform(zVelocity + (float) wind.Z, 0.05f + sizeModifier + zVelocity / 3)
                 },
                 Quantity = NatFloat.createUniform(carbonQuantity, carbonQuantity / 4),
                 SizeEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, -MathF.Sqrt(carbonSize)),
@@ -187,20 +179,13 @@ public static class Particles
                 GravityEffect = NatFloat.createUniform(-buoyancy / 12000, buoyancy / 18000),
                 Velocity = new NatFloat[3]
                 {
-                    NatFloat.createUniform(xVelocity + (float) wind.X, 0.25f + xVelocity / 4),
-                    NatFloat.createUniform(yVelocity, yVelocity * 0.3f + buoyancy / 200 / 2),
-                    NatFloat.createUniform(zVelocity + (float) wind.Z, 0.25f + zVelocity / 4)
-                },  
-                PosOffset = new NatFloat[3]
-                {
-                    NatFloat.createUniform(0f, 0.05f + sizeEvolveModifier / 1.5f),
-                    NatFloat.createUniform(0f, 0.05f + sizeEvolveModifier / 1.5f),
-                    NatFloat.createUniform(0f, 0.05f + sizeEvolveModifier / 1.5f)
+                    NatFloat.createUniform(xVelocity + (float) wind.X, 0.05f + sizeModifier + xVelocity / 3),
+                    NatFloat.createUniform(yVelocity, 0.05f + sizeModifier + yVelocity * 0.3f + buoyancy / 200 / 2),
+                    NatFloat.createUniform(zVelocity + (float) wind.Z, 0.05f + sizeModifier + zVelocity / 3)
                 },
                 Quantity = NatFloat.createUniform(unburntQuantity, unburntQuantity / 4),
                 SizeEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, unburntSizeEvolveModifier + sizeEvolveModifier),
-                // opacity must be decreased more rapidly than sqrt because particles blink when alpha is near zero
-                OpacityEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, (int) -(MathF.Sqrt(unburntAlpha * 1.4f))),
+                OpacityEvolve = evolvingUnburntAlpha,
                 DieInLiquid = true,
                 Bounciness = 0.2f,
                 ParticleModel = EnumParticleModel.Quad,
@@ -251,5 +236,60 @@ public static class Particles
                 LifeLength = NatFloat.createUniform(0.2f, 0.2f)
             }
         };
+    }
+}
+
+public static class CustomEvolvingNatFloat
+{
+    // Pick an unused slot in the transfuncs array. Original goes 0..11 but has 20 slots
+    private static readonly int CUSTOM_INDEX = 18;
+    private static bool registered = false;
+
+    public static EvolvingNatFloat Create(System.Func<float, float, float, float> transform, float factor, float? maxValue = null)
+    {
+        Register(transform);
+
+        var enf = new EvolvingNatFloat((EnumTransformFunction)CUSTOM_INDEX, factor);
+
+        if (maxValue.HasValue)
+        {
+            var method = typeof(EvolvingNatFloat).GetMethod("setMax", BindingFlags.NonPublic | BindingFlags.Instance);
+            method.Invoke(enf, new object[] { maxValue });
+        }
+
+        return enf;
+    }
+
+    private static void Register(System.Func<float, float, float, float> transform)
+    {
+        if (registered) return;
+
+        var field = typeof(EvolvingNatFloat).GetField("transfuncs", BindingFlags.NonPublic | BindingFlags.Static);
+        var arr = (Delegate[])field.GetValue(null);
+
+        // Register the transform function
+        arr[CUSTOM_INDEX] = (TransformFunction)((first, factor, seq) =>
+        {
+            float val = transform(first, factor, seq);
+            return val;
+        });
+
+        registered = true;
+    }
+
+    // sinusoidal 0 -> max -> 0
+    public static EvolvingNatFloat CreateSinusoidal(float maximumValue, float frequency = 1f)
+    {
+        return Create(
+            (first, factor, seq) =>
+            {
+                double progress = seq * frequency;
+                double wave = Math.Sin(Math.PI * progress);
+                if (wave < 0) wave = 0;
+                return (float)(wave * maximumValue);
+            },
+            factor: frequency,
+            maxValue: maximumValue
+        );
     }
 }

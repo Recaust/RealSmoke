@@ -352,10 +352,6 @@ public class EntitySmoke : EntityGasBase
         base.OnEntityDespawn(despawn);
     }
     
-    // TODO:
-    // spread out timing of particles
-    // velocityevolve - slow down particles
-    // add wind effect to particles
     private void SpawnSmokeParticles(double variance)
     {
         if (double.IsNaN(SidedPos.Motion.X) || double.IsNaN(SidedPos.Motion.Y) || double.IsNaN(SidedPos.Motion.Z))
@@ -370,7 +366,7 @@ public class EntitySmoke : EntityGasBase
         
         int randomizedTemp = GameMath.Clamp((int)(temperature * (1 + variance)), 0, MAX_TEMP);
         float buoyancy = Buoyancy(temperature, envTemperature, Density);
-        float sizeModifier = GameMath.Clamp(64 / (1 + temperature) * (8f * amount / MaxAmount) + life * 0.05f, 0f, 1f) * 0.45f;
+        float sizeModifier = GameMath.Clamp(64 / (1 + temperature) * (10f * amount / MaxAmount) + life * 0.03f, 0f, 1f) * 0.45f;
         float sizeEvolveModifier = GameMath.Clamp(life * 0.15f, 0, 1f);
         if ( ! Outside ) sizeEvolveModifier = 0;
         

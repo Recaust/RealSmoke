@@ -12,6 +12,7 @@ public static class SmokeUtils
     public const int SMOKE_PER_BLOCK = 64;
     public static float SMOKE_INFLUENCE_RANGE = 0.7f;
     public static int SmokeEntityCount;
+    public const int MIN_VENT_AMOUNT = 4;
 
     public static void Init()
     {
@@ -74,17 +75,19 @@ public static class SmokeUtils
         return null;
     }
     
-        public static bool TryMultiVentSmoke(
-            IBlockAccessor ba,
-            ICoreServerAPI sapi,
-            BlockPos sourcePosition,
-            BlockPos targetBlockPosition,
-            int temperature,
-            int eachVentAmount,
-            float carbonContent,
-            float moistureContent,
-            ref int releasableSmoke)
+    // returns false if there was enough smoke to vent but venting did not complete
+    public static bool TryMultiVentSmoke(
+        IBlockAccessor ba,
+        ICoreServerAPI sapi,
+        BlockPos sourcePosition,
+        BlockPos targetBlockPosition,
+        int temperature,
+        int eachVentAmount,
+        float carbonContent,
+        float moistureContent,
+        ref int releasableSmoke)
     {
+        if (releasableSmoke < MIN_VENT_AMOUNT) return true;
         if (targetBlockPosition == null || ba.GetChunkAtBlockPos(targetBlockPosition) == null) return false;
         
         var blockAtPlacement = ba.GetBlock(targetBlockPosition);
@@ -116,14 +119,12 @@ public static class SmokeUtils
                     moistureContent,
                     CalculateUnburntContent(carbonContent, moistureContent));
 
-                return true;
+                return releasableSmoke < MIN_VENT_AMOUNT;
             }
             
             entityPosition.X -= (targetBlockPosition.X - sourcePosition.X) * 0.5 - 0.5;
-            entityPosition.Y += targetBlockPosition.Y < sourcePosition.Y + 1.75
-                ? 0.25
-                : -0.5;
-            entityPosition.Y -= (targetBlockPosition.Y - sourcePosition.Y) - 0.5;
+            entityPosition.Y = targetBlockPosition.Y - 0.25;
+            if (Math.Abs(targetBlockPosition.Y - sourcePosition.Y) < 0.1) entityPosition.Y += 1;
             entityPosition.Z -= (targetBlockPosition.Z - sourcePosition.Z) * 0.5 - 0.5;
 
             while (releasableSmoke > 0)
@@ -150,12 +151,13 @@ public static class SmokeUtils
                 sapi.World.SpawnEntity(targetEntity);
             }
 
-            return true;
+            return releasableSmoke < MIN_VENT_AMOUNT;
         }
 
         return false;
     }
     
+    // returns false if there was enough smoke to vent but venting did not complete
     public static bool TryVentSmoke(
         IBlockAccessor ba,
         ICoreServerAPI sapi,
@@ -166,6 +168,7 @@ public static class SmokeUtils
         float moistureContent,
         ref int releasableSmoke)
     {
+        if (releasableSmoke < MIN_VENT_AMOUNT) return true;
         if (targetBlockPosition == null || ba.GetChunkAtBlockPos(targetBlockPosition) == null) return false;
         
         var blockAtPlacement = ba.GetBlock(targetBlockPosition);
@@ -200,7 +203,7 @@ public static class SmokeUtils
                     moistureContent,
                     CalculateUnburntContent(carbonContent, moistureContent));
 
-                return true;
+                return releasableSmoke < MIN_VENT_AMOUNT;
             }
             
             // starts out closer to the source
@@ -223,7 +226,7 @@ public static class SmokeUtils
             
             sapi.World.SpawnEntity(targetEntity);
 
-            return true;
+            return releasableSmoke < MIN_VENT_AMOUNT;
         }
 
         return false;
