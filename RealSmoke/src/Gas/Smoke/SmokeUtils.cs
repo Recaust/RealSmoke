@@ -123,16 +123,16 @@ public static class SmokeUtils
             }
             
             entityPosition.X -= (targetBlockPosition.X - sourcePosition.X) * 0.5 - 0.5;
-            entityPosition.Y = targetBlockPosition.Y - 0.25;
+            entityPosition.Y = targetBlockPosition.Y - 0.35;
             if (Math.Abs(targetBlockPosition.Y - sourcePosition.Y) < 0.1) entityPosition.Y += 1;
             entityPosition.Z -= (targetBlockPosition.Z - sourcePosition.Z) * 0.5 - 0.5;
 
             while (releasableSmoke > 0)
             {
                 Vec3d thisEntityPosition = entityPosition.OffsetCopy(
-                    (sapi.World.Rand.NextDouble() - 0.5) * 0.75f,
+                    (sapi.World.Rand.NextDouble() - 0.5) * 0.9f,
                     0,
-                    (sapi.World.Rand.NextDouble() - 0.5) * 0.75f
+                    (sapi.World.Rand.NextDouble() - 0.5) * 0.9f
                     );
                 
                 EntitySmoke targetEntity = new EntitySmoke();
@@ -146,7 +146,7 @@ public static class SmokeUtils
                     CalculateUnburntContent(carbonContent, moistureContent));
                 
                 // give the smoke a kick-start
-                targetEntity.ServerPos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.5;
+                targetEntity.ServerPos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.35;
             
                 sapi.World.SpawnEntity(targetEntity);
             }
@@ -208,7 +208,7 @@ public static class SmokeUtils
             
             // starts out closer to the source
             entityPosition.X -= (targetBlockPosition.X - sourcePosition.X) * 0.5 - 0.5;
-            entityPosition.Y = targetBlockPosition.Y - 0.25;
+            entityPosition.Y = targetBlockPosition.Y - 0.35;
             if (Math.Abs(targetBlockPosition.Y - sourcePosition.Y) < 0.1) entityPosition.Y += 1;
             entityPosition.Z -= (targetBlockPosition.Z - sourcePosition.Z) * 0.5 - 0.5;
             
@@ -222,7 +222,7 @@ public static class SmokeUtils
                 CalculateUnburntContent(carbonContent, moistureContent));
             
             // give the smoke a kick-start
-            targetEntity.ServerPos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.5;
+            targetEntity.ServerPos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.35;
             
             sapi.World.SpawnEntity(targetEntity);
 
@@ -257,6 +257,6 @@ public static class SmokeUtils
 
     private static float CalculateUnburntContent(float carbonContent, float moistureContent)
     {
-        return 0.5f * (1 - (carbonContent + moistureContent));
+        return 0.75f * (1 - (carbonContent + moistureContent));
     }
 }
