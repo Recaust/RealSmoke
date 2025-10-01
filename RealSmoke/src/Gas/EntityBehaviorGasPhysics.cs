@@ -12,6 +12,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
 {
     public bool Ticking { get; set; }
     public Entity Entity => entity;
+    // using a larger collision box prevents the entity from hugging walls
     private const float collisionPadding = 0.03f;
     protected Vec3d newPos = new Vec3d();
     private static float windSpeedFreq = 0.5f;
@@ -52,8 +53,9 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
 
         Vec3d motionBeforeCollide = new Vec3d();
         motionBeforeCollide.Set(motion.X, motion.Y, motion.Z);
-        
-        if (_lastPosition != ZERO_VECTOR && _distanceTraveled < 0.04)
+
+        var teleported = false;
+        if (_lastPosition != ZERO_VECTOR && _distanceTraveled < 0.03)
         {
             motion.X += RandomMovement(dt * 1.5f);
             motion.Z += RandomMovement(dt * 1.5f);
@@ -62,7 +64,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
                 motion.X = RandomMovement(dt * 1.5f);
                 motion.Y = RandomMovement(dt);
                 motion.Z = RandomMovement(dt * 1.5f);
-                PreventTrapping(entityPosition, ref motion);
+                teleported = PreventTrapping(entityPosition, ref motion);
             }
         }
         else if ( entity.Collided )
@@ -73,11 +75,18 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         {
             ApplyWind(ref motion, dt);
         }
-        
-        // using a larger collision box prevents the entity from hugging walls
-        entity.CollisionBox.OmniGrowBy(EntityGasBase.CollisionSize);
-        collisionTester.ApplyTerrainCollision(entity, entityPosition, dt, ref newPos, 0.05f, 1f);
-        entity.CollisionBox.ShrinkBy(EntityGasBase.CollisionSize);
+
+        if ( ! teleported )
+        {
+            entity.CollisionBox.OmniGrowBy(collisionPadding);
+            collisionTester.ApplyTerrainCollision(entity, entityPosition, dt, ref newPos, 0.1f, 1f);
+            entity.CollisionBox.ShrinkBy(collisionPadding);
+        }
+        else
+        {
+            entity.CollidedVertically = false;
+            entity.CollidedHorizontally = false;
+        }
         
         entityPosition.Motion.Set(motion);
         
@@ -263,8 +272,8 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     
     private void PostCollisionMove(EntityPos pos, ref Vec3d motion)
     {
-        const float probeDistance = EntityGasBase.CollisionSize;
-        const float momentumShift = 0.2f;
+        const float probeDistance = EntityGasBase.CollisionSize + collisionPadding;
+        const float momentumShift = 0.3f;
         var candidates = GatherNearbyCollisionBoxes(entity.World.BlockAccessor, pos, probeDistance + 0.1);
    
         int xPosCollisions = 0, xNegCollisions = 0;
@@ -377,23 +386,22 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         }
     }
     
-    private void PreventTrapping(EntityPos currentPosition, ref Vec3d motion)
+    private bool PreventTrapping(EntityPos currentPosition, ref Vec3d motion)
     {
         const float probeDistance = EntityGasBase.CollisionSize;
         var nearbyCollisionBoxes = GatherNearbyCollisionBoxes(entity.World.BlockAccessor, currentPosition, probeDistance + 0.1);
         
         // If no motion, nothing to do
         if (motion.LengthSq() < 1e-6f)
-            return;
+            return false;
         
         // Normalize motion for direction probing
         Vec3d motionDir = motion.Normalize();
         Vec3d probePosition = currentPosition.XYZ + motionDir * probeDistance;
         
         // Check if there's a collision in the direction of motion
-        // if ( ! ProbableCollision(probePosition, collisionPadding))
         if ( ! Collides(nearbyCollisionBoxes, probePosition))
-            return;
+            return false;
         
         // Collision detected - find escape directions
         Vec3d bestEscapeDir = Vec3d.Zero;
@@ -403,72 +411,47 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         Vec3d wallAvoidanceForce = CalculateWallAvoidance(nearbyCollisionBoxes, currentPosition, motionDir);
         
         // Define probe directions prioritizing motion preservation
-        Vec3d[] probeDirections = GetOptimalProbeDirections(motionDir, wallAvoidanceForce);
+        Vec3d[] probeDirections = GetProbeDirections(motionDir, wallAvoidanceForce);
         
         foreach (Vec3d dir in probeDirections)
         {
             Vec3d testPos = currentPosition.XYZ + dir * probeDistance;
+            Vec3d farTestPos = currentPosition.XYZ + dir * probeDistance * 3;
             
-            // if ( ! ProbableCollision(testPos, collisionPadding))
             if ( ! Collides(nearbyCollisionBoxes, testPos))
             {
-                // Calculate how well this direction preserves original motion
-                float dotProduct = (float) dir.Dot(motionDir);
-                
-                if (dotProduct > bestDotProduct)
+                if ( ! Collides(nearbyCollisionBoxes, farTestPos))
                 {
-                    bestDotProduct = dotProduct;
-                    bestEscapeDir = dir;
-                    
-                    // if we found a good direction, stop searching
-                    if (dotProduct > 0.7f)
+                    if (((EntityGasBase)entity).Buoyancy() > 0 && dir.Y > 0.5f)
                         break;
+                    
+                    float dotProduct = (float) dir.Dot(motionDir);
+                
+                    if (dotProduct > bestDotProduct)
+                    {
+                        bestDotProduct = dotProduct;
+                        bestEscapeDir = dir;
+                    
+                        // if we found a good direction, stop searching
+                        if (dotProduct > 0.7f)
+                        {
+                            break;
+                        }
+                    }
+                    
                 }
             }
         }
         
-        // Modify motion vector if escape direction found
-        if (bestEscapeDir.LengthSq() > 0)
+        if (bestEscapeDir != Vec3d.Zero)
         {
-            float originalSpeed = (float) motion.Length();
-            
-            // Blend original motion with escape direction
-            // Higher blend factor preserves more momentum
-            float momentumPreservation = Math.Max(0.5f, bestDotProduct);
-            
-            // Combine escape direction with wall avoidance
-            Vec3d combinedAvoidance = bestEscapeDir;
-            if (wallAvoidanceForce.LengthSq() > 0)
-            {
-                // combinedAvoidance = (bestEscapeDir + wallAvoidanceForce.Normalize() * 0.7f).Normalize();
-                combinedAvoidance = (bestEscapeDir * 0.8f + wallAvoidanceForce * 0.2f).Normalize();
-            }
-            
-            Vec3d newDirection = (motion * momentumPreservation + combinedAvoidance * originalSpeed * (1.0f - momentumPreservation)).Normalize();
-            
-            // Apply speed reduction due to maneuvering
-            float speedReduction = 0.55f + (bestDotProduct * 0.3f);
-            
-            motion = newDirection * originalSpeed * speedReduction;
+            this.newPos = currentPosition.XYZ + bestEscapeDir * probeDistance;
+            return true;
         }
-        else
-        {
-            // No direct escape found, but check if wall avoidance can help
-            if (wallAvoidanceForce.LengthSq() > 0)
-            {
-                float originalSpeed = (float) motion.Length();
-                Vec3d normalizedWallForce = wallAvoidanceForce.Normalize();
-                Vec3d newDirection = (motionDir + normalizedWallForce * 0.5f).Normalize();
-                motion = newDirection * originalSpeed * 0.7f;
-            }
-            else
-            {
-                motion *= 0.5f;
-            }
-        }
+        return false;
     }
 
-    private Vec3d[] GetOptimalProbeDirections(Vec3d motionDir, Vec3d wallAvoidanceForce = default)
+    private Vec3d[] GetProbeDirections(Vec3d motionDir, Vec3d wallAvoidanceForce = default)
     {
         // Create probe directions that favor getting out of corners
         Vec3d[] directions = new Vec3d[7];
@@ -549,14 +532,13 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     {
         // Get perpendicular vector to check sides only
         Vec3d right = GetPerpendicularVector(motionDir);
-        const float checkDistance = 0.08f;
+        const float checkDistance = EntityGasBase.CollisionSize + collisionPadding;
         
         Vec3d avoidanceForce = Vec3d.Zero;
         
         // Check right side
         Vec3d rightPos = currentPosition.XYZ + right * checkDistance;
         
-        // if (ProbableCollision(rightPos, collisionRadius))
         if ( ! Collides(nearbyCollisionBoxes, rightPos))
         {
             avoidanceForce -= right; // Push away from right wall
@@ -565,7 +547,6 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         // Check left side
         Vec3d leftPos = currentPosition.XYZ - right * checkDistance;
         
-        // if (ProbableCollision(leftPos, collisionRadius))
         if ( ! Collides(nearbyCollisionBoxes, leftPos))
         {
             avoidanceForce += right; // Push away from left wall

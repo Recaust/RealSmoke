@@ -125,7 +125,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
             _settingsCheckTimer = 0;
         }
         
-        if (_canVentSideways && _chimneyRecheckTimer < CHIMNEY_CHECK_INTERVAL) _chimneyRecheckTimer += deltaTime;
+        if (_canVentSideways) _chimneyRecheckTimer += deltaTime;
 
         if (_isSmoking())
             StoredSmoke += _smokeProduction * TICK_FREQ;
@@ -168,7 +168,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
 
         int smokeTemp = _getSmokeTemperature();
         
-        EstimateSmokeContents(smokeTemp);
+        EstimateSmokeContent(smokeTemp);
         
         BlockPos targetPos = Pos.UpCopy(_ventAboveHeight);
 
@@ -178,13 +178,13 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
             if (_chimneyRecheckTimer >= CHIMNEY_CHECK_INTERVAL)
             {
                 _chimneyRecheckTimer = 0;
-                AdjacentChimneySearch();
+                ChimneySearch();
             }
 
             TryVentTowardChimney(smokeTemp, ref amountToVent);
         }
         
-        // Try direct placement above
+        // vent above
         if (_multiVent)
         {
             SmokeUtils.TryMultiVentSmoke(
@@ -198,8 +198,8 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
                      _ba, _sapi, Pos, targetPos, smokeTemp,
                      _carbonContent, _moistureContent,ref amountToVent);
         }
-
-        // Try sideways venting
+        
+        // random sideways venting
         if (amountToVent >= SmokeUtils.MIN_VENT_AMOUNT)
         {
             if (_canVentSideways)
@@ -217,13 +217,17 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
 
     private void TryVentTowardChimney(int smokeTemp, ref int releasable)
     {
-        if (_chimneyDirection != null)
+        if (_chimneyDirection == null) return;
+
+        var successful = _multiVent
+            ? SmokeUtils.TryMultiVentSmoke(_ba, _sapi, Pos, _chimneyDirection, smokeTemp,
+                (int)Math.Ceiling(releasable / 3f), _carbonContent, _moistureContent, ref releasable)
+            : SmokeUtils.TryVentSmoke(_ba, _sapi, Pos, _chimneyDirection, smokeTemp,
+                _carbonContent, _moistureContent, ref releasable);
+        
+        if ( ! successful )
         {
-            if ( ! SmokeUtils.TryVentSmoke(_ba, _sapi, Pos, _chimneyDirection, smokeTemp,
-                    _carbonContent, _moistureContent, ref releasable))
-            {
-                _chimneyDirection = null;
-            }
+            _chimneyDirection = null;
         }
     }
 
@@ -257,9 +261,17 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         }
     }
 
-    private void AdjacentChimneySearch()
+    private void ChimneySearch()
     {
         _chimneyDirection = null;
+
+        BlockPos abovePosition = Pos.AddCopy(BlockFacing.UP);
+        if (SmokeUtils.ChimneyOutputPosition(_ba, abovePosition, RealSmokeConfig.Instance.MaxChimneyHeight) != null)
+        {
+            _chimneyDirection = abovePosition;
+            return;
+        }
+
         foreach (BlockFacing direction in directions)
         {
             BlockPos checkPosition = Pos.AddCopy(direction);
@@ -268,7 +280,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         }
     }
 
-    private void EstimateSmokeContents(int smokeTemp)
+    private void EstimateSmokeContent(int smokeTemp)
     {
         _carbonContent = GameMath.Clamp((smokeTemp * 4) / 1750f, 0, 1);
         _moistureContent = GameMath.Clamp((1750 - (smokeTemp * 4)) * 0.0002f, 0, 1);

@@ -238,7 +238,7 @@ public abstract class EntityGasBase: Entity
         Vec3d direction = delta / dist;
 
         // Repulsion strength ~ inverse square, scaled by amount
-        float strength = (this.Amount * other.Amount * 0.002f) / distSq;
+        float strength = (this.Amount * other.Amount * 0.001f) / distSq;
 
         // Apply impulses (like a momentum exchange)
         Vec3d impulse = direction * strength;

@@ -146,7 +146,8 @@ public static class SmokeUtils
                     CalculateUnburntContent(carbonContent, moistureContent));
                 
                 // give the smoke a kick-start
-                targetEntity.ServerPos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.35;
+                targetEntity.ServerPos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.5;
+                targetEntity.ServerPos.Motion.Y = (targetBlockPosition.ToVec3d().Y - sourcePosition.ToVec3d().Y) * 0.35;
             
                 sapi.World.SpawnEntity(targetEntity);
             }
@@ -222,7 +223,8 @@ public static class SmokeUtils
                 CalculateUnburntContent(carbonContent, moistureContent));
             
             // give the smoke a kick-start
-            targetEntity.ServerPos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.35;
+            targetEntity.ServerPos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.5;
+            targetEntity.ServerPos.Motion.Y = (targetBlockPosition.ToVec3d().Y - sourcePosition.ToVec3d().Y) * 0.35;
             
             sapi.World.SpawnEntity(targetEntity);
 
@@ -236,20 +238,20 @@ public static class SmokeUtils
     {
         if (ba.GetChunkAtBlockPos(targetPosition) == null) return null;
         
-        BlockPos checkPos = new BlockPos(targetPosition.X, targetPosition.Y, targetPosition.Z);
+        BlockPos chimneyFluePosition = new BlockPos(targetPosition.X, targetPosition.Y, targetPosition.Z);
     
         for (int y = 0; y < maxChimneyHeight; y++)
         {
-            checkPos.Y = targetPosition.Y + y;
-            Block currentBlock = ba.GetBlock(checkPos);
+            chimneyFluePosition.Y = targetPosition.Y + y;
+            Block chimneyFlueBlock = ba.GetBlock(chimneyFluePosition);
             
-            BlockEntityBehaviorRealGasPump beb = currentBlock.GetBEBehavior<BlockEntityBehaviorRealGasPump>(checkPos);
+            BlockEntityBehaviorRealGasPump beb = chimneyFlueBlock.GetBEBehavior<BlockEntityBehaviorRealGasPump>(chimneyFluePosition);
             if (beb != null)
             {
                 return beb.NextOutputLocation();
             }
             
-            if (currentBlock.SideSolid.All) return null;
+            if (chimneyFlueBlock.SideSolid.All) return null;
         }
     
         return null;
