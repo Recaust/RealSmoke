@@ -82,7 +82,7 @@ public static class Particles
         float zVelocity = (float) GameMath.Clamp(motion.Z, -0.3, 0.3);
         
         float steamSize = 0.2f + sizeModifier;
-        float steamSizeEvolveModifier = 0.5f * sizeModifier + 1.5f * sizeEvolveModifier;
+        float steamSizeEvolveModifier = 0.1f + 0.5f * sizeModifier + 2.5f * sizeEvolveModifier;
         float steamBrightness = 145;
         float steamAlpha = GameMath.Clamp(60 + (250 - temperature) / 2.6f, 60, 125);
         float steamQuantity = moistureContent * 8 * GameMath.Clamp(life / 8, 0.5f, 1);
@@ -93,7 +93,7 @@ public static class Particles
         float carbonQuantity = carbonContent * 8;
         
         float unburntSize = 0.1f + sizeModifier;
-        float unburntSizeEvolveModifier = 0.5f * sizeModifier + 1.1f * sizeEvolveModifier;
+        float unburntSizeEvolveModifier = 0.1f + 0.5f * sizeModifier + 2f * sizeEvolveModifier;
         float unburntBrightness = 110;
         float unburntAlpha = 105 * GameMath.Clamp(life * 0.2f, 0.4f, 1);
         float unburntQuantity = unburntContent * 8 * GameMath.Clamp(life / 10, 0.5f, 1);
@@ -123,7 +123,7 @@ public static class Particles
                     NatFloat.createUniform(zVelocity + (float) wind.Z, 0.1f + sizeModifier * 0.5f + zVelocity / 4)
                 },
                 Quantity = NatFloat.createUniform(steamQuantity, steamQuantity / 4),
-                SizeEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, steamSizeEvolveModifier + sizeEvolveModifier),
+                SizeEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, steamSizeEvolveModifier),
                 OpacityEvolve = evolvingSteamAlpha,
                 DieInLiquid = true,
                 Bounciness = 0.2f,
@@ -186,7 +186,7 @@ public static class Particles
                     NatFloat.createUniform(zVelocity + (float) wind.Z, 0.1f + sizeModifier * 0.5f + zVelocity / 4)
                 },
                 Quantity = NatFloat.createUniform(unburntQuantity, unburntQuantity / 4),
-                SizeEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, unburntSizeEvolveModifier + sizeEvolveModifier),
+                SizeEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, unburntSizeEvolveModifier),
                 OpacityEvolve = evolvingUnburntAlpha,
                 DieInLiquid = true,
                 Bounciness = 0.2f,

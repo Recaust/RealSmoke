@@ -369,7 +369,7 @@ public class EntitySmoke : EntityGasBase
         float buoyancy = Buoyancy(temperature, envTemperature, Density);
         float sizeModifier = GameMath.Clamp(64 / (1 + temperature) * (10f * amount / (float) MaxAmount) + life * 0.03f, 0f, 1f) * 0.45f;
         float sizeEvolveModifier = GameMath.Clamp(life * 0.1f, 0, 1f);
-        if ( ! Outside ) sizeEvolveModifier = 0;
+        if ( ! Outside ) sizeEvolveModifier *= 0.5f;
         
         NatFloat emberRedness = NatFloat.createUniform(27f * randomizedTemp / MAX_TEMP, 12);
         NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.002f * (randomizedTemp - VHIGH_TEMP)), 0.18f);
