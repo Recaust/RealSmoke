@@ -15,8 +15,8 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     // using a larger collision box prevents the entity from hugging walls
     private const float collisionPadding = 0.03f;
     protected Vec3d newPos = new Vec3d();
-    private static float windSpeedFreq = 0.5f;
-    private float sinceLastWindSpeed = 0.49f;
+    private static float windSpeedFreq = 1f;
+    private float sinceLastWindSpeed = 0f;
     public Vec3d lastWindSpeed = new Vec3d();
     private Vec3d _lastPosition = new Vec3d();
     private float _distanceTraveled = 0;

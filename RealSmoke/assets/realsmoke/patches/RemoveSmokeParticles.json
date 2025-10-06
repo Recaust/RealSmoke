@@ -8,5 +8,10 @@
     "file": "game:blocktypes/charcoalpit.json",
     "op": "remove",
     "path": "/particleProperties/0"
+  },
+  {
+    "file": "game:blocktypes/clay/chimneycourse.json",
+    "op": "remove",
+    "path": "/particlePropertiesByType"
   }
 ]

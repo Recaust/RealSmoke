@@ -87,14 +87,13 @@ public class EntityBehaviorAsphyxiate : EntityBehavior
         }
         
         // not much gas nearby
-        if (totalGas <= 4)
+        if (totalGas < 8)
         {
             if (_isInGas)
             {
                 _timeOutOfGas += _inGasTickTime;
             
-                // if out of gas for more than tick time, reset
-                if (_timeOutOfGas > _tickTime)
+                if (_timeOutOfGas >= 2)
                 {
                     Reset();
                 }
