@@ -21,7 +21,7 @@ public class EntitySmoke : EntityGasBase
     private const int DISSIPATION_THRESHOLD = 2;
     
     // ticking
-    private static readonly float TICK_WAIT = 0.5f; // ticks per second
+    private static readonly float TICK_WAIT = 0.5f; // seconds between ticks
     private float sinceLastTick = 0;
     private static readonly float BASE_TICK_WAIT = 0.1f; // base entity ticks (essentially physics ticks)
     private float sinceLastServerBaseTick = 0;

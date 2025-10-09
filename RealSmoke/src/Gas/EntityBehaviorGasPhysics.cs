@@ -45,6 +45,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         lastWindSpeed = new Vec3d();
         _lastPosition = new Vec3d();
         _distanceTraveled = 0;
+        sinceLastWindSpeed = 0;
         sinceLastTick = 0;
         Deactivated = true;
     }
