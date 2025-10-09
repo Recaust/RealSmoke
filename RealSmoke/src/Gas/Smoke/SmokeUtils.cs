@@ -13,10 +13,38 @@ public static class SmokeUtils
     public static float SMOKE_INFLUENCE_RANGE = 0.7f;
     public static int SmokeEntityCount;
     public const int MIN_VENT_AMOUNT = 4;
+    public static GasEntityPool<EntitySmoke> pool;
 
     public static void Init()
     {
         SmokeEntityCount = 0;
+        pool = new GasEntityPool<EntitySmoke>();
+    }
+    
+    public static void AddToPool(EntitySmoke entity)
+    {
+        pool.Add(entity);
+    }
+    
+    public static void RemoveFromPool(EntitySmoke entity)
+    {
+        pool.Remove(entity);
+    }
+
+    public static EntitySmoke GetSmokeEntity(ICoreServerAPI sapi)
+    {
+        EntitySmoke entity = pool.Reactivate();
+        if (entity == null)
+        {
+            entity = new EntitySmoke();
+            sapi.World.SpawnEntity(entity);
+        }
+        else
+        {
+            entity.Activate();
+        }
+
+        return entity;
     }
 
     public static Entity GetNearbySmokeEntity(
@@ -108,7 +136,9 @@ public static class SmokeUtils
 
             // the range is just slightly under: 0.5 + 0.05 gas particle size + 0.03 margin + 0.0625 minimum wall thickness
             EntitySmoke nearestSmoke = (EntitySmoke)
-                GetNearbySmokeEntity(sapi.World, checkPosition, 0.615f, 0.615f, e => e is EntitySmoke);
+                GetNearbySmokeEntity(sapi.World, checkPosition, 0.615f, 0.615f,
+                    e => e is EntitySmoke smoke && ! smoke.Despawning && ! smoke.Deactivated
+                );
             if (nearestSmoke != null)
             {
                 // multivent is more lenient, doesn't have the max_amount / 4 limitation
@@ -134,8 +164,8 @@ public static class SmokeUtils
                     0,
                     (sapi.World.Rand.NextDouble() - 0.5) * 0.9f
                     );
-                
-                EntitySmoke targetEntity = new EntitySmoke();
+
+                EntitySmoke targetEntity = GetSmokeEntity(sapi);
                 targetEntity.ServerPos = new EntityPos().SetFrom(thisEntityPosition);
                 targetEntity.TransferGasLimited(
                     ref releasableSmoke,
@@ -148,8 +178,6 @@ public static class SmokeUtils
                 // give the smoke a kick-start
                 targetEntity.ServerPos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.5;
                 targetEntity.ServerPos.Motion.Y = (targetBlockPosition.ToVec3d().Y - sourcePosition.ToVec3d().Y) * 0.35;
-            
-                sapi.World.SpawnEntity(targetEntity);
             }
 
             return releasableSmoke < MIN_VENT_AMOUNT;
@@ -190,7 +218,8 @@ public static class SmokeUtils
 
             // the range is just slightly under: 0.5 + 0.05 gas particle size + 0.03 margin + 0.0625 minimum wall thickness
             EntitySmoke nearestSmoke = (EntitySmoke)
-                GetNearbySmokeEntity(sapi.World, checkPosition, 0.615f, 0.615f, e => e is EntitySmoke);
+                GetNearbySmokeEntity(sapi.World, checkPosition, 0.615f, 0.615f,
+                    e => e is EntitySmoke smoke && !smoke.Despawning && !smoke.Deactivated);
             if (nearestSmoke != null)
             {
                 if (nearestSmoke.Amount > (EntitySmoke.MaxAmount / 4))
@@ -213,7 +242,7 @@ public static class SmokeUtils
             if (Math.Abs(targetBlockPosition.Y - sourcePosition.Y) < 0.1) entityPosition.Y += 1;
             entityPosition.Z -= (targetBlockPosition.Z - sourcePosition.Z) * 0.5 - 0.5;
             
-            EntitySmoke targetEntity = new EntitySmoke();
+            EntitySmoke targetEntity = GetSmokeEntity(sapi);
             targetEntity.ServerPos = new EntityPos().SetFrom(entityPosition);
             targetEntity.TransferGas(
                 ref releasableSmoke,
@@ -226,8 +255,6 @@ public static class SmokeUtils
             targetEntity.ServerPos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.5;
             targetEntity.ServerPos.Motion.Y = (targetBlockPosition.ToVec3d().Y - sourcePosition.ToVec3d().Y) * 0.35;
             
-            sapi.World.SpawnEntity(targetEntity);
-
             return releasableSmoke < MIN_VENT_AMOUNT;
         }
 

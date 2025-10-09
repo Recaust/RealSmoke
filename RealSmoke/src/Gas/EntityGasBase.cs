@@ -13,7 +13,37 @@ public abstract class EntityGasBase: Entity
     public virtual float DragCoefficient => 0.5f; // Must be between 0 and 1
     public virtual float Density => 1; // Must not be zero; would cause crashes
     public virtual float SpecificHeat => 1; // Must not be zero; would cause crashes
+    
+    protected float DeactivatedTime = 0;
+    
+    public virtual void Activate()
+    {
+        EnvironmentTemperature = 0;
+        Outside = false;
+        Amount = 0;
+        Energy = 0;
+        Volume = 1;
+        DeactivatedTime = 0;
+        this.GetBehavior<EntityBehaviorGasPhysics>().Activate();
+        Deactivated = false;
+    }
 
+    public virtual void Deactivate()
+    {
+        this.GetBehavior<EntityBehaviorGasPhysics>().Deactivate();
+        Deactivated = true;
+    }
+    
+    public bool Deactivated
+    {
+        get { return WatchedAttributes.GetBool("deactivated", false); }
+        set
+        {
+            WatchedAttributes.SetBool("deactivated", value);
+            WatchedAttributes.MarkAllDirty();
+        }
+    }
+    
     public bool Outside
     {
         get

@@ -15,14 +15,15 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     // using a larger collision box prevents the entity from hugging walls
     private const float collisionPadding = 0.03f;
     protected Vec3d newPos = new Vec3d();
-    private static float windSpeedFreq = 1f;
+    private static readonly float windSpeedFreq = 1f;
     private float sinceLastWindSpeed = 0f;
     public Vec3d lastWindSpeed = new Vec3d();
     private Vec3d _lastPosition = new Vec3d();
     private float _distanceTraveled = 0;
-    private static Vec3d ZERO_VECTOR = new Vec3d(0, 0, 0);
+    private static readonly Vec3d ZERO_VECTOR = new Vec3d(0, 0, 0);
     private float sinceLastTick = 0;
     private const float TICK_WAIT = 0.1f; // seconds between physics updates
+    private bool Deactivated = false;
 
     public EntityBehaviorGasPhysics(EntityGasBase entity) : base(entity) { }
 
@@ -34,11 +35,31 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
             coreServerAPI.Server.AddPhysicsTickable(this);
         }
     }
+
+    public void Deactivate()
+    {
+        entity.ServerPos.Motion = Vec3d.Zero;
+        entity.CollidedHorizontally = false;
+        entity.CollidedVertically = false;
+        newPos = new Vec3d();
+        lastWindSpeed = new Vec3d();
+        _lastPosition = new Vec3d();
+        _distanceTraveled = 0;
+        sinceLastTick = 0;
+        Deactivated = true;
+    }
+
+    public void Activate()
+    {
+        Deactivated = false;
+    }
     
     Vec3d motionBeforeCollide = new Vec3d();
     
     public void OnPhysicsTick(float dt)
     {
+        if (Deactivated) return;
+        
         sinceLastTick += dt;
         if (sinceLastTick < TICK_WAIT) return;
         dt = sinceLastTick;
