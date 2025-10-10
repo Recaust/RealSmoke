@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace RealSmoke;
@@ -6,35 +7,41 @@ namespace RealSmoke;
 // This reduces spawning and despawning
 public class GasEntityPool<T> where T : EntityGasBase
 {
-    private readonly LinkedList<T> _list = new LinkedList<T>();
-    private readonly Dictionary<T, LinkedListNode<T>> _map = new Dictionary<T, LinkedListNode<T>>();
+    public static readonly GasEntityPool<T> Shared = new GasEntityPool<T>();
+    
+    private readonly LinkedList<T> poolQueue = new LinkedList<T>();
+    private readonly Dictionary<T, LinkedListNode<T>> poolMap = new Dictionary<T, LinkedListNode<T>>();
 
-    public int Count => _list.Count;
+    public int Count => poolQueue.Count;
 
     public void Add(T item)
     {
-        if (_map.ContainsKey(item)) return;
-        var node = _list.AddLast(item);
-        _map[item] = node;
+        if (poolMap.ContainsKey(item)) return;
+        
+        var node = poolQueue.AddLast(item);
+        poolMap[item] = node;
     }
 
-    public T Reactivate()
+    public T TryPop()
     {
-        if (_list.First == null) return null;
-        var value = _list.First.Value;
-        _list.RemoveFirst();
-        _map.Remove(value);
+        if (poolQueue.First == null) return null;
+        
+        var value = poolQueue.First.Value;
+        poolQueue.RemoveFirst();
+        poolMap.Remove(value);
+        
         return value;
     }
 
     public bool Remove(T item)
     {
-        if (_map.TryGetValue(item, out var node))
+        if (poolMap.TryGetValue(item, out var node))
         {
-            _list.Remove(node);
-            _map.Remove(item);
+            poolQueue.Remove(node);
+            poolMap.Remove(item);
             return true;
         }
+        
         return false;
     }
 }

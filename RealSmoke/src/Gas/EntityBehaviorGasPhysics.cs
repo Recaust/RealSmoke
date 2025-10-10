@@ -13,16 +13,16 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     public bool Ticking { get; set; }
     public Entity Entity => entity;
     // using a larger collision box prevents the entity from hugging walls
+    private static readonly Vec3d ZERO_VECTOR = new Vec3d(0, 0, 0);
     private const float collisionPadding = 0.03f;
-    protected Vec3d newPos = new Vec3d();
-    private static readonly float windSpeedFreq = 1f;
+    private const float TICK_WAIT = 0.1f; // seconds between physics updates
+    private const float windSpeedFreq = 1f; // seconds between wind speed checks
     private float sinceLastWindSpeed = 0f;
     public Vec3d lastWindSpeed = new Vec3d();
+    protected Vec3d newPos = new Vec3d();
     private Vec3d _lastPosition = new Vec3d();
     private float _distanceTraveled = 0;
-    private static readonly Vec3d ZERO_VECTOR = new Vec3d(0, 0, 0);
     private float sinceLastTick = 0;
-    private const float TICK_WAIT = 0.1f; // seconds between physics updates
     private bool Deactivated = false;
 
     public EntityBehaviorGasPhysics(EntityGasBase entity) : base(entity) { }
@@ -38,12 +38,11 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
 
     public void Deactivate()
     {
-        entity.ServerPos.Motion = Vec3d.Zero;
+        entity.ServerPos.Motion.Set(0,0,0);
         entity.CollidedHorizontally = false;
         entity.CollidedVertically = false;
-        newPos = new Vec3d();
-        lastWindSpeed = new Vec3d();
-        _lastPosition = new Vec3d();
+        lastWindSpeed.Set(0,0,0);
+        _lastPosition.Set(0,0,0);
         _distanceTraveled = 0;
         sinceLastWindSpeed = 0;
         sinceLastTick = 0;
@@ -411,6 +410,8 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         }
     }
     
+    
+    private Vec3d[] probe_directions = new Vec3d[7]; // size must match usage in UpdateProbeDirections()
     private bool PreventTrapping(EntityPos currentPosition, ref Vec3d motion)
     {
         const float probeDistance = EntityGasBase.CollisionSize;
@@ -436,9 +437,9 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         Vec3d wallAvoidanceForce = CalculateWallAvoidance(nearbyCollisionBoxes, currentPosition, motionDir);
         
         // Define probe directions prioritizing motion preservation
-        Vec3d[] probeDirections = GetProbeDirections(motionDir, wallAvoidanceForce);
+        UpdateProbeDirections(motionDir, wallAvoidanceForce);
         
-        foreach (Vec3d dir in probeDirections)
+        foreach (Vec3d dir in probe_directions)
         {
             Vec3d testPos = currentPosition.XYZ + dir * probeDistance;
             Vec3d farTestPos = currentPosition.XYZ + dir * probeDistance * 3;
@@ -476,12 +477,11 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         return false;
     }
 
-    private Vec3d[] gpd_directions = new Vec3d[7];
     private Vec3d back = new Vec3d();
     private static readonly Vec3d yPositive = new Vec3d(0, 1, 0);
     
     // Create probe directions that favor getting unstuck
-    private Vec3d[] GetProbeDirections(Vec3d motionDir, Vec3d wallAvoidanceForce = default)
+    private void UpdateProbeDirections(Vec3d motionDir, Vec3d wallAvoidanceForce = default)
     {
         // Get perpendicular directions
         Vec3d right = GetPerpendicularVector(motionDir);
@@ -495,50 +495,48 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         {
             if (favorUpward)
             {
-                gpd_directions[0] = yPositive;
+                probe_directions[0] = yPositive;
                 // Prioritize left and upward directions
-                gpd_directions[1] = (back + yPositive + right * -1).Normalize();
-                gpd_directions[2] = (back + yPositive + right).Normalize();
-                gpd_directions[3] = (back + yPositive * -1 + right * -1).Normalize();
-                gpd_directions[4] = (back + yPositive * -1 + right).Normalize();
+                probe_directions[1] = (back + yPositive + right * -1).Normalize();
+                probe_directions[2] = (back + yPositive + right).Normalize();
+                probe_directions[3] = (back + yPositive * -1 + right * -1).Normalize();
+                probe_directions[4] = (back + yPositive * -1 + right).Normalize();
             }
             else
             {
-                gpd_directions[0] = yPositive * -1;
+                probe_directions[0] = yPositive * -1;
                 // Prioritize left and downward directions
-                gpd_directions[1] = (back + yPositive * -1 + right * -1).Normalize();
-                gpd_directions[2] = (back + yPositive + right * -1).Normalize();
-                gpd_directions[3] = (back + yPositive * -1 + right).Normalize();
-                gpd_directions[4] = (back + yPositive + right).Normalize();
+                probe_directions[1] = (back + yPositive * -1 + right * -1).Normalize();
+                probe_directions[2] = (back + yPositive + right * -1).Normalize();
+                probe_directions[3] = (back + yPositive * -1 + right).Normalize();
+                probe_directions[4] = (back + yPositive + right).Normalize();
             }
-            gpd_directions[5] = right * -1;
-            gpd_directions[6] = right;
+            probe_directions[5] = right * -1;
+            probe_directions[6] = right;
         }
         else
         {
             if (favorUpward)
             {
-                gpd_directions[0] = yPositive;
+                probe_directions[0] = yPositive;
                 // Prioritize right and upward directions
-                gpd_directions[1] = (back + yPositive + right).Normalize();         
-                gpd_directions[2] = (back + yPositive + right * -1).Normalize();    
-                gpd_directions[3] = (back + yPositive * -1 + right).Normalize();
-                gpd_directions[4] = (back + yPositive * -1 + right * -1).Normalize();
+                probe_directions[1] = (back + yPositive + right).Normalize();         
+                probe_directions[2] = (back + yPositive + right * -1).Normalize();    
+                probe_directions[3] = (back + yPositive * -1 + right).Normalize();
+                probe_directions[4] = (back + yPositive * -1 + right * -1).Normalize();
             }
             else
             {
-                gpd_directions[0] = yPositive * -1;
+                probe_directions[0] = yPositive * -1;
                 // Prioritize right and downward directions
-                gpd_directions[1] = (back + yPositive * -1 + right).Normalize();
-                gpd_directions[2] = (back + yPositive + right).Normalize();         
-                gpd_directions[3] = (back + yPositive * -1 + right * -1).Normalize();
-                gpd_directions[4] = (back + yPositive + right * -1).Normalize();    
+                probe_directions[1] = (back + yPositive * -1 + right).Normalize();
+                probe_directions[2] = (back + yPositive + right).Normalize();         
+                probe_directions[3] = (back + yPositive * -1 + right * -1).Normalize();
+                probe_directions[4] = (back + yPositive + right * -1).Normalize();    
             }
-            gpd_directions[5] = right;
-            gpd_directions[6] = right * -1;
+            probe_directions[5] = right;
+            probe_directions[6] = right * -1;
         }
-        
-        return gpd_directions;
     }
     
     

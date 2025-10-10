@@ -42,31 +42,19 @@ public class EntitySmoke : EntityGasBase
     public float CarbonContent
     {
         get => WatchedAttributes.GetFloat("carbonContent", 0);
-        protected set
-        {
-            WatchedAttributes.SetFloat("carbonContent", GameMath.Clamp(value, 0, 1));
-            WatchedAttributes.MarkPathDirty("carbonContent");
-        }
+        protected set => WatchedAttributes.SetFloat("carbonContent", GameMath.Clamp(value, 0, 1));
     }
 
     public float MoistureContent
     {
         get => WatchedAttributes.GetFloat("moistureContent", 0);
-        protected set
-        {
-            WatchedAttributes.SetFloat("moistureContent", GameMath.Clamp(value, 0, 1));
-            WatchedAttributes.MarkPathDirty("moistureContent");
-        }
+        protected set => WatchedAttributes.SetFloat("moistureContent", GameMath.Clamp(value, 0, 1));
     }
 
     public float UnburntContent
     {
         get => WatchedAttributes.GetFloat("unburntContent", 0);
-        protected set
-        {
-            WatchedAttributes.SetFloat("unburntContent", GameMath.Clamp(value, 0, 1));
-            WatchedAttributes.MarkPathDirty("unburntContent");
-        }
+        protected set => WatchedAttributes.SetFloat("unburntContent", GameMath.Clamp(value, 0, 1));
     }
 
     public bool Despawning
@@ -78,11 +66,7 @@ public class EntitySmoke : EntityGasBase
     public float Lifetime
     {
         get => WatchedAttributes.GetFloat("lifetime", 0);
-        protected set
-        {
-            WatchedAttributes.SetFloat("lifetime", Math.Max(1, value));
-            WatchedAttributes.MarkPathDirty("lifetime");
-        }
+        protected set => WatchedAttributes.SetFloat("lifetime", Math.Max(1, value));
     }
 
     private ICoreServerAPI _sapi;
@@ -132,7 +116,7 @@ public class EntitySmoke : EntityGasBase
 
     public override void Deactivate()
     {
-        SmokeUtils.AddToPool(this);
+        GasEntityPool<EntitySmoke>.Shared.Add(this);
         base.Deactivate();
     }
 
@@ -375,7 +359,7 @@ public class EntitySmoke : EntityGasBase
     {
         if (Deactivated)
         {
-            SmokeUtils.RemoveFromPool(this);
+            GasEntityPool<EntitySmoke>.Shared.Remove(this);
         }
         Despawning = true;
         _sapi.World.DespawnEntity(this, new EntityDespawnData());
@@ -386,7 +370,7 @@ public class EntitySmoke : EntityGasBase
         // repeating what's in Despawn(), in case something else despawns the entity
         if (Deactivated)
         {
-            SmokeUtils.RemoveFromPool(this);
+            GasEntityPool<EntitySmoke>.Shared.Remove(this);
         }
         Despawning = true;
         if (_sapi != null)

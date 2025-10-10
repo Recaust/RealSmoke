@@ -13,27 +13,15 @@ public static class SmokeUtils
     public static float SMOKE_INFLUENCE_RANGE = 0.7f;
     public static int SmokeEntityCount;
     public const int MIN_VENT_AMOUNT = 4;
-    public static GasEntityPool<EntitySmoke> pool;
 
     public static void Init()
     {
         SmokeEntityCount = 0;
-        pool = new GasEntityPool<EntitySmoke>();
-    }
-    
-    public static void AddToPool(EntitySmoke entity)
-    {
-        pool.Add(entity);
-    }
-    
-    public static void RemoveFromPool(EntitySmoke entity)
-    {
-        pool.Remove(entity);
     }
 
     public static EntitySmoke GetSmokeEntity(ICoreServerAPI sapi)
     {
-        EntitySmoke entity = pool.Reactivate();
+        EntitySmoke entity = GasEntityPool<EntitySmoke>.Shared.TryPop();
         if (entity == null)
         {
             entity = new EntitySmoke();
