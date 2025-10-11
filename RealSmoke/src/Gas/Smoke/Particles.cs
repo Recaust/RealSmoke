@@ -10,11 +10,11 @@ public static class Particles
     private static readonly NatFloat ZERO = NatFloat.createUniform(0f, 0f);
     private static readonly NatFloat ONE = NatFloat.createUniform(1f, 0f);
     
-    private static readonly NatFloat[] ZEROES = [
+    private static readonly NatFloat[] ZEROES = new NatFloat[3]{
         ZERO,
         ZERO,
         ZERO
-    ];
+    };
     
     private static readonly NatFloat pilotSize = NatFloat.createUniform(0.01f, 0f);
     private static readonly NatFloat pilotLifeLength = NatFloat.createUniform(0.4f, 0f);
@@ -27,23 +27,23 @@ public static class Particles
     {
         return new AdvancedParticleProperties()
         {
-            HsvaColor = [
+            HsvaColor = new NatFloat[4]{
                 ZERO,
                 ZERO,
                 ZERO,
                 ONE
-            ],
+            },
             Size = pilotSize,
             DieInLiquid = true,
             Bounciness = 0.1f,
             Quantity = ONE,
             LifeLength = pilotLifeLength,
             Velocity = ZEROES,
-            PosOffset = [
+            PosOffset = new NatFloat[3]{
                 NatFloat.createUniform(-Math.Sign(motion.X) * 0.15f, 0f),
                 NatFloat.createUniform(-Math.Sign(motion.Y) * 0.1f - 0.15f, 0f),
                 NatFloat.createUniform(-Math.Sign(motion.Z) * 0.15f, 0f)
-            ],
+            },
             GravityEffect = ZERO,
             ParticleModel = EnumParticleModel.Quad,
             WindAffectednes = 0,
@@ -102,20 +102,20 @@ public static class Particles
             // steam particles
             new AdvancedParticleProperties
             {
-                HsvaColor = [
+                HsvaColor = new NatFloat[4]{
                     ZERO,
                     ZERO,
                     NatFloat.createUniform(steamBrightness, steamBrightness / 8),
                     NatFloat.createUniform(steamAlpha, steamAlpha / 8)
-                ],
+                },
                 Size = NatFloat.createUniform(steamSize, steamSize / 4),
                 GravityEffect = NatFloat.createUniform(-buoyancy / 12000, buoyancy / 18000),
                 PosOffset = ZEROES,
-                Velocity = [
+                Velocity = new NatFloat[3]{
                     NatFloat.createUniform(xVelocity + (float) wind.X, 0.1f + sizeModifier * 0.5f + xVelocity / 4),
                     NatFloat.createUniform(yVelocity, 0.05f + sizeModifier * 0.5f + yVelocity / 4 + GameMath.Clamp(buoyancy / 512, -0.25f, 0.25f)),
                     NatFloat.createUniform(zVelocity + (float) wind.Z, 0.1f + sizeModifier * 0.5f + zVelocity / 4)
-                ],
+                },
                 Quantity = NatFloat.createUniform(steamQuantity, steamQuantity / 4),
                 SizeEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, steamSizeEvolveModifier),
                 OpacityEvolve = evolvingSteamAlpha,
@@ -131,22 +131,20 @@ public static class Particles
             // carbon particles
             new AdvancedParticleProperties
             {
-                HsvaColor =
-                [
+                HsvaColor = new NatFloat[4] {
                     ZERO,
                     ZERO,
                     NatFloat.createUniform(carbonBrightness, carbonBrightness / 6),
                     ONE
-                ],
+                },
                 Size = NatFloat.createUniform(carbonSize, carbonSize / 4),
                 GravityEffect = NatFloat.createUniform(-buoyancy / 12000 + 0.01f, buoyancy / 18000),
                 PosOffset = ZEROES,
-                Velocity = 
-                [
+                Velocity = new NatFloat[3] {
                     NatFloat.createUniform(xVelocity + (float) wind.X, 0.1f + sizeModifier * 0.5f + xVelocity / 4),
                     NatFloat.createUniform(yVelocity, 0.05f + sizeModifier * 0.5f + yVelocity / 4 + GameMath.Clamp(buoyancy / 512, -0.25f, 0.25f)),
                     NatFloat.createUniform(zVelocity + (float) wind.Z, 0.1f + sizeModifier * 0.5f + zVelocity / 4)
-                ],
+                },
                 Quantity = NatFloat.createUniform(carbonQuantity, carbonQuantity / 4),
                 SizeEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, -MathF.Sqrt(carbonSize)),
                 OpacityEvolve = EvolvingNatFloat.create(EnumTransformFunction.ROOT, (int) carbonAlpha * carbonAlpha),
@@ -164,21 +162,19 @@ public static class Particles
             // unburnt particles
             new AdvancedParticleProperties
             {
-                HsvaColor = 
-                [
+                HsvaColor =  new NatFloat[4] {
                     ZERO,
                     ZERO,
                     NatFloat.createUniform(unburntBrightness, unburntBrightness / 6),
                     NatFloat.createUniform(unburntAlpha, unburntAlpha / 6)
-                ],
+                },
                 Size = NatFloat.createUniform(unburntSize, unburntSize / 4),
                 GravityEffect = NatFloat.createUniform(-buoyancy / 12000, buoyancy / 18000),
-                Velocity = 
-                [
+                Velocity = new NatFloat[3] {
                     NatFloat.createUniform(xVelocity + (float) wind.X, 0.1f + sizeModifier * 0.5f + xVelocity / 4),
                     NatFloat.createUniform(yVelocity, 0.05f + sizeModifier * 0.5f + yVelocity / 4 + GameMath.Clamp(buoyancy / 512, -0.25f, 0.25f)),
                     NatFloat.createUniform(zVelocity + (float) wind.Z, 0.1f + sizeModifier * 0.5f + zVelocity / 4)
-                ],
+                },
                 Quantity = NatFloat.createUniform(unburntQuantity, unburntQuantity / 4),
                 SizeEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, unburntSizeEvolveModifier),
                 OpacityEvolve = evolvingUnburntAlpha,
@@ -201,11 +197,11 @@ public static class Particles
     private static readonly NatFloat emberGravity = NatFloat.createUniform(0f, 0.35f);
     private static readonly EvolvingNatFloat emberOpacityEvolve = EvolvingNatFloat.create(EnumTransformFunction.LINEAR, -255f);
     private static readonly EvolvingNatFloat emberSizeEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, -0.5f);
-    private static readonly NatFloat[] emberPosOffset = [
+    private static readonly NatFloat[] emberPosOffset = new NatFloat[3] {
         NatFloat.createUniform(0, 0.25f),
         NatFloat.createUniform(0, 0.25f),
         NatFloat.createUniform(0, 0.25f)
-    ];
+    };
     private static readonly NatFloat emberSecondarySpawnInterval = NatFloat.createUniform(0.2f, 0.1f);
     private static readonly NatFloat emberLifeLength = NatFloat.createUniform(0.2f, 0.2f);
     
@@ -219,13 +215,12 @@ public static class Particles
         {
             new AdvancedParticleProperties
             {
-                HsvaColor = 
-                [
+                HsvaColor = new NatFloat[4] {
                     emberRedness,
                     emberGreenness,
                     emberBlueness,
                     emberOpacity
-                ],
+                },
                 Size = emberSize,
                 GravityEffect = emberGravity,
                 OpacityEvolve = emberOpacityEvolve,
@@ -233,12 +228,11 @@ public static class Particles
                 Quantity = emberQuantity,
                 DieInLiquid = true,
                 SecondarySpawnInterval = emberSecondarySpawnInterval,
-                Velocity = 
-                [
+                Velocity = new NatFloat[3] {
                     NatFloat.createUniform((float)GameMath.Clamp(motion.X * 1.5f, -2, 2), 0.5f),
                     NatFloat.createUniform(buoyancy / 80, buoyancy / 80 / 2),
                     NatFloat.createUniform((float)GameMath.Clamp(motion.Z * 1.5f, -2, 2), 0.5f)
-                ],
+                },
                 PosOffset = emberPosOffset,
                 ParticleModel = EnumParticleModel.Cube,
                 VertexFlags = 255,
