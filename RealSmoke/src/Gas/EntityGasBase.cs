@@ -13,56 +13,59 @@ public abstract class EntityGasBase: Entity
     public virtual float DragCoefficient => 0.5f; // Must be between 0 and 1
     public virtual float Density => 1; // Must not be zero; would cause crashes
     public virtual float SpecificHeat => 1; // Must not be zero; would cause crashes
+    
+    protected float DeactivatedTime = 0;
+    
+    public virtual void Activate()
+    {
+        EnvironmentTemperature = 0;
+        Outside = false;
+        Amount = 0;
+        Energy = 0;
+        Volume = 1;
+        DeactivatedTime = 0;
+        this.GetBehavior<EntityBehaviorGasPhysics>().Activate();
+        Deactivated = false;
+    }
 
+    public virtual void Deactivate()
+    {
+        this.GetBehavior<EntityBehaviorGasPhysics>().Deactivate();
+        Deactivated = true;
+    }
+    
+    public bool Deactivated
+    {
+        get => WatchedAttributes.GetBool("deactivated", false);
+        set => WatchedAttributes.SetBool("deactivated", value);
+    }
+    
     public bool Outside
     {
-        get
-        {
-            return WatchedAttributes.GetBool("outside", false);
-        }
-        set
-        {
-           WatchedAttributes.SetBool("outside", value);
-           WatchedAttributes.MarkPathDirty("outside");
-        }
+        get => WatchedAttributes.GetBool("outside", false);
+        set => WatchedAttributes.SetBool("outside", value);
     }
 
     public float EnvironmentTemperature
     {
-        get { return WatchedAttributes.GetFloat("environmentTemperature", 0); }
-        protected set
-        {
-            WatchedAttributes.SetFloat("environmentTemperature", value);
-            WatchedAttributes.MarkPathDirty("environmentTemperature");
-        }
+        get => WatchedAttributes.GetFloat("environmentTemperature", 0);
+        protected set => WatchedAttributes.SetFloat("environmentTemperature", value);
     }
 
     public int Amount
     {
-        get { return WatchedAttributes.GetInt("amount", 0); }
-        protected set
-        {
-            WatchedAttributes.SetInt("amount", GameMath.Clamp(value, 1, MaxAmount));
-            WatchedAttributes.MarkPathDirty("amount");
-        }
+        get => WatchedAttributes.GetInt("amount", 0);
+        protected set => WatchedAttributes.SetInt("amount", GameMath.Clamp(value, 1, MaxAmount));
     }
     public float Energy
     {
-        get { return WatchedAttributes.GetFloat("energy", 0f); }
-        protected set
-        {
-            WatchedAttributes.SetFloat("energy", value);
-            WatchedAttributes.MarkPathDirty("energy");
-        }
+        get => WatchedAttributes.GetFloat("energy", 0f);
+        protected set => WatchedAttributes.SetFloat("energy", value);
     }
     public float Volume
     {
-        get { return WatchedAttributes.GetFloat("volume", 1f); }
-        protected set
-        {
-            WatchedAttributes.SetFloat("volume", value);
-            WatchedAttributes.MarkPathDirty("volume");
-        }
+        get => WatchedAttributes.GetFloat("volume", 1f);
+        protected set => WatchedAttributes.SetFloat("volume", value);
     }
     
     private float _temperatureKelvin =>
@@ -204,8 +207,6 @@ public abstract class EntityGasBase: Entity
         this.Energy += other.Energy;
         
         other.RemoveGas(other.Amount);
-        
-        WatchedAttributes.MarkAllDirty();
         
         ExplosionCheck();
     }

@@ -21,12 +21,12 @@ public class EntitySmoke : EntityGasBase
     private const int DISSIPATION_THRESHOLD = 2;
     
     // ticking
-    private static float TICK_WAIT = 0.5f; // ticks per second
+    private static readonly float TICK_WAIT = 0.5f; // seconds between ticks
     private float sinceLastTick = 0;
-    private static float BASE_TICK_WAIT = 0.1f; // base entity ticks (essentially physics ticks)
+    private static readonly float BASE_TICK_WAIT = 0.1f; // base entity ticks (essentially physics ticks)
     private float sinceLastServerBaseTick = 0;
     private float sinceLastClientBaseTick = 0;
-    private static float particleFrequency = 0.9f;
+    private static readonly float particleFrequency = 0.9f;
     protected float sinceLastParticles = 0.75f;
     private float sinceLastDissipation = 0;
     private float sinceLastSpread = 0;
@@ -42,31 +42,19 @@ public class EntitySmoke : EntityGasBase
     public float CarbonContent
     {
         get => WatchedAttributes.GetFloat("carbonContent", 0);
-        protected set
-        {
-            WatchedAttributes.SetFloat("carbonContent", GameMath.Clamp(value, 0, 1));
-            WatchedAttributes.MarkPathDirty("carbonContent");
-        }
+        protected set => WatchedAttributes.SetFloat("carbonContent", GameMath.Clamp(value, 0, 1));
     }
 
     public float MoistureContent
     {
         get => WatchedAttributes.GetFloat("moistureContent", 0);
-        protected set
-        {
-            WatchedAttributes.SetFloat("moistureContent", GameMath.Clamp(value, 0, 1));
-            WatchedAttributes.MarkPathDirty("moistureContent");
-        }
+        protected set => WatchedAttributes.SetFloat("moistureContent", GameMath.Clamp(value, 0, 1));
     }
 
     public float UnburntContent
     {
         get => WatchedAttributes.GetFloat("unburntContent", 0);
-        protected set
-        {
-            WatchedAttributes.SetFloat("unburntContent", GameMath.Clamp(value, 0, 1));
-            WatchedAttributes.MarkPathDirty("unburntContent");
-        }
+        protected set => WatchedAttributes.SetFloat("unburntContent", GameMath.Clamp(value, 0, 1));
     }
 
     public bool Despawning
@@ -78,11 +66,7 @@ public class EntitySmoke : EntityGasBase
     public float Lifetime
     {
         get => WatchedAttributes.GetFloat("lifetime", 0);
-        protected set
-        {
-            WatchedAttributes.SetFloat("lifetime", Math.Max(1, value));
-            WatchedAttributes.MarkPathDirty("lifetime");
-        }
+        protected set => WatchedAttributes.SetFloat("lifetime", Math.Max(1, value));
     }
 
     private ICoreServerAPI _sapi;
@@ -114,16 +98,47 @@ public class EntitySmoke : EntityGasBase
         _capi = api as ICoreClientAPI;
     }
     
+    public override void Activate()
+    {
+        sinceLastTick = 0;
+        sinceLastClientBaseTick = 0;
+        sinceLastParticles = 0.75f;
+        sinceLastDissipation = 0;
+        sinceLastSpread = 0;
+        LastAffectedSmokeEntity = null;
+        CarbonContent = 0;
+        MoistureContent = 0;
+        UnburntContent = 0;
+        Despawning = false;
+        Lifetime = 0;
+        base.Activate();
+    }
+
+    public override void Deactivate()
+    {
+        GasEntityPool<EntitySmoke>.Shared.Add(this);
+        base.Deactivate();
+    }
+
     // Called every 1/75 second
     public override void OnGameTick(float deltaTime)
     {
-        if (Despawning) return;
-        
         if (Api.Side == EnumAppSide.Server)
         {
             if ( ! RealSmokeConfig.Instance.Enabled)
             {
                 Despawn();
+                return;
+            }
+
+            if (Deactivated)
+            {
+                DeactivatedTime += deltaTime;
+                if (DeactivatedTime > 0.5f)
+                {
+                    Despawn();
+                }
+
                 return;
             }
             
@@ -169,7 +184,7 @@ public class EntitySmoke : EntityGasBase
         }
         else if (Api.Side == EnumAppSide.Client)
         {
-            if (!RealSmokeConfig.Instance.Enabled || _clientDespawned) return; 
+            if ( ! RealSmokeConfig.Instance.Enabled || _clientDespawned || Deactivated) return; 
             
             sinceLastClientBaseTick += deltaTime;
             if (sinceLastClientBaseTick > BASE_TICK_WAIT)
@@ -188,6 +203,7 @@ public class EntitySmoke : EntityGasBase
         if (LastAffectedSmokeEntity != null)
         {
             if ( ! LastAffectedSmokeEntity.Despawning
+                 && ! LastAffectedSmokeEntity.Deactivated
                  && _sapi.World.IsFullyLoadedChunk(LastAffectedSmokeEntity.ServerPos.AsBlockPos)
                  && MergeOrRepel(LastAffectedSmokeEntity, false))
             {
@@ -200,9 +216,10 @@ public class EntitySmoke : EntityGasBase
         
         EntitySmoke nearest = (EntitySmoke) SmokeUtils.GetNearbySmokeEntity(
             _sapi.World, ServerPos.XYZ, SmokeUtils.SMOKE_INFLUENCE_RANGE, SmokeUtils.SMOKE_INFLUENCE_RANGE,
-            e => e is EntitySmoke && e != this);
+            e => e is EntitySmoke smoke && smoke != this && ! smoke.Despawning && ! smoke.Deactivated
+        );
         
-        if (nearest != null && ! nearest.Despawning && _sapi.World.IsFullyLoadedChunk(nearest.ServerPos.AsBlockPos))
+        if (nearest != null && _sapi.World.IsFullyLoadedChunk(nearest.ServerPos.AsBlockPos))
         {
             MergeOrRepel(nearest, AllowedToMerge() && nearest.AllowedToMerge());
             LastAffectedSmokeEntity = nearest;
@@ -258,15 +275,14 @@ public class EntitySmoke : EntityGasBase
         while (Amount > DISSIPATION_THRESHOLD * 2 && World.Rand.NextDouble() * sinceLastSpread * Amount / MaxAmount > 0.6)
         {
             int amountToTransfer = Amount / 3;
-            EntitySmoke targetEntity = new EntitySmoke();
+            EntitySmoke targetEntity = SmokeUtils.GetSmokeEntity(_sapi);
             targetEntity.ServerPos = new EntityPos().SetFrom(ServerPos);
             RemoveGas(targetEntity.TransferGas(ref amountToTransfer, Temperature));
             targetEntity.Lifetime = Lifetime;
             targetEntity.CarbonContent = CarbonContent;
             targetEntity.MoistureContent = MoistureContent;
             targetEntity.sinceLastSpread = sinceLastSpread;
-        
-            World.SpawnEntity(targetEntity);
+            
             Repel(targetEntity);
             
             targetEntity.WatchedAttributes.MarkAllDirty();
@@ -281,7 +297,7 @@ public class EntitySmoke : EntityGasBase
     {
         if (Amount <= DISSIPATION_THRESHOLD)
         {
-            Despawn();
+            Deactivate();
             return true;
         }
 
@@ -339,12 +355,21 @@ public class EntitySmoke : EntityGasBase
 
     public void Despawn()
     {
+        if (Deactivated)
+        {
+            GasEntityPool<EntitySmoke>.Shared.Remove(this);
+        }
         Despawning = true;
         _sapi.World.DespawnEntity(this, new EntityDespawnData());
     }
     
     public override void OnEntityDespawn(EntityDespawnData despawn)
     {
+        // repeating what's in Despawn(), in case something else despawns the entity
+        if (Deactivated)
+        {
+            GasEntityPool<EntitySmoke>.Shared.Remove(this);
+        }
         Despawning = true;
         if (_sapi != null)
         {

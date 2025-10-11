@@ -25,7 +25,7 @@ public class RealSmokeConfig
 
     [DefaultValue(2000)]
     [Range(0, 20000)]
-    public int MaxSmokeEntities { get; set; } = 2000;
+    public int MaxSmokeEntities { get; set; } = 3000;
     
     [DefaultValue(500)]
     [Range(0, 1500)]

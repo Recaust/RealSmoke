@@ -13,16 +13,17 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     public bool Ticking { get; set; }
     public Entity Entity => entity;
     // using a larger collision box prevents the entity from hugging walls
+    private static readonly Vec3d ZERO_VECTOR = new Vec3d(0, 0, 0);
     private const float collisionPadding = 0.03f;
-    protected Vec3d newPos = new Vec3d();
-    private static float windSpeedFreq = 1f;
+    private const float TICK_WAIT = 0.1f; // seconds between physics updates
+    private const float windSpeedFreq = 1f; // seconds between wind speed checks
     private float sinceLastWindSpeed = 0f;
     public Vec3d lastWindSpeed = new Vec3d();
+    protected Vec3d newPos = new Vec3d();
     private Vec3d _lastPosition = new Vec3d();
     private float _distanceTraveled = 0;
-    private static Vec3d ZERO_VECTOR = new Vec3d(0, 0, 0);
     private float sinceLastTick = 0;
-    private const float TICK_WAIT = 0.1f; // seconds between physics updates
+    private bool Deactivated = false;
 
     public EntityBehaviorGasPhysics(EntityGasBase entity) : base(entity) { }
 
@@ -35,8 +36,30 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         }
     }
 
+    public void Deactivate()
+    {
+        entity.ServerPos.Motion.Set(0,0,0);
+        entity.CollidedHorizontally = false;
+        entity.CollidedVertically = false;
+        lastWindSpeed.Set(0,0,0);
+        _lastPosition.Set(0,0,0);
+        _distanceTraveled = 0;
+        sinceLastWindSpeed = 0;
+        sinceLastTick = 0;
+        Deactivated = true;
+    }
+
+    public void Activate()
+    {
+        Deactivated = false;
+    }
+    
+    Vec3d motionBeforeCollide = new Vec3d();
+    
     public void OnPhysicsTick(float dt)
     {
+        if (Deactivated) return;
+        
         sinceLastTick += dt;
         if (sinceLastTick < TICK_WAIT) return;
         dt = sinceLastTick;
@@ -50,8 +73,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         motion.X += RandomMovement(dt);
         motion.Z += RandomMovement(dt);
         ApplyDrag(ref motion, dt);
-
-        Vec3d motionBeforeCollide = new Vec3d();
+        
         motionBeforeCollide.Set(motion.X, motion.Y, motion.Z);
 
         var teleported = false;
@@ -106,23 +128,24 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         
     }
     
+    private Cuboidd probableCollisionCheckCuboid = new Cuboidd();
     public bool ProbableCollision(Vec3d testPos, float radius = EntityGasBase.CollisionSize + collisionPadding)
     {
-        Cuboidd tempCuboid = new Cuboidd();
         Cuboidf expandedCollisionBox = entity.CollisionBox.Clone();
         expandedCollisionBox.OmniGrowBy(radius);
         return collisionTester.GetCollidingCollisionBox(
             entity.World.BlockAccessor,
             expandedCollisionBox,
             testPos,
-            ref tempCuboid,
+            ref probableCollisionCheckCuboid,
             true
         );
     }
-    
+
+    private Cuboidd collidesCheckCuboid = new Cuboidd();
     private bool Collides(List<Cuboidf> candidates, Vec3d probePoint, float probeRadius = EntityGasBase.CollisionSize + collisionPadding)
     {
-        Cuboidd box = new Cuboidd(
+        collidesCheckCuboid.Set(
             probePoint.X - probeRadius,
             probePoint.Y - probeRadius,
             probePoint.Z - probeRadius,
@@ -131,10 +154,9 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
             probePoint.Z + probeRadius
         );
 
-        Vec3d offset = new Vec3d();
         for (int i = 0; i < candidates.Count; i++)
         {
-            if (box.IntersectsOrTouches(candidates[i], offset))
+            if (collidesCheckCuboid.IntersectsOrTouches(candidates[i], 0, 0, 0))
             {
                 return true;
             }
@@ -142,11 +164,13 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
 
         return false;
     }
-
+    
+    
+    BlockPos gncb_BlockPos = new BlockPos(3);
+    Vec3d gncb_Offset = new Vec3d();
     private List<Cuboidf> GatherNearbyCollisionBoxes(IBlockAccessor blockAccessor, EntityPos pos, double radius)
     {
         List<Cuboidf> results = new List<Cuboidf>();
-
         int minX = (int)Math.Floor(pos.X - radius);
         int maxX = (int)Math.Ceiling(pos.X + radius);
         int minY = (int)Math.Floor(pos.Y - 1 - radius);
@@ -154,8 +178,6 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         int minZ = (int)Math.Floor(pos.Z - radius);
         int maxZ = (int)Math.Ceiling(pos.Z + radius);
 
-        BlockPos blockPos = new BlockPos(3);
-        Vec3d offset = new Vec3d();
 
         for (int y = minY; y <= maxY; y++)
         {
@@ -163,10 +185,10 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
             {
                 for (int z = minZ; z <= maxZ; z++)
                 {
-                    blockPos.Set(x, y, z);
-                    offset.Set(x, y, z);
+                    gncb_BlockPos.Set(x, y, z);
+                    gncb_Offset.Set(x, y, z);
 
-                    Cuboidf[] boxes = blockAccessor.GetBlock(blockPos, 4).GetCollisionBoxes(blockAccessor, blockPos);
+                    Cuboidf[] boxes = blockAccessor.GetBlock(gncb_BlockPos, 4).GetCollisionBoxes(blockAccessor, gncb_BlockPos);
                     if (boxes == null) continue;
 
                     for (int i = 0; i < boxes.Length; i++)
@@ -175,7 +197,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
                         if (b == null) continue;
 
                         // Translate once into world space
-                        results.Add(b.Clone().Translate(blockPos));
+                        results.Add(b.Clone().Translate(gncb_BlockPos));
                     }
                 }
             }
@@ -270,6 +292,10 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         new Vec3d(-.5, -.5, 0)
     };
     
+    
+    private Vec3d pcm_tempPos = new Vec3d();
+    private Vec3d pcm_collisionSum = new Vec3d();
+    private Vec3d pcm_redirection = new Vec3d();
     private void PostCollisionMove(EntityPos pos, ref Vec3d motion)
     {
         const float probeDistance = EntityGasBase.CollisionSize + collisionPadding;
@@ -279,21 +305,20 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         int xPosCollisions = 0, xNegCollisions = 0;
         int zPosCollisions = 0, zNegCollisions = 0;
         int topCollisions = 0, bottomCollisions = 0;
-        
-        var tempPos = new Vec3d();
+
+        pcm_tempPos.Set(0, 0, 0);
 
         for (int i = 0; i < 4; i++)
         {
             var edgeCenter = _topEdgeCenters[i];
             
-            tempPos.Set(
+            pcm_tempPos.Set(
                 pos.X + edgeCenter.X * (1 + probeDistance),
                 pos.Y + edgeCenter.Y * (1 + probeDistance),
                 pos.Z + edgeCenter.Z * (1 + probeDistance)
             );
             
-            // if (ProbableCollision(tempPos))
-            if (Collides(candidates, tempPos))
+            if (Collides(candidates, pcm_tempPos))
             {
                 topCollisions++;
                 
@@ -311,14 +336,13 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         {
             var edgeCenter = _bottomEdgeCenters[i];
             
-            tempPos.Set(
+            pcm_tempPos.Set(
                 pos.X + edgeCenter.X * (1 + probeDistance),
                 pos.Y + edgeCenter.Y * (1 + probeDistance),
                 pos.Z + edgeCenter.Z * (1 + probeDistance)
             );
             
-            // if (ProbableCollision(tempPos))
-            if (Collides(candidates, tempPos))
+            if (Collides(candidates, pcm_tempPos))
             {
                 bottomCollisions++;
                 
@@ -333,43 +357,43 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         }
 
         // Sum collision coordinates
-        Vec3d collisionSum = new Vec3d(
+        pcm_collisionSum.Set(
             xPosCollisions - xNegCollisions,
             topCollisions - bottomCollisions,
             zPosCollisions - zNegCollisions
         );
         
-        if (collisionSum.LengthSq() < 0.001) return;
+        if (pcm_collisionSum.LengthSq() < 0.001) return;
 
-        Vec3d collisionNormal = collisionSum.Clone();
+        Vec3d collisionNormal = pcm_collisionSum.Clone();
         collisionNormal.Normalize();
-        Vec3d redirection = new Vec3d(-collisionNormal.X, -collisionNormal.Y, -collisionNormal.Z);
+        pcm_redirection.Set(-collisionNormal.X, -collisionNormal.Y, -collisionNormal.Z);
         
         double blockedMomentum = 0;
-        if (collisionSum.X != 0) 
+        if (pcm_collisionSum.X != 0) 
         {
             blockedMomentum += 0.1 + Math.Abs(motion.X);
-            if (collisionSum.X > 1 || collisionSum.X < -1)
+            if (pcm_collisionSum.X > 1 || pcm_collisionSum.X < -1)
             {
                 motion.X = motion.X > 0
                     ? Math.Min(-motion.X * momentumShift, -0.05)
                     : Math.Max(-motion.X * momentumShift,  0.05);
             }
         }
-        if (collisionSum.Y != 0) 
+        if (pcm_collisionSum.Y != 0) 
         {
             blockedMomentum += 0.1 + Math.Abs(motion.Y);
-            if (collisionSum.Y > 2 || collisionSum.Y < -2)
+            if (pcm_collisionSum.Y > 2 || pcm_collisionSum.Y < -2)
             {
                 motion.Y = motion.Y > 0
                     ? -0.05
                     : 0.05;
             }
         }
-        if (collisionSum.Z != 0) 
+        if (pcm_collisionSum.Z != 0) 
         {
             blockedMomentum += 0.1 + Math.Abs(motion.Z);
-            if (collisionSum.Z > 1 || collisionSum.Z < -1)
+            if (pcm_collisionSum.Z > 1 || pcm_collisionSum.Z < -1)
             {
                 motion.Z = motion.Z > 0
                     ? Math.Min(-motion.Z * momentumShift, -0.05)
@@ -380,12 +404,14 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         // Shift momentum to open axes according to redirect direction
         if (blockedMomentum > 0.001)
         {
-            motion.X += redirection.X * blockedMomentum * momentumShift;
-            motion.Y += redirection.Y * blockedMomentum * momentumShift * 0.5; // less vertical shift
-            motion.Z += redirection.Z * blockedMomentum * momentumShift;
+            motion.X += pcm_redirection.X * blockedMomentum * momentumShift;
+            motion.Y += pcm_redirection.Y * blockedMomentum * momentumShift * 0.5; // less vertical shift
+            motion.Z += pcm_redirection.Z * blockedMomentum * momentumShift;
         }
     }
     
+    
+    private Vec3d[] probe_directions = new Vec3d[7]; // size must match usage in UpdateProbeDirections()
     private bool PreventTrapping(EntityPos currentPosition, ref Vec3d motion)
     {
         const float probeDistance = EntityGasBase.CollisionSize;
@@ -411,9 +437,9 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         Vec3d wallAvoidanceForce = CalculateWallAvoidance(nearbyCollisionBoxes, currentPosition, motionDir);
         
         // Define probe directions prioritizing motion preservation
-        Vec3d[] probeDirections = GetProbeDirections(motionDir, wallAvoidanceForce);
+        UpdateProbeDirections(motionDir, wallAvoidanceForce);
         
-        foreach (Vec3d dir in probeDirections)
+        foreach (Vec3d dir in probe_directions)
         {
             Vec3d testPos = currentPosition.XYZ + dir * probeDistance;
             Vec3d farTestPos = currentPosition.XYZ + dir * probeDistance * 3;
@@ -451,15 +477,15 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         return false;
     }
 
-    private Vec3d[] GetProbeDirections(Vec3d motionDir, Vec3d wallAvoidanceForce = default)
+    private Vec3d back = new Vec3d();
+    private static readonly Vec3d yPositive = new Vec3d(0, 1, 0);
+    
+    // Create probe directions that favor getting unstuck
+    private void UpdateProbeDirections(Vec3d motionDir, Vec3d wallAvoidanceForce = default)
     {
-        // Create probe directions that favor getting out of corners
-        Vec3d[] directions = new Vec3d[7];
-        
         // Get perpendicular directions
         Vec3d right = GetPerpendicularVector(motionDir);
-        Vec3d worldUp = new Vec3d(0, 1, 0); // World Y-axis up
-        Vec3d back = new Vec3d(-motionDir.X, -motionDir.Y, -motionDir.Z);
+        back.Set(-motionDir.X, -motionDir.Y, -motionDir.Z);
         
         // Prefer directions based on Y velocity and wall avoidance
         bool favorLeft = wallAvoidanceForce.LengthSq() > 0 && wallAvoidanceForce.Dot(right) > 0;
@@ -469,63 +495,66 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         {
             if (favorUpward)
             {
-                directions[0] = worldUp;
+                probe_directions[0] = yPositive;
                 // Prioritize left and upward directions
-                directions[1] = (back + worldUp + right * -1).Normalize();
-                directions[2] = (back + worldUp + right).Normalize();
-                directions[3] = (back + worldUp * -1 + right * -1).Normalize();
-                directions[4] = (back + worldUp * -1 + right).Normalize();
+                probe_directions[1] = (back + yPositive + right * -1).Normalize();
+                probe_directions[2] = (back + yPositive + right).Normalize();
+                probe_directions[3] = (back + yPositive * -1 + right * -1).Normalize();
+                probe_directions[4] = (back + yPositive * -1 + right).Normalize();
             }
             else
             {
-                directions[0] = worldUp * -1;
+                probe_directions[0] = yPositive * -1;
                 // Prioritize left and downward directions
-                directions[1] = (back + worldUp * -1 + right * -1).Normalize();
-                directions[2] = (back + worldUp + right * -1).Normalize();
-                directions[3] = (back + worldUp * -1 + right).Normalize();
-                directions[4] = (back + worldUp + right).Normalize();
+                probe_directions[1] = (back + yPositive * -1 + right * -1).Normalize();
+                probe_directions[2] = (back + yPositive + right * -1).Normalize();
+                probe_directions[3] = (back + yPositive * -1 + right).Normalize();
+                probe_directions[4] = (back + yPositive + right).Normalize();
             }
-            directions[5] = right * -1;
-            directions[6] = right;
+            probe_directions[5] = right * -1;
+            probe_directions[6] = right;
         }
         else
         {
             if (favorUpward)
             {
-                directions[0] = worldUp;
+                probe_directions[0] = yPositive;
                 // Prioritize right and upward directions
-                directions[1] = (back + worldUp + right).Normalize();         
-                directions[2] = (back + worldUp + right * -1).Normalize();    
-                directions[3] = (back + worldUp * -1 + right).Normalize();
-                directions[4] = (back + worldUp * -1 + right * -1).Normalize();
+                probe_directions[1] = (back + yPositive + right).Normalize();         
+                probe_directions[2] = (back + yPositive + right * -1).Normalize();    
+                probe_directions[3] = (back + yPositive * -1 + right).Normalize();
+                probe_directions[4] = (back + yPositive * -1 + right * -1).Normalize();
             }
             else
             {
-                directions[0] = worldUp * -1;
+                probe_directions[0] = yPositive * -1;
                 // Prioritize right and downward directions
-                directions[1] = (back + worldUp * -1 + right).Normalize();
-                directions[2] = (back + worldUp + right).Normalize();         
-                directions[3] = (back + worldUp * -1 + right * -1).Normalize();
-                directions[4] = (back + worldUp + right * -1).Normalize();    
+                probe_directions[1] = (back + yPositive * -1 + right).Normalize();
+                probe_directions[2] = (back + yPositive + right).Normalize();         
+                probe_directions[3] = (back + yPositive * -1 + right * -1).Normalize();
+                probe_directions[4] = (back + yPositive + right * -1).Normalize();    
             }
-            directions[5] = right;
-            directions[6] = right * -1;
+            probe_directions[5] = right;
+            probe_directions[6] = right * -1;
         }
-        
-        return directions;
     }
+    
+    
+    private Vec3d gpv_absVec = new Vec3d();
+    private static readonly Vec3d xPositive = new Vec3d(1, 0, 0);
+    private static readonly Vec3d zPositive = new Vec3d(0, 0, 1);
 
     private Vec3d GetPerpendicularVector(Vec3d vector)
     {
         // Find a vector perpendicular to the input vector
-        Vec3d absVec = new Vec3d(Math.Abs(vector.X), Math.Abs(vector.Y), Math.Abs(vector.Z));
+        gpv_absVec.Set(Math.Abs(vector.X), Math.Abs(vector.Y), Math.Abs(vector.Z));
         
-        if (absVec.X <= absVec.Y && absVec.X <= absVec.Z)
-            return vector.Cross(new Vec3d(1, 0, 0)).Normalize();
-        else if (absVec.Y <= absVec.Z)
-            return vector.Cross(new Vec3d(0, 1, 0)).Normalize();
+        if (gpv_absVec.X <= gpv_absVec.Y && gpv_absVec.X <= gpv_absVec.Z)
+            return vector.Cross(xPositive).Normalize();
+        else if (gpv_absVec.Y <= gpv_absVec.Z)
+            return vector.Cross(yPositive).Normalize();
         else
-            return vector.Cross(new Vec3d(0, 0, 1)).Normalize();
+            return vector.Cross(zPositive).Normalize();
     }
 
     private Vec3d CalculateWallAvoidance(List<Cuboidf> nearbyCollisionBoxes, EntityPos currentPosition, Vec3d motionDir)
