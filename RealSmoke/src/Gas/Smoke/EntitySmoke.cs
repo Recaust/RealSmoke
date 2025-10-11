@@ -123,8 +123,6 @@ public class EntitySmoke : EntityGasBase
     // Called every 1/75 second
     public override void OnGameTick(float deltaTime)
     {
-        if (Despawning) return;
-        
         if (Api.Side == EnumAppSide.Server)
         {
             if ( ! RealSmokeConfig.Instance.Enabled)
@@ -186,7 +184,7 @@ public class EntitySmoke : EntityGasBase
         }
         else if (Api.Side == EnumAppSide.Client)
         {
-            if (!RealSmokeConfig.Instance.Enabled || _clientDespawned || Deactivated) return; 
+            if ( ! RealSmokeConfig.Instance.Enabled || _clientDespawned || Deactivated) return; 
             
             sinceLastClientBaseTick += deltaTime;
             if (sinceLastClientBaseTick > BASE_TICK_WAIT)
