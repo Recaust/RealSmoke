@@ -12,7 +12,7 @@ public class RealSmokeConfig
     public bool Enabled { get; set; } = true;
     
     [DefaultValue(1.0f)]
-    [Range(0.1f, 5.3f)]
+    [Range(0f, 4f)]
     public float SmokeMultiplier { get; set; } = 1.0f;
 
     [DefaultValue(16)]
@@ -23,7 +23,7 @@ public class RealSmokeConfig
     [Range(0.01f, 1f)]
     public float DissipationRate { get; set; } = 0.25f;
 
-    [DefaultValue(2000)]
+    [DefaultValue(3000)]
     [Range(0, 20000)]
     public int MaxSmokeEntities { get; set; } = 3000;
     
