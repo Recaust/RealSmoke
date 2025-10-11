@@ -5,3 +5,4 @@ CakeBuild/bin
 CakeBuild/obj
 Directory.Build.props
 .idea
+.vs/
