@@ -1,3 +1,4 @@
+using RealSmoke.Pooling;
 using System;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
@@ -5,7 +6,7 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke;
 
-public abstract class EntityGasBase: Entity
+public abstract class EntityGasBase : Entity, IPoolItem
 {
     public const float CollisionSize = 0.05f;
     
@@ -14,26 +15,29 @@ public abstract class EntityGasBase: Entity
     public virtual float Density => 1; // Must not be zero; would cause crashes
     public virtual float SpecificHeat => 1; // Must not be zero; would cause crashes
     
-    protected float DeactivatedTime = 0;
-    
-    public virtual void Activate()
+
+    public void OnReturnToPool()
+    {
+        Deactivated = true;
+    }
+
+    public virtual void OnRentFromPool()
     {
         EnvironmentTemperature = 0;
         Outside = false;
         Amount = 0;
         Energy = 0;
         Volume = 1;
-        DeactivatedTime = 0;
-        this.GetBehavior<EntityBehaviorGasPhysics>().Activate();
+        GetBehavior<EntityBehaviorGasPhysics>().Reset();
         Deactivated = false;
+
+        //TODO is there even something stopping us from just re-spawning a despawned entity...? If not we could just recycle the despawned instance:
+        //if(State == EnumEntityState.Despawned) World.SpawnEntity(this);
     }
 
-    public virtual void Deactivate()
-    {
-        this.GetBehavior<EntityBehaviorGasPhysics>().Deactivate();
-        Deactivated = true;
-    }
-    
+    public bool IsPoolItemValid() => State != EnumEntityState.Despawned;
+
+    //TODO shouldn't we update the `State` to be `Inactive`?
     public bool Deactivated
     {
         get => WatchedAttributes.GetBool("deactivated", false);
@@ -87,9 +91,8 @@ public abstract class EntityGasBase: Entity
     }
     
     // pressure = amount * temperature [kelvin] / volume
-    protected float _pressure => Volume >= 1 ? 0 : Amount * _temperatureKelvin / (1 - Volume);
-    public float Pressure  { get => _pressure; }
-    
+    public float Pressure => Volume >= 1 ? 0 : Amount * _temperatureKelvin / (1 - Volume);
+
     public void Decompress()
     {
         Volume = 1;
@@ -336,6 +339,7 @@ public abstract class EntityGasBase: Entity
         return;
     }
 
+    //TODO these sound like they should be interface methods with a default implementation
     public virtual bool Explosive()
     {
         return false;

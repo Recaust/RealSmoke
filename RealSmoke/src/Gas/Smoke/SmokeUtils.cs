@@ -19,22 +19,6 @@ public static class SmokeUtils
         SmokeEntityCount = 0;
     }
 
-    public static EntitySmoke GetSmokeEntity(ICoreServerAPI sapi)
-    {
-        EntitySmoke entity = GasEntityPool<EntitySmoke>.Shared.TryPop();
-        if (entity == null)
-        {
-            entity = new EntitySmoke();
-            sapi.World.SpawnEntity(entity);
-        }
-        else
-        {
-            entity.Activate();
-        }
-
-        return entity;
-    }
-
     public static Entity GetNearbySmokeEntity(
         IWorldAccessor world,
         Vec3d position,
@@ -153,7 +137,7 @@ public static class SmokeUtils
                     (sapi.World.Rand.NextDouble() - 0.5) * 0.9f
                     );
 
-                EntitySmoke targetEntity = GetSmokeEntity(sapi);
+                EntitySmoke targetEntity = SmokeEntityPool.Shared.Rent();
                 targetEntity.ServerPos = new EntityPos().SetFrom(thisEntityPosition);
                 targetEntity.TransferGasLimited(
                     ref releasableSmoke,
@@ -230,7 +214,7 @@ public static class SmokeUtils
             if (Math.Abs(targetBlockPosition.Y - sourcePosition.Y) < 0.1) entityPosition.Y += 1;
             entityPosition.Z -= (targetBlockPosition.Z - sourcePosition.Z) * 0.5 - 0.5;
             
-            EntitySmoke targetEntity = GetSmokeEntity(sapi);
+            EntitySmoke targetEntity = SmokeEntityPool.Shared.Rent();
             targetEntity.ServerPos = new EntityPos().SetFrom(entityPosition);
             targetEntity.TransferGas(
                 ref releasableSmoke,

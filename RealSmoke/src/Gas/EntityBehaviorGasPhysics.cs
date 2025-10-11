@@ -8,10 +8,12 @@ using Vintagestory.API.Server;
 
 namespace RealSmoke;
 
-public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
+public class EntityBehaviorGasPhysics(EntityGasBase gasEntity) : PhysicsBehaviorBase(gasEntity), IPhysicsTickable
 {
     public bool Ticking { get; set; }
+
     public Entity Entity => entity;
+
     // using a larger collision box prevents the entity from hugging walls
     private static readonly Vec3d ZERO_VECTOR = new Vec3d(0, 0, 0);
     private const float collisionPadding = 0.03f;
@@ -23,9 +25,6 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     private Vec3d _lastPosition = new Vec3d();
     private float _distanceTraveled = 0;
     private float sinceLastTick = 0;
-    private bool Deactivated = false;
-
-    public EntityBehaviorGasPhysics(EntityGasBase entity) : base(entity) { }
 
     public override void Initialize(EntityProperties properties, JsonObject attributes)
     {
@@ -36,7 +35,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         }
     }
 
-    public void Deactivate()
+    public void Reset()
     {
         entity.ServerPos.Motion.Set(0,0,0);
         entity.CollidedHorizontally = false;
@@ -46,19 +45,13 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         _distanceTraveled = 0;
         sinceLastWindSpeed = 0;
         sinceLastTick = 0;
-        Deactivated = true;
-    }
-
-    public void Activate()
-    {
-        Deactivated = false;
     }
     
     Vec3d motionBeforeCollide = new Vec3d();
     
     public void OnPhysicsTick(float dt)
     {
-        if (Deactivated) return;
+        if (gasEntity.Deactivated) return;
         
         sinceLastTick += dt;
         if (sinceLastTick < TICK_WAIT) return;

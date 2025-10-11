@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using RealSmoke.Config;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
@@ -90,15 +91,13 @@ public class EntitySmoke : EntityGasBase
         if (api is ICoreServerAPI)
         {
             SmokeUtils.SmokeEntityCount++;
-            // if (SmokeUtils.SmokeEntityCount % 200 == 0)
-            //     _sapi.World.Logger.Event("count:" + SmokeUtils.SmokeEntityCount);
             SimulationRange = RealSmokeConfig.Instance.MaxSmokeDistanceToPlayer;
             
         }
         _capi = api as ICoreClientAPI;
     }
-    
-    public override void Activate()
+
+    public sealed override void OnRentFromPool()
     {
         sinceLastTick = 0;
         sinceLastClientBaseTick = 0;
@@ -111,13 +110,7 @@ public class EntitySmoke : EntityGasBase
         UnburntContent = 0;
         Despawning = false;
         Lifetime = 0;
-        base.Activate();
-    }
-
-    public override void Deactivate()
-    {
-        GasEntityPool<EntitySmoke>.Shared.Add(this);
-        base.Deactivate();
+        base.OnRentFromPool();
     }
 
     // Called every 1/75 second
@@ -125,20 +118,9 @@ public class EntitySmoke : EntityGasBase
     {
         if (Api.Side == EnumAppSide.Server)
         {
-            if ( ! RealSmokeConfig.Instance.Enabled)
+            if (!RealSmokeConfig.Instance.Enabled)
             {
                 Despawn();
-                return;
-            }
-
-            if (Deactivated)
-            {
-                DeactivatedTime += deltaTime;
-                if (DeactivatedTime > 0.5f)
-                {
-                    Despawn();
-                }
-
                 return;
             }
             
@@ -246,7 +228,8 @@ public class EntitySmoke : EntityGasBase
         {
             SpawnSmokeParticles((World.Rand.NextDouble() - 0.5) * 0.3);
             sinceLastParticles = 0;
-            
+
+            //TODO this sounds like a hacky solution for unintended behavior, as entities are server authorative and clients should be informed of despawning.
             // indicates that the entity is no longer known to the server
             if (Math.Abs(Lifetime - _clientLastKnownLifetime) < 0.0001)
             {
@@ -275,7 +258,7 @@ public class EntitySmoke : EntityGasBase
         while (Amount > DISSIPATION_THRESHOLD * 2 && World.Rand.NextDouble() * sinceLastSpread * Amount / MaxAmount > 0.6)
         {
             int amountToTransfer = Amount / 3;
-            EntitySmoke targetEntity = SmokeUtils.GetSmokeEntity(_sapi);
+            EntitySmoke targetEntity = SmokeEntityPool.Shared.Rent();
             targetEntity.ServerPos = new EntityPos().SetFrom(ServerPos);
             RemoveGas(targetEntity.TransferGas(ref amountToTransfer, Temperature));
             targetEntity.Lifetime = Lifetime;
@@ -297,7 +280,7 @@ public class EntitySmoke : EntityGasBase
     {
         if (Amount <= DISSIPATION_THRESHOLD)
         {
-            Deactivate();
+            SmokeEntityPool.Shared.Return(this);
             return true;
         }
 
@@ -312,6 +295,7 @@ public class EntitySmoke : EntityGasBase
             if (World.Rand.NextDouble() * sinceLastDissipation * RealSmokeConfig.Instance.DissipationRate < 0.3)
                 return false;
         }
+        
         
         sinceLastDissipation = 0;
         float allowedEntityRatio = SmokeUtils.SmokeEntityCount / (float) RealSmokeConfig.Instance.MaxSmokeEntities;
@@ -353,27 +337,17 @@ public class EntitySmoke : EntityGasBase
         return transferAmount;
     }
 
-    public void Despawn()
-    {
-        if (Deactivated)
-        {
-            GasEntityPool<EntitySmoke>.Shared.Remove(this);
-        }
-        Despawning = true;
-        _sapi.World.DespawnEntity(this, new EntityDespawnData());
-    }
-    
+    public void Despawn() => _sapi.World.DespawnEntity(this, new());
+
+    public override bool AllowOutsideLoadedRange => true;
+
     public override void OnEntityDespawn(EntityDespawnData despawn)
     {
-        // repeating what's in Despawn(), in case something else despawns the entity
-        if (Deactivated)
-        {
-            GasEntityPool<EntitySmoke>.Shared.Remove(this);
-        }
         Despawning = true;
+        //Console.WriteLine("Smoke Entity Despawned!");
         if (_sapi != null)
         {
-            SmokeUtils.SmokeEntityCount = Math.Max(0, SmokeUtils.SmokeEntityCount - 1);
+            SmokeUtils.SmokeEntityCount = Math.Max(0, SmokeUtils.SmokeEntityCount - 1); //TODO
         }
         base.OnEntityDespawn(despawn);
     }

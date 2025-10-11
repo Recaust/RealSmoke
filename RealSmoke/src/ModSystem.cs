@@ -49,6 +49,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
     public override void StartServerSide(ICoreServerAPI api)
     {
         base.StartServerSide(api);
+        SmokeEntityPool.Shared = new SmokeEntityPool(api);
 
         sapi = api;
 
@@ -109,6 +110,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
             });
         }
 
+        SmokeEntityPool.Shared = null;
         ConfigManager.UnloadModConfig();
         harmony?.UnpatchAll(harmonyId);
         base.Dispose();
