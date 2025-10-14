@@ -35,7 +35,7 @@ public static class SmokeUtils
         return entity;
     }
 
-    public static Entity GetNearbySmokeEntity(
+    public static EntitySmoke GetNearbySmokeEntity(
         IWorldAccessor world,
         Vec3d position,
         float horRange,
@@ -53,10 +53,6 @@ public static class SmokeUtils
         
         float horRangeSq = horRange * horRange;
         
-        if (matches == null)
-        {
-            matches = (Entity e) => true;
-        }
         for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++)
         {
             for (int chunkY = minChunkY; chunkY <= maxChunkY; chunkY++)
@@ -66,23 +62,23 @@ public static class SmokeUtils
                     IWorldChunk chunk = world.BlockAccessor.GetChunk(chunkX, chunkY, chunkZ);
                     if (chunk == null || chunk.Entities == null) continue;
                     
-                    for (int i = 0; i < chunk.Entities.Length; i++)
+                    for (int i = 0, len = chunk.Entities.Length; i < len; i++)
                     {
                         Entity entity = chunk.Entities[i];
-                        if (entity == null)
-                        {
-                            if (i >= chunk.EntitiesCount)
-                            {
-                                break;
-                            }
-                        }
-                        else if (
-                            entity.State != EnumEntityState.Despawned
-                            && entity.ServerPos.InRangeOf(position, horRangeSq, vertRange)
-                            && matches(entity))
-                        {
-                            return entity;
-                        }
+                        if (entity == null ||
+                            entity.State == EnumEntityState.Despawned ||
+                            ! entity.ServerPos.InRangeOf(position, horRangeSq, vertRange))
+                            continue;
+
+                        // One cast only, done when necessary
+                        if (entity is not EntitySmoke smoke)
+                            continue;
+
+                        if (smoke.Despawning || smoke.Deactivated)
+                            continue;
+
+                        if (matches == null || matches(smoke))
+                            return smoke;
                     }
                 }
             }
@@ -123,10 +119,7 @@ public static class SmokeUtils
             checkPosition.Z += .5;
 
             // the range is just slightly under: 0.5 + 0.05 gas particle size + 0.03 margin + 0.0625 minimum wall thickness
-            EntitySmoke nearestSmoke = (EntitySmoke)
-                GetNearbySmokeEntity(sapi.World, checkPosition, 0.615f, 0.615f,
-                    e => e is EntitySmoke smoke && ! smoke.Despawning && ! smoke.Deactivated
-                );
+            EntitySmoke nearestSmoke = GetNearbySmokeEntity(sapi.World, checkPosition, 0.615f, 0.615f);
             if (nearestSmoke != null)
             {
                 // multivent is more lenient, doesn't have the max_amount / 4 limitation
@@ -205,9 +198,7 @@ public static class SmokeUtils
             checkPosition.Z += .5;
 
             // the range is just slightly under: 0.5 + 0.05 gas particle size + 0.03 margin + 0.0625 minimum wall thickness
-            EntitySmoke nearestSmoke = (EntitySmoke)
-                GetNearbySmokeEntity(sapi.World, checkPosition, 0.615f, 0.615f,
-                    e => e is EntitySmoke smoke && !smoke.Despawning && !smoke.Deactivated);
+            EntitySmoke nearestSmoke = GetNearbySmokeEntity(sapi.World, checkPosition, 0.615f, 0.615f);
             if (nearestSmoke != null)
             {
                 if (nearestSmoke.Amount > (EntitySmoke.MaxAmount / 4))

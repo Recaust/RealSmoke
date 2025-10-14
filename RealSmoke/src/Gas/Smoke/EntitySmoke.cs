@@ -214,10 +214,13 @@ public class EntitySmoke : EntityGasBase
             LastAffectedSmokeEntity = null;
         }
         
-        EntitySmoke nearest = (EntitySmoke) SmokeUtils.GetNearbySmokeEntity(
-            _sapi.World, ServerPos.XYZ, SmokeUtils.SMOKE_INFLUENCE_RANGE, SmokeUtils.SMOKE_INFLUENCE_RANGE,
-            e => e is EntitySmoke smoke && smoke != this && ! smoke.Despawning && ! smoke.Deactivated
-        );
+        EntitySmoke nearest = SmokeUtils.GetNearbySmokeEntity(
+            _sapi.World,
+            ServerPos.XYZ,
+            SmokeUtils.SMOKE_INFLUENCE_RANGE,
+            SmokeUtils.SMOKE_INFLUENCE_RANGE,
+            e => e != this
+            );
         
         if (nearest != null && _sapi.World.IsFullyLoadedChunk(nearest.ServerPos.AsBlockPos))
         {
