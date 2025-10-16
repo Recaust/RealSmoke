@@ -194,7 +194,31 @@ public class EntitySmoke : EntityGasBase
             }
             
             sinceLastParticles += deltaTime;
-            OnClientTick(deltaTime);
+        }
+    }
+
+    public override void OnAsyncParticleTick(float deltaTime, IAsyncParticleManager manager)
+    {
+        if (sinceLastParticles > particleFrequency)
+        {
+            SpawnSmokeParticles((World.Rand.NextDouble() - 0.5) * 0.3, manager);
+            sinceLastParticles = 0;
+        
+            // indicates that the entity is no longer known to the server
+            if (Math.Abs(Lifetime - _clientLastKnownLifetime) < 0.0001)
+            {
+                _noServerUpdateCount++;
+                if (_noServerUpdateCount > 5)
+                {
+                    _clientDespawned = true;
+                }
+            }
+            else
+            {
+                _noServerUpdateCount = 0;
+            }
+        
+            _clientLastKnownLifetime = Lifetime;
         }
     }
 
@@ -238,33 +262,6 @@ public class EntitySmoke : EntityGasBase
             1 + 0.25f * GameMath.Clamp(Temperature, SINK_THRESHOLD, MAX_TEMP) / MAX_TEMP,
             deltaTime));
         UnburntContent += (priorCarbon - CarbonContent) * Math.Min(0.8f, 0.8f - Temperature / 600);
-    }
-
-    private void OnClientTick(float deltaTime)
-    {
-        if (sinceLastParticles > particleFrequency)
-        {
-            SpawnSmokeParticles((World.Rand.NextDouble() - 0.5) * 0.3);
-            sinceLastParticles = 0;
-            
-            // indicates that the entity is no longer known to the server
-            if (Math.Abs(Lifetime - _clientLastKnownLifetime) < 0.0001)
-            {
-                _noServerUpdateCount++;
-                if (_noServerUpdateCount > 5)
-                {
-                    _clientDespawned = true;
-                }
-            }
-            else
-            {
-                _noServerUpdateCount = 0;
-            }
-            
-            _clientLastKnownLifetime = Lifetime;
-        }
-
-
     }
 
     private void Spread()
@@ -378,7 +375,7 @@ public class EntitySmoke : EntityGasBase
         base.OnEntityDespawn(despawn);
     }
     
-    private void SpawnSmokeParticles(double variance)
+    private void SpawnSmokeParticles(double variance, IAsyncParticleManager manager)
     {
         if (double.IsNaN(SidedPos.Motion.X) || double.IsNaN(SidedPos.Motion.Y) || double.IsNaN(SidedPos.Motion.Z))
         {
@@ -411,7 +408,7 @@ public class EntitySmoke : EntityGasBase
         
         AdvancedParticleProperties pilotParticle = Particles.CreatePilotParticles(motion, smokeParticles, particleCount);
         pilotParticle.basePos.Set(SidedPos.X, SidedPos.Y, SidedPos.Z);
-        
-        _capi.World.SpawnParticles(pilotParticle);
+
+        manager.Spawn(pilotParticle);
     }
 }
