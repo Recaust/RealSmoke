@@ -259,9 +259,10 @@ public class EntitySmoke : EntityGasBase
         // loses carbon faster when temperature is lower, since carbon drops away from the smoke
         float priorCarbon = CarbonContent;
         CarbonContent /= (MathF.Pow(
-            1 + 0.25f * GameMath.Clamp(Temperature, SINK_THRESHOLD, MAX_TEMP) / MAX_TEMP,
+            1 + 0.15f * GameMath.Clamp(Temperature, SINK_THRESHOLD, MAX_TEMP) / MAX_TEMP,
             deltaTime));
-        UnburntContent += (priorCarbon - CarbonContent) * Math.Min(0.8f, 0.8f - Temperature / 600);
+        UnburntContent = 0.95f * UnburntContent +
+                         (priorCarbon - CarbonContent) * Math.Min(0.7f, 0.7f - Temperature / 600);
     }
 
     private void Spread()
@@ -389,9 +390,9 @@ public class EntitySmoke : EntityGasBase
         
         int randomizedTemp = GameMath.Clamp((int)(temperature * (1 + variance)), 0, MAX_TEMP);
         float buoyancy = Buoyancy(temperature, envTemperature, Density);
-        float sizeModifier = GameMath.Clamp(64 / (1 + temperature) * (10f * amount / (float) MaxAmount) + life * 0.03f, 0f, 1f) * 0.45f;
-        float sizeEvolveModifier = GameMath.Clamp(life * 0.1f, 0, 1f);
-        if ( ! Outside ) sizeEvolveModifier *= 0.5f;
+        float sizeModifier = GameMath.Clamp(64f / (1 + temperature) * (64f * amount / (float) MaxAmount) + life * 0.03f, 0f, 1f) * 0.5f;
+        float sizeEvolveModifier = GameMath.Clamp(life * 0.1f, 0, 0.8f);
+        if ( ! Outside ) sizeEvolveModifier *= 0.7f;
         
         NatFloat emberRedness = NatFloat.createUniform(27f * randomizedTemp / MAX_TEMP, 12);
         NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.002f * (randomizedTemp - VHIGH_TEMP)), 0.18f);
