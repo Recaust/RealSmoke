@@ -17,10 +17,6 @@ public abstract class EntityGasBase : Entity, IPoolItem
 
     public void OnReturnToPool()
     {
-        if (Deactivated)
-        {
-            Console.WriteLine("UH OH");
-        }
         Deactivated = true;
     }
 

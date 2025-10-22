@@ -281,7 +281,10 @@ public class EntitySmoke : EntityGasBase
     {
         if (Amount <= DISSIPATION_THRESHOLD)
         {
-            SharedPool.Return(this);
+            if (!Deactivated)
+            {
+                SharedPool.Return(this);
+            }
             return true;
         }
 
