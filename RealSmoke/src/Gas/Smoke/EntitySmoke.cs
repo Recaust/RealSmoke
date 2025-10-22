@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using RealSmoke.Config;
+using RealSmoke.Pooling;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
@@ -11,6 +12,8 @@ namespace RealSmoke;
 
 public class EntitySmoke : EntityGasBase
 {
+    public static EntityPool<EntitySmoke> SharedPool { get; internal set; }
+
     // constants
     public override float Density => 1.3f;
     public override float SpecificHeat => 1.5f;
@@ -116,6 +119,8 @@ public class EntitySmoke : EntityGasBase
     // Called every 1/75 second
     public override void OnGameTick(float deltaTime)
     {
+        if(Deactivated) return;
+
         if (Api.Side == EnumAppSide.Server)
         {
             if (!RealSmokeConfig.Instance.Enabled)
@@ -123,7 +128,6 @@ public class EntitySmoke : EntityGasBase
                 Despawn();
                 return;
             }
-            
             sinceLastServerBaseTick += deltaTime;
             if (sinceLastServerBaseTick > BASE_TICK_WAIT)
             {
@@ -258,7 +262,7 @@ public class EntitySmoke : EntityGasBase
         while (Amount > DISSIPATION_THRESHOLD * 2 && World.Rand.NextDouble() * sinceLastSpread * Amount / MaxAmount > 0.6)
         {
             int amountToTransfer = Amount / 3;
-            EntitySmoke targetEntity = SmokeEntityPool.Shared.Rent();
+            EntitySmoke targetEntity = SharedPool.Rent();
             targetEntity.ServerPos = new EntityPos().SetFrom(ServerPos);
             RemoveGas(targetEntity.TransferGas(ref amountToTransfer, Temperature));
             targetEntity.Lifetime = Lifetime;
@@ -280,7 +284,7 @@ public class EntitySmoke : EntityGasBase
     {
         if (Amount <= DISSIPATION_THRESHOLD)
         {
-            SmokeEntityPool.Shared.Return(this);
+            SharedPool.Return(this);
             return true;
         }
 
@@ -344,7 +348,6 @@ public class EntitySmoke : EntityGasBase
     public override void OnEntityDespawn(EntityDespawnData despawn)
     {
         Despawning = true;
-        //Console.WriteLine("Smoke Entity Despawned!");
         if (_sapi != null)
         {
             SmokeUtils.SmokeEntityCount = Math.Max(0, SmokeUtils.SmokeEntityCount - 1); //TODO

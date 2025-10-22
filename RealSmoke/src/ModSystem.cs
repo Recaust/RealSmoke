@@ -45,11 +45,11 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         api.RegisterBlockEntityBehaviorClass("BlockEntityBehaviorRealSmokeEmitter", typeof(BlockEntityBehaviorRealSmokeEmitter));
         api.RegisterBlockEntityBehaviorClass("BlockEntityBehaviorRealGasPump", typeof(BlockEntityBehaviorRealGasPump));
     }
-    
+
     public override void StartServerSide(ICoreServerAPI api)
     {
         base.StartServerSide(api);
-        SmokeEntityPool.Shared = new SmokeEntityPool(api);
+        EntitySmoke.SharedPool = new(api, RealSmokeConfig.Instance.MaxSmokeEntities);
 
         sapi = api;
 
@@ -110,7 +110,11 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
             });
         }
 
-        SmokeEntityPool.Shared = null;
+        if(EntitySmoke.SharedPool is not null)
+        {
+            EntitySmoke.SharedPool.Dispose();
+            EntitySmoke.SharedPool = null;
+        }
         ConfigManager.UnloadModConfig();
         harmony?.UnpatchAll(harmonyId);
         base.Dispose();

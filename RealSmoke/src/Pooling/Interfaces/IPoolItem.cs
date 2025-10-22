@@ -1,4 +1,4 @@
-﻿namespace RealSmoke.Pooling;
+﻿namespace RealSmoke.Pooling.Interfaces;
 
 public interface IPoolItem
 {

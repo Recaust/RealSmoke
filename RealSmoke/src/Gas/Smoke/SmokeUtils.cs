@@ -137,7 +137,7 @@ public static class SmokeUtils
                     (sapi.World.Rand.NextDouble() - 0.5) * 0.9f
                     );
 
-                EntitySmoke targetEntity = SmokeEntityPool.Shared.Rent();
+                EntitySmoke targetEntity = EntitySmoke.SharedPool.Rent();
                 targetEntity.ServerPos = new EntityPos().SetFrom(thisEntityPosition);
                 targetEntity.TransferGasLimited(
                     ref releasableSmoke,
@@ -214,7 +214,7 @@ public static class SmokeUtils
             if (Math.Abs(targetBlockPosition.Y - sourcePosition.Y) < 0.1) entityPosition.Y += 1;
             entityPosition.Z -= (targetBlockPosition.Z - sourcePosition.Z) * 0.5 - 0.5;
             
-            EntitySmoke targetEntity = SmokeEntityPool.Shared.Rent();
+            EntitySmoke targetEntity = EntitySmoke.SharedPool.Rent();
             targetEntity.ServerPos = new EntityPos().SetFrom(entityPosition);
             targetEntity.TransferGas(
                 ref releasableSmoke,

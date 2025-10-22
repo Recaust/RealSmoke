@@ -1,4 +1,4 @@
-using RealSmoke.Pooling;
+using RealSmoke.Pooling.Interfaces;
 using System;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
@@ -14,10 +14,13 @@ public abstract class EntityGasBase : Entity, IPoolItem
     public virtual float DragCoefficient => 0.5f; // Must be between 0 and 1
     public virtual float Density => 1; // Must not be zero; would cause crashes
     public virtual float SpecificHeat => 1; // Must not be zero; would cause crashes
-    
 
     public void OnReturnToPool()
     {
+        if (Deactivated)
+        {
+            Console.WriteLine("UH OH");
+        }
         Deactivated = true;
     }
 
@@ -30,9 +33,6 @@ public abstract class EntityGasBase : Entity, IPoolItem
         Volume = 1;
         GetBehavior<EntityBehaviorGasPhysics>().Reset();
         Deactivated = false;
-
-        //TODO is there even something stopping us from just re-spawning a despawned entity...? If not we could just recycle the despawned instance:
-        //if(State == EnumEntityState.Despawned) World.SpawnEntity(this);
     }
 
     public bool IsPoolItemValid() => State != EnumEntityState.Despawned;

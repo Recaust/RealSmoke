@@ -1,6 +1,6 @@
 ﻿using System;
 
-namespace RealSmoke.Pooling;
+namespace RealSmoke.Pooling.Interfaces;
 
 public interface IPool<T> : IPool
 {
