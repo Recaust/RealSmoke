@@ -180,7 +180,31 @@ public class EntitySmoke : EntityGasBase
             }
             
             sinceLastParticles += deltaTime;
-            OnClientTick(deltaTime);
+        }
+    }
+
+    public override void OnAsyncParticleTick(float deltaTime, IAsyncParticleManager manager)
+    {
+        if (sinceLastParticles > particleFrequency)
+        {
+            SpawnSmokeParticles((World.Rand.NextDouble() - 0.5) * 0.3, manager);
+            sinceLastParticles = 0;
+        
+            // indicates that the entity is no longer known to the server
+            if (Math.Abs(Lifetime - _clientLastKnownLifetime) < 0.0001)
+            {
+                _noServerUpdateCount++;
+                if (_noServerUpdateCount > 5)
+                {
+                    _clientDespawned = true;
+                }
+            }
+            else
+            {
+                _noServerUpdateCount = 0;
+            }
+        
+            _clientLastKnownLifetime = Lifetime;
         }
     }
 
@@ -221,37 +245,10 @@ public class EntitySmoke : EntityGasBase
         // loses carbon faster when temperature is lower, since carbon drops away from the smoke
         float priorCarbon = CarbonContent;
         CarbonContent /= (MathF.Pow(
-            1 + 0.25f * GameMath.Clamp(Temperature, SINK_THRESHOLD, MAX_TEMP) / MAX_TEMP,
+            1 + 0.15f * GameMath.Clamp(Temperature, SINK_THRESHOLD, MAX_TEMP) / MAX_TEMP,
             deltaTime));
-        UnburntContent += (priorCarbon - CarbonContent) * Math.Min(0.8f, 0.8f - Temperature / 600);
-    }
-
-    private void OnClientTick(float deltaTime)
-    {
-        if (sinceLastParticles > particleFrequency)
-        {
-            SpawnSmokeParticles((World.Rand.NextDouble() - 0.5) * 0.3);
-            sinceLastParticles = 0;
-
-            //TODO this sounds like a hacky solution for unintended behavior, as entities are server authorative and clients should be informed of despawning.
-            // indicates that the entity is no longer known to the server
-            if (Math.Abs(Lifetime - _clientLastKnownLifetime) < 0.0001)
-            {
-                _noServerUpdateCount++;
-                if (_noServerUpdateCount > 5)
-                {
-                    _clientDespawned = true;
-                }
-            }
-            else
-            {
-                _noServerUpdateCount = 0;
-            }
-            
-            _clientLastKnownLifetime = Lifetime;
-        }
-
-
+        UnburntContent = 0.95f * UnburntContent +
+                         (priorCarbon - CarbonContent) * Math.Min(0.7f, 0.7f - Temperature / 600);
     }
 
     private void Spread()
@@ -355,7 +352,7 @@ public class EntitySmoke : EntityGasBase
         base.OnEntityDespawn(despawn);
     }
     
-    private void SpawnSmokeParticles(double variance)
+    private void SpawnSmokeParticles(double variance, IAsyncParticleManager manager)
     {
         if (double.IsNaN(SidedPos.Motion.X) || double.IsNaN(SidedPos.Motion.Y) || double.IsNaN(SidedPos.Motion.Z))
         {
@@ -369,9 +366,9 @@ public class EntitySmoke : EntityGasBase
         
         int randomizedTemp = GameMath.Clamp((int)(temperature * (1 + variance)), 0, MAX_TEMP);
         float buoyancy = Buoyancy(temperature, envTemperature, Density);
-        float sizeModifier = GameMath.Clamp(64 / (1 + temperature) * (10f * amount / (float) MaxAmount) + life * 0.03f, 0f, 1f) * 0.45f;
-        float sizeEvolveModifier = GameMath.Clamp(life * 0.1f, 0, 1f);
-        if ( ! Outside ) sizeEvolveModifier *= 0.5f;
+        float sizeModifier = GameMath.Clamp(64f / (1 + temperature) * (64f * amount / (float) MaxAmount) + life * 0.03f, 0f, 1f) * 0.5f;
+        float sizeEvolveModifier = GameMath.Clamp(life * 0.1f, 0, 0.8f);
+        if ( ! Outside ) sizeEvolveModifier *= 0.7f;
         
         NatFloat emberRedness = NatFloat.createUniform(27f * randomizedTemp / MAX_TEMP, 12);
         NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.002f * (randomizedTemp - VHIGH_TEMP)), 0.18f);
@@ -388,7 +385,7 @@ public class EntitySmoke : EntityGasBase
         
         AdvancedParticleProperties pilotParticle = Particles.CreatePilotParticles(motion, smokeParticles, particleCount);
         pilotParticle.basePos.Set(SidedPos.X, SidedPos.Y, SidedPos.Z);
-        
-        _capi.World.SpawnParticles(pilotParticle);
+
+        manager.Spawn(pilotParticle);
     }
 }
