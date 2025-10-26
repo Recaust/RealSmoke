@@ -9,7 +9,7 @@ namespace RealSmoke;
 
 public static class SmokeUtils
 {
-    public const int SMOKE_PER_BLOCK = 64;
+    public const int MAX_SMOKE = 64;
     public static float SMOKE_INFLUENCE_RANGE = 0.7f;
     public static int SmokeEntityCount;
     public const int MIN_VENT_AMOUNT = 4;
@@ -145,7 +145,7 @@ public static class SmokeUtils
             if (Math.Abs(targetBlockPosition.Y - sourcePosition.Y) < 0.1) entityPosition.Y += 1;
             entityPosition.Z -= (targetBlockPosition.Z - sourcePosition.Z) * 0.5 - 0.5;
 
-            while (releasableSmoke > 0)
+            while (releasableSmoke >= MIN_VENT_AMOUNT)
             {
                 Vec3d thisEntityPosition = entityPosition.OffsetCopy(
                     (sapi.World.Rand.NextDouble() - 0.5) * 0.9f,
@@ -158,7 +158,7 @@ public static class SmokeUtils
                 targetEntity.TransferGasLimited(
                     ref releasableSmoke,
                     temperature, 
-                    GameMath.Clamp(releasableSmoke, 4, eachVentAmount),
+                    GameMath.Clamp(releasableSmoke, MIN_VENT_AMOUNT, eachVentAmount),
                     carbonContent,
                     moistureContent, 
                     CalculateUnburntContent(carbonContent, moistureContent));

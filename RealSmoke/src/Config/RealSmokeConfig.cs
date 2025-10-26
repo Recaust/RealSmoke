@@ -36,4 +36,8 @@ public class RealSmokeConfig
 
     [DefaultValue(false)]
     public bool DisableSmallEmitters { get; set; } = false;
+    
+    [DefaultValue(3)]
+    [Range(1, 20)]
+    public int ClientSmokeThickness { get; set; } = 3;
 }

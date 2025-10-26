@@ -264,8 +264,8 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
             sinceLastWindSpeed = 0;
         }
         
-        currentMotion.X += lastWindSpeed.X * deltaTime;
-        currentMotion.Z += lastWindSpeed.Z * deltaTime;
+        currentMotion.X += lastWindSpeed.X * deltaTime * 0.5f;
+        currentMotion.Z += lastWindSpeed.Z * deltaTime * 0.5f;
     }
     
     public override void OnEntityDespawn(EntityDespawnData despawn)

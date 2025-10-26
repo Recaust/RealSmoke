@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using RealSmoke.Config;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 
@@ -75,6 +76,7 @@ public static class Particles
         float buoyancy,
         AdvancedParticleProperties[] emberParticles)
     {
+        int quantity = RealSmokeConfig.Instance.ClientSmokeThickness; 
         float yVelocity = (float)motion.Y * 0.5f;
         yVelocity += Math.Abs(yVelocity) > 0.1 ? Math.Sign(buoyancy) * 0.2f : 0;
         yVelocity = GameMath.Clamp(yVelocity, -0.7f, 0.7f);
@@ -85,17 +87,17 @@ public static class Particles
         float steamSizeEvolveModifier = 0.1f + sizeModifier + 2.5f * sizeEvolveModifier;
         float steamBrightness = 145;
         float steamAlpha = GameMath.Clamp(60 + (250 - temperature) / 2.6f, 60, 125);
-        float steamQuantity = moistureContent * 3 * GameMath.Clamp(life / 8, 0.5f, 1);
+        float steamQuantity = moistureContent * quantity * GameMath.Clamp(life / 8, 0.5f, 1);
         
         float carbonSize = 0.5f + 2.5f * sizeModifier + sizeEvolveModifier;
         float carbonBrightness = (100 / GameMath.Clamp(4 * carbonContent, 1, 4));
         float carbonAlpha = 190 * carbonContent * GameMath.Clamp(life / 2, 0.6f,  1);
-        float carbonQuantity = carbonContent * 3;
+        float carbonQuantity = carbonContent * quantity;
         
         float unburntSize = 0.1f + sizeModifier;
         float unburntSizeEvolveModifier = 0.1f + sizeModifier + 2f * sizeEvolveModifier;
         float unburntAlpha = 120 * GameMath.Clamp(life * 0.2f, 0.4f, 1);
-        float unburntQuantity = unburntContent * 3 * GameMath.Clamp(life / 10, 0.5f, 1);
+        float unburntQuantity = unburntContent * quantity * GameMath.Clamp(life / 10, 0.5f, 1);
 
         EvolvingNatFloat evolvingSteamAlpha = CustomEvolvingNatFloat.CreateSinusoidal(steamAlpha, 1);
         EvolvingNatFloat evolvingUnburntAlpha = CustomEvolvingNatFloat.CreateSinusoidal(unburntAlpha, 1);

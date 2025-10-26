@@ -72,7 +72,9 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
             })
             .EndSub()
             .BeginSub("clear")
-            .WithDescription("Clears smoke blocks. Usage: /realsmoke clear [radius] - defaults to 50 blocks around you")
+            .WithDescription("Clears legacy smoke blocks from versions 0.6.5 and below.\n" +
+                             "To remove smoke entities spawned by newer versions, use either the disable or despawn commands.\n" +
+                             "Usage: /realsmoke clear [radius] - defaults to 50 blocks around you.")
             .WithArgs(api.ChatCommands.Parsers.OptionalInt("radius", 50))
             .HandleWith((args) =>
             {
@@ -89,9 +91,32 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
                 }
 
                 var playerPos = player.Entity.Pos.AsBlockPos;
-                int clearedCount = ClearSmokeInArea(api, playerPos, radius);
+                int legacy_ClearedCount = Legacy_ClearSmokeInArea(api, playerPos, radius);
         
-                return TextCommandResult.Success($"Cleared {clearedCount} smoke blocks in {radius} block radius.");
+                return TextCommandResult.Success($"Cleared {legacy_ClearedCount} smoke blocks within a {radius} block radius.");
+            })
+            .EndSub()
+            .BeginSub("despawn")
+            .WithDescription("Despawns smoke entities. Usage: /realsmoke despawn [radius] - defaults to 500 blocks around you")
+            .WithArgs(api.ChatCommands.Parsers.OptionalInt("radius", 500))
+            .HandleWith((args) =>
+            {
+                var player = args.Caller.Player;
+                if (player?.Entity == null)
+                {
+                    return TextCommandResult.Error("This command can only be used by players in-game.");
+                }
+
+                int radius = args[0] as int? ?? 500;
+                if (radius < 1 || radius > 1500)
+                {
+                    return TextCommandResult.Error("Radius must be between 1 and 1500 blocks.");
+                }
+
+                var playerPos = player.Entity.Pos.AsBlockPos;
+                int clearedCount = ClearSmoke(api, playerPos, radius);
+        
+                return TextCommandResult.Success($"Despawned {clearedCount} smoke entities within a {radius} block radius.");
             })
             .EndSub();
     }
@@ -114,7 +139,26 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         base.Dispose();
     }
     
-    private int ClearSmokeInArea(ICoreServerAPI api, BlockPos center, int radius)
+    private int ClearSmoke(ICoreServerAPI api, BlockPos center, int radius)
+    {
+        int smokeBlockId = api.World.GetBlock(new AssetLocation("realsmoke:smoke")).BlockId;
+        IBulkBlockAccessor bulk = api.World.BulkBlockAccessor;
+        int clearedCount = 0;
+
+        BlockPos pos = new BlockPos(0, 0, 0);
+
+        api.World
+            .GetEntitiesAround(center.ToVec3d(), radius, radius, e => e is EntitySmoke)
+            .Foreach(e =>
+        {
+            ((EntitySmoke) e).Despawn();
+            clearedCount++;
+        });
+
+        return clearedCount;
+    }
+    
+    private int Legacy_ClearSmokeInArea(ICoreServerAPI api, BlockPos center, int radius)
     {
         int smokeBlockId = api.World.GetBlock(new AssetLocation("realsmoke:smoke")).BlockId;
         IBulkBlockAccessor bulk = api.World.BulkBlockAccessor;

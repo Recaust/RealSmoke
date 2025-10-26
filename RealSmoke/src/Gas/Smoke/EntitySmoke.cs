@@ -13,12 +13,12 @@ public class EntitySmoke : EntityGasBase
     // constants
     public override float Density => 1.3f;
     public override float SpecificHeat => 1.5f;
-    public override float DragCoefficient => 0.8f;
+    public override float DragCoefficient => 0.6f;
     
     private const int MAX_TEMP = 300;
     private const int VHIGH_TEMP = 220;
     private const int SINK_THRESHOLD = 70;
-    private const int DISSIPATION_THRESHOLD = 2;
+    private const int DISSIPATION_THRESHOLD = 3;
     
     // ticking
     private static readonly float TICK_WAIT = 0.5f; // seconds between ticks
@@ -31,7 +31,7 @@ public class EntitySmoke : EntityGasBase
     private float sinceLastDissipation = 0;
     private float sinceLastSpread = 0;
     
-    // client despawning
+    // client
     private float _clientLastKnownLifetime = 0;
     private int _noServerUpdateCount = 0;
     private bool _clientDespawned = false;
@@ -307,7 +307,7 @@ public class EntitySmoke : EntityGasBase
             if (LastAffectedSmokeEntity != null && World.Rand.NextDouble() < 0.7)
                 return false;
 
-            if (World.Rand.NextDouble() * sinceLastDissipation * RealSmokeConfig.Instance.DissipationRate < 0.3)
+            if (this.ServerPos.Motion.Length() * World.Rand.NextDouble() * sinceLastDissipation * RealSmokeConfig.Instance.DissipationRate < 0.25)
                 return false;
         }
         
