@@ -66,7 +66,7 @@ public class EntitySmoke : EntityGasBase
     public float Lifetime
     {
         get => WatchedAttributes.GetFloat("lifetime", 0);
-        protected set => WatchedAttributes.SetFloat("lifetime", Math.Max(1, value));
+        protected set => WatchedAttributes.SetFloat("lifetime", value);
     }
 
     private ICoreServerAPI _sapi;
@@ -397,7 +397,8 @@ public class EntitySmoke : EntityGasBase
         NatFloat emberRedness = NatFloat.createUniform(27f * randomizedTemp / MAX_TEMP, 12);
         NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.002f * (randomizedTemp - VHIGH_TEMP)), 0.18f);
         
-        Vec3d wind = GetBehavior<EntityBehaviorGasPhysics>().lastWindSpeed;
+        Vec3d wind = GetBehavior<EntityBehaviorGasPhysics>()?.lastWindSpeed;
+        if (wind == null) return;
         
         AdvancedParticleProperties[] emberParticles = Particles.CreateEmberParticles(motion, buoyancy, emberRedness, emberQuantity);
         AdvancedParticleProperties[] smokeParticles = Particles.CreateSmokeParticles(
@@ -405,7 +406,7 @@ public class EntitySmoke : EntityGasBase
             sizeEvolveModifier, life, temperature, wind, buoyancy, emberParticles);
         
         float amountModifier = (float) Math.Pow(amount / (float) MaxAmount, 2 / 3f);
-        int particleCount = (int)(0.1 + 2 * amountModifier);
+        int particleCount = (int) (0.1 + 2 * amountModifier);
         
         AdvancedParticleProperties pilotParticle = Particles.CreatePilotParticles(motion, smokeParticles, particleCount);
         pilotParticle.basePos.Set(SidedPos.X, SidedPos.Y, SidedPos.Z);
