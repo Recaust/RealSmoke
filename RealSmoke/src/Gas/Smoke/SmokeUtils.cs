@@ -160,7 +160,7 @@ public static class SmokeUtils
                 targetEntity.ServerPos.Motion.Y = (targetBlockPosition.ToVec3d().Y - sourcePosition.ToVec3d().Y) * 0.35;
             }
 
-            return releasableSmoke < MIN_VENT_AMOUNT;
+            return true;
         }
 
         return false;

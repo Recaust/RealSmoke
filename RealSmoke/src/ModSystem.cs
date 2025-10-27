@@ -76,13 +76,10 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
                              "To remove smoke entities spawned by newer versions, use either the disable or despawn commands.\n" +
                              "Usage: /realsmoke clear [radius] - defaults to 50 blocks around you.")
             .WithArgs(api.ChatCommands.Parsers.OptionalInt("radius", 50))
+            .RequiresPlayer()
             .HandleWith((args) =>
             {
                 var player = args.Caller.Player;
-                if (player?.Entity == null)
-                {
-                    return TextCommandResult.Error("This command can only be used by players in-game.");
-                }
 
                 int radius = args[0] as int? ?? 50;
                 if (radius < 1 || radius > 500)
@@ -99,13 +96,10 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
             .BeginSub("despawn")
             .WithDescription("Despawns smoke entities. Usage: /realsmoke despawn [radius] - defaults to 500 blocks around you")
             .WithArgs(api.ChatCommands.Parsers.OptionalInt("radius", 500))
+            .RequiresPlayer()
             .HandleWith((args) =>
             {
                 var player = args.Caller.Player;
-                if (player?.Entity == null)
-                {
-                    return TextCommandResult.Error("This command can only be used by players in-game.");
-                }
 
                 int radius = args[0] as int? ?? 500;
                 if (radius < 1 || radius > 1500)
@@ -141,11 +135,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
     
     private int ClearSmoke(ICoreServerAPI api, BlockPos center, int radius)
     {
-        int smokeBlockId = api.World.GetBlock(new AssetLocation("realsmoke:smoke")).BlockId;
-        IBulkBlockAccessor bulk = api.World.BulkBlockAccessor;
         int clearedCount = 0;
-
-        BlockPos pos = new BlockPos(0, 0, 0);
 
         api.World
             .GetEntitiesAround(center.ToVec3d(), radius, radius, e => e is EntitySmoke)
