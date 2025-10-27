@@ -120,7 +120,7 @@ public static class Particles
                 PosOffset = ZEROES,
                 Velocity = [
                     NatFloat.createUniform(xVelocity + (float) wind.X, 0.1f + sizeModifier * 0.3f + xVelocity / 4),
-                    NatFloat.createUniform(yVelocity, 0.05f + sizeModifier * 0.3f + yVelocity / 4 + GameMath.Clamp(buoyancy / 512, -0.25f, 0.25f)),
+                    NatFloat.createUniform(yVelocity, sizeModifier * 0.3f + yVelocity / 4 + GameMath.Clamp(buoyancy / 512, -0.2f, 0.2f)),
                     NatFloat.createUniform(zVelocity + (float) wind.Z, 0.1f + sizeModifier * 0.3f + zVelocity / 4)
                 ],
                 Quantity = NF.U(steamQuantity, steamQuantity / 4),
@@ -151,7 +151,7 @@ public static class Particles
                 Velocity = 
                 [
                     NatFloat.createUniform(xVelocity + (float) wind.X, 0.1f + sizeModifier * 0.3f + xVelocity / 4),
-                    NatFloat.createUniform(yVelocity, 0.05f + sizeModifier * 0.3f + yVelocity / 4 + GameMath.Clamp(buoyancy / 512, -0.25f, 0.25f)),
+                    NatFloat.createUniform(yVelocity, sizeModifier * 0.3f + yVelocity / 4 + GameMath.Clamp(buoyancy / 512, -0.2f, 0.2f)),
                     NatFloat.createUniform(zVelocity + (float) wind.Z, 0.1f + sizeModifier * 0.3f + zVelocity / 4)
                 ],
                 Quantity = NF.U(carbonQuantity, carbonQuantity / 4),
@@ -183,7 +183,7 @@ public static class Particles
                 Velocity = 
                 [
                     NatFloat.createUniform(xVelocity + (float) wind.X, 0.1f + sizeModifier * 0.3f + xVelocity / 4),
-                    NatFloat.createUniform(yVelocity, 0.05f + sizeModifier * 0.3f + yVelocity / 4 + GameMath.Clamp(buoyancy / 512, -0.25f, 0.25f)),
+                    NatFloat.createUniform(yVelocity, sizeModifier * 0.3f + yVelocity / 4 + GameMath.Clamp(buoyancy / 512, -0.2f, 0.2f)),
                     NatFloat.createUniform(zVelocity + (float) wind.Z, 0.1f + sizeModifier * 0.3f + zVelocity / 4)
                 ],
                 Quantity = NF.U(unburntQuantity, unburntQuantity / 4),
