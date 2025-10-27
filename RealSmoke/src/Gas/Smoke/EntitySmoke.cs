@@ -164,7 +164,7 @@ public class EntitySmoke : EntityGasBase
 
             // climate could be null because the entity is ticking while outside the loaded world
             ClimateCondition climate = World.BlockAccessor.GetClimateAt(ServerPos.AsBlockPos);
-            if (climate != null)
+            if (climate != null && float.IsNaN(climate.Temperature))
             {
                 EnvironmentTemperature = climate.Temperature;
             }
