@@ -24,6 +24,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     private float _distanceTraveled = 0;
     private float sinceLastTick = 0;
     private bool Deactivated = false;
+    private Vec3d spawnPosition = new Vec3d();
 
     public EntityBehaviorGasPhysics(EntityGasBase entity) : base(entity) { }
 
@@ -256,6 +257,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
             {
                 ((EntityGasBase)entity).Outside = true;
                 Vec3d windSpeed = entity.World.BlockAccessor.GetWindSpeedAt(pos);
+                if (double.IsNaN(windSpeed.X) || double.IsNaN(windSpeed.Z)) return;
             
                 lastWindSpeed.X = windSpeed.X;
                 lastWindSpeed.Z = windSpeed.Z;
