@@ -13,7 +13,7 @@ public class EntitySmoke : EntityGasBase
     // constants
     public override float Density => 1.3f;
     public override float SpecificHeat => 1.5f;
-    public override float DragCoefficient => 0.3f;
+    public override float DragCoefficient => 0.5f;
     
     private const int MAX_TEMP = 300;
     private const int VHIGH_TEMP = 220;
@@ -398,6 +398,7 @@ public class EntitySmoke : EntityGasBase
         NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.002f * (randomizedTemp - VHIGH_TEMP)), 0.18f);
         
         Vec3d wind = GetBehavior<EntityBehaviorGasPhysics>()?.lastWindSpeed;
+        if (wind == null) return;
         
         AdvancedParticleProperties[] emberParticles = Particles.CreateEmberParticles(motion, buoyancy, emberRedness, emberQuantity);
         AdvancedParticleProperties[] smokeParticles = Particles.CreateSmokeParticles(

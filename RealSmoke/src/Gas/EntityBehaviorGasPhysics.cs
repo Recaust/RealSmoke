@@ -24,7 +24,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     private float _distanceTraveled = 0;
     private float sinceLastTick = 0;
     private bool Deactivated = false;
-    private Vec3d spawnPosition = new Vec3d();
+    // private Vec3d spawnPosition = new Vec3d(); TODO: use rise from spawn position to adjust particle size
 
     public EntityBehaviorGasPhysics(EntityGasBase entity) : base(entity) { }
 

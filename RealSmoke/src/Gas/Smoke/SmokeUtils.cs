@@ -106,15 +106,7 @@ public static class SmokeUtils
         if (releasableSmoke < MIN_VENT_AMOUNT) return true;
         if (targetBlockPosition == null || ba.GetChunkAtBlockPos(targetBlockPosition) == null) return false;
         
-        var blockAtPlacement = ba.GetBlock(targetBlockPosition);
-        
-        BlockFacing facing = BlockFacing.DOWN;
-        if (sourcePosition.X > targetBlockPosition.X) facing = BlockFacing.EAST;
-        else if (sourcePosition.X < targetBlockPosition.X) facing = BlockFacing.WEST;
-        else if (sourcePosition.Z > targetBlockPosition.Z) facing = BlockFacing.SOUTH;
-        else if (sourcePosition.Z < targetBlockPosition.Z) facing = BlockFacing.NORTH;
-        
-        if ( ! blockAtPlacement.SideIsSolid(targetBlockPosition, facing.Index) )
+        if ( GasUtils.IsAdjacentSidePorous(ba, sourcePosition, targetBlockPosition) )
         {
             Vec3d entityPosition = targetBlockPosition.ToVec3d();
             Vec3d checkPosition = targetBlockPosition.ToVec3d();
@@ -188,15 +180,7 @@ public static class SmokeUtils
         if (releasableSmoke < MIN_VENT_AMOUNT) return true;
         if (targetBlockPosition == null || ba.GetChunkAtBlockPos(targetBlockPosition) == null) return false;
         
-        var blockAtPlacement = ba.GetBlock(targetBlockPosition);
-
-        BlockFacing facing = BlockFacing.DOWN;
-        if (sourcePosition.X > targetBlockPosition.X) facing = BlockFacing.EAST;
-        else if (sourcePosition.X < targetBlockPosition.X) facing = BlockFacing.WEST;
-        else if (sourcePosition.Z > targetBlockPosition.Z) facing = BlockFacing.SOUTH;
-        else if (sourcePosition.Z < targetBlockPosition.Z) facing = BlockFacing.NORTH;
-        
-        if ( ! blockAtPlacement.SideIsSolid(targetBlockPosition, facing.Index) )
+        if ( GasUtils.IsAdjacentSidePorous(ba, sourcePosition, targetBlockPosition) )
         {
             Vec3d entityPosition = targetBlockPosition.ToVec3d();
             Vec3d checkPosition = targetBlockPosition.ToVec3d();
