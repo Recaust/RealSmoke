@@ -24,6 +24,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     private float _distanceTraveled = 0;
     private float sinceLastTick = 0;
     private bool Deactivated = false;
+    // private Vec3d spawnPosition = new Vec3d(); TODO: use rise from spawn position to adjust particle size
 
     public EntityBehaviorGasPhysics(EntityGasBase entity) : base(entity) { }
 
@@ -256,6 +257,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
             {
                 ((EntityGasBase)entity).Outside = true;
                 Vec3d windSpeed = entity.World.BlockAccessor.GetWindSpeedAt(pos);
+                if (double.IsNaN(windSpeed.X) || double.IsNaN(windSpeed.Z)) return;
             
                 lastWindSpeed.X = windSpeed.X;
                 lastWindSpeed.Z = windSpeed.Z;
@@ -264,8 +266,8 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
             sinceLastWindSpeed = 0;
         }
         
-        currentMotion.X += lastWindSpeed.X * deltaTime;
-        currentMotion.Z += lastWindSpeed.Z * deltaTime;
+        currentMotion.X += lastWindSpeed.X * deltaTime * 0.5f;
+        currentMotion.Z += lastWindSpeed.Z * deltaTime * 0.5f;
     }
     
     public override void OnEntityDespawn(EntityDespawnData despawn)

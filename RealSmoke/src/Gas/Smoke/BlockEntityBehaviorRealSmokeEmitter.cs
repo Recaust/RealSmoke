@@ -152,10 +152,10 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
     private void ReleaseSmoke()
     {
         if (StoredSmoke < GameMath.Clamp(
-                _smokeProduction * 2, SmokeUtils.MIN_VENT_AMOUNT, SmokeUtils.SMOKE_PER_BLOCK / 2)) return;
+                _smokeProduction * 2, SmokeUtils.MIN_VENT_AMOUNT, SmokeUtils.MAX_SMOKE / 2)) return;
 
         if (_multiVent && StoredSmoke < GameMath.Clamp(
-                _smokeProduction * 6, SmokeUtils.MIN_VENT_AMOUNT * 3, SmokeUtils.SMOKE_PER_BLOCK))
+                _smokeProduction * 6, SmokeUtils.MIN_VENT_AMOUNT * 3, SmokeUtils.MAX_SMOKE))
         {
             if (_sapi.World.Rand.NextDouble() < 0.4)
             {
@@ -163,7 +163,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
             }
         }
         
-        int amountToVent = Math.Min(StoredSmoke, SmokeUtils.SMOKE_PER_BLOCK);
+        int amountToVent = Math.Min(StoredSmoke, SmokeUtils.MAX_SMOKE);
         StoredSmoke -= amountToVent;
 
         int smokeTemp = _getSmokeTemperature();
@@ -189,7 +189,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         {
             SmokeUtils.TryMultiVentSmoke(
                 _ba, _sapi, Pos, targetPos, smokeTemp,
-                (int)Math.Ceiling(amountToVent / 3f),
+                (int) Math.Ceiling(amountToVent / 3f),
                 _carbonContent, _moistureContent,ref amountToVent);
         }
         else
@@ -220,9 +220,12 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         if (_chimneyDirection == null) return;
 
         var successful = _multiVent
-            ? SmokeUtils.TryMultiVentSmoke(_ba, _sapi, Pos, _chimneyDirection, smokeTemp,
-                (int)Math.Ceiling(releasable / 3f), _carbonContent, _moistureContent, ref releasable)
-            : SmokeUtils.TryVentSmoke(_ba, _sapi, Pos, _chimneyDirection, smokeTemp,
+            ? SmokeUtils.TryMultiVentSmoke(
+                _ba, _sapi, Pos, _chimneyDirection, smokeTemp,
+                (int) Math.Ceiling(releasable / 3f),
+                _carbonContent, _moistureContent, ref releasable)
+            : SmokeUtils.TryVentSmoke(
+                _ba, _sapi, Pos, _chimneyDirection, smokeTemp,
                 _carbonContent, _moistureContent, ref releasable);
         
         if ( ! successful )

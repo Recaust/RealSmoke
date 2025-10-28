@@ -9,7 +9,7 @@ namespace RealSmoke;
 
 public static class SmokeUtils
 {
-    public const int SMOKE_PER_BLOCK = 64;
+    public const int MAX_SMOKE = 64;
     public static float SMOKE_INFLUENCE_RANGE = 0.7f;
     public static int SmokeEntityCount;
     public const int MIN_VENT_AMOUNT = 4;
@@ -106,15 +106,7 @@ public static class SmokeUtils
         if (releasableSmoke < MIN_VENT_AMOUNT) return true;
         if (targetBlockPosition == null || ba.GetChunkAtBlockPos(targetBlockPosition) == null) return false;
         
-        var blockAtPlacement = ba.GetBlock(targetBlockPosition);
-        
-        BlockFacing facing = BlockFacing.DOWN;
-        if (sourcePosition.X > targetBlockPosition.X) facing = BlockFacing.EAST;
-        else if (sourcePosition.X < targetBlockPosition.X) facing = BlockFacing.WEST;
-        else if (sourcePosition.Z > targetBlockPosition.Z) facing = BlockFacing.SOUTH;
-        else if (sourcePosition.Z < targetBlockPosition.Z) facing = BlockFacing.NORTH;
-        
-        if ( ! blockAtPlacement.SideIsSolid(targetBlockPosition, facing.Index) )
+        if ( GasUtils.IsAdjacentSidePorous(ba, sourcePosition, targetBlockPosition) )
         {
             Vec3d entityPosition = targetBlockPosition.ToVec3d();
             Vec3d checkPosition = targetBlockPosition.ToVec3d();
@@ -145,7 +137,7 @@ public static class SmokeUtils
             if (Math.Abs(targetBlockPosition.Y - sourcePosition.Y) < 0.1) entityPosition.Y += 1;
             entityPosition.Z -= (targetBlockPosition.Z - sourcePosition.Z) * 0.5 - 0.5;
 
-            while (releasableSmoke > 0)
+            while (releasableSmoke >= MIN_VENT_AMOUNT)
             {
                 Vec3d thisEntityPosition = entityPosition.OffsetCopy(
                     (sapi.World.Rand.NextDouble() - 0.5) * 0.9f,
@@ -158,7 +150,7 @@ public static class SmokeUtils
                 targetEntity.TransferGasLimited(
                     ref releasableSmoke,
                     temperature, 
-                    GameMath.Clamp(releasableSmoke, 4, eachVentAmount),
+                    GameMath.Clamp(releasableSmoke, MIN_VENT_AMOUNT, eachVentAmount),
                     carbonContent,
                     moistureContent, 
                     CalculateUnburntContent(carbonContent, moistureContent));
@@ -168,7 +160,7 @@ public static class SmokeUtils
                 targetEntity.ServerPos.Motion.Y = (targetBlockPosition.ToVec3d().Y - sourcePosition.ToVec3d().Y) * 0.35;
             }
 
-            return releasableSmoke < MIN_VENT_AMOUNT;
+            return true;
         }
 
         return false;
@@ -188,15 +180,7 @@ public static class SmokeUtils
         if (releasableSmoke < MIN_VENT_AMOUNT) return true;
         if (targetBlockPosition == null || ba.GetChunkAtBlockPos(targetBlockPosition) == null) return false;
         
-        var blockAtPlacement = ba.GetBlock(targetBlockPosition);
-
-        BlockFacing facing = BlockFacing.DOWN;
-        if (sourcePosition.X > targetBlockPosition.X) facing = BlockFacing.EAST;
-        else if (sourcePosition.X < targetBlockPosition.X) facing = BlockFacing.WEST;
-        else if (sourcePosition.Z > targetBlockPosition.Z) facing = BlockFacing.SOUTH;
-        else if (sourcePosition.Z < targetBlockPosition.Z) facing = BlockFacing.NORTH;
-        
-        if ( ! blockAtPlacement.SideIsSolid(targetBlockPosition, facing.Index) )
+        if ( GasUtils.IsAdjacentSidePorous(ba, sourcePosition, targetBlockPosition) )
         {
             Vec3d entityPosition = targetBlockPosition.ToVec3d();
             Vec3d checkPosition = targetBlockPosition.ToVec3d();

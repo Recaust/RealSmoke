@@ -61,4 +61,16 @@ public static class GasUtils
 
         return false;
     }
+    
+    public static bool IsAdjacentSidePorous(IBlockAccessor ba, BlockPos fromBlockPos, BlockPos adjacentBlockPos)
+    {
+        BlockFacing facing = BlockFacing.DOWN;
+        if (fromBlockPos.X > adjacentBlockPos.X) facing = BlockFacing.EAST;
+        else if (fromBlockPos.X < adjacentBlockPos.X) facing = BlockFacing.WEST;
+        else if (fromBlockPos.Z > adjacentBlockPos.Z) facing = BlockFacing.SOUTH;
+        else if (fromBlockPos.Z < adjacentBlockPos.Z) facing = BlockFacing.NORTH;
+        else if (fromBlockPos.Y > adjacentBlockPos.Y) facing = BlockFacing.UP;
+
+        return ! ba.GetBlock(adjacentBlockPos).SideIsSolid(adjacentBlockPos, facing.Index);
+    }
 }

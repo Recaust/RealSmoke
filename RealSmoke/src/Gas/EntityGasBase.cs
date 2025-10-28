@@ -382,7 +382,7 @@ public abstract class EntityGasBase: Entity
     {
         float tempDiff = temperature - environmentTemperature;
         
-        return tempDiff / density;
+        return tempDiff / Math.Max(0.000001f, density);
     }
 
     public override bool IsInteractable

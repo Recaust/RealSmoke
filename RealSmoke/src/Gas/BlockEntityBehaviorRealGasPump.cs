@@ -84,13 +84,13 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
         BlockPos endPos = Pos.UpCopy(OutputDistanceFromInput - 1);
         foreach (var outputLoc in OutputLocations)
         {
-            BlockPos candidate = GetOffsetPos(endPos, outputLoc, 1);
-
-            if (_ba.GetBlock(candidate).Code?.Path == "air")
+            BlockPos candidateLoc = GetOffsetPos(endPos, outputLoc, 1);
+            
+            if ( GasUtils.IsAdjacentSidePorous(_ba, endPos, candidateLoc) )
             {
-                if ( ! GasUtils.NearbyGasExceeds(_sapi.World, candidate.ToVec3d(), 0.615f,0.615f, 64))
+                if ( ! GasUtils.NearbyGasExceeds(_sapi.World, candidateLoc.ToVec3d(), 0.615f,0.615f, 64))
                 {
-                    ValidOutputLocations.Add(candidate);
+                    ValidOutputLocations.Add(candidateLoc);
                 }
             }
         }
