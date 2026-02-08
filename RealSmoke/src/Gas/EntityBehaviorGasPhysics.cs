@@ -39,7 +39,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
 
     public void Deactivate()
     {
-        entity.ServerPos.Motion.Set(0,0,0);
+        entity.Pos.Motion.Set(0,0,0);
         entity.CollidedHorizontally = false;
         entity.CollidedVertically = false;
         lastWindSpeed.Set(0,0,0);
@@ -66,7 +66,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         dt = sinceLastTick;
         sinceLastTick = 0;
         
-        EntityPos entityPosition = entity.SidedPos;
+        EntityPos entityPosition = entity.Pos;
         Vec3d motion = entityPosition.Motion;
         
         motion.Y += VerticalAcceleration(dt);
@@ -119,13 +119,13 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
             entityPosition.Motion.Y = GameMath.Clamp(motionBeforeCollide.Y, -0.5, 1);
         }
         
-        entity.SidedPos.SetFrom(newPos);
+        entity.Pos.SetFrom(newPos);
         
         if (_lastPosition != null)
         {
-            _distanceTraveled = _lastPosition.DistanceTo(entity.SidedPos.XYZ);
+            _distanceTraveled = _lastPosition.DistanceTo(entity.Pos.XYZ);
         }
-        _lastPosition = entity.SidedPos.XYZ;
+        _lastPosition = entity.Pos.XYZ;
         
     }
     
@@ -247,7 +247,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     {
         sinceLastWindSpeed += deltaTime;
         
-        BlockPos pos = entity.SidedPos.AsBlockPos;
+        BlockPos pos = entity.Pos.AsBlockPos;
         if (sinceLastWindSpeed > windSpeedFreq)
         {
             ((EntityGasBase)entity).Outside = false;

@@ -272,7 +272,10 @@ public static class CustomEvolvingNatFloat
         if (maxValue.HasValue)
         {
             var method = typeof(EvolvingNatFloat).GetMethod("setMax", BindingFlags.NonPublic | BindingFlags.Instance);
-            method.Invoke(enf, new object[] { maxValue });
+            if (method != null)
+            {
+                method.Invoke(enf, new object[] { maxValue });
+            }
         }
 
         return enf;
@@ -283,13 +286,28 @@ public static class CustomEvolvingNatFloat
         if (registered) return;
 
         var field = typeof(EvolvingNatFloat).GetField("transfuncs", BindingFlags.NonPublic | BindingFlags.Static);
-        var arr = (Delegate[])field.GetValue(null);
+        
+        if (field == null)
+        {
+            throw new InvalidOperationException("Could not find 'transfuncs' field.");
+        }
+        
+        var arr = field.GetValue(null) as Delegate[];
+        
+        if (arr == null)
+        {
+            throw new InvalidOperationException("'transfuncs' field is null or not a Delegate array.");
+        }
+
+        if (CUSTOM_INDEX >= arr.Length)
+        {
+            throw new InvalidOperationException($"CUSTOM_INDEX {CUSTOM_INDEX} is out of bounds for transfuncs array of length {arr.Length}.");
+        }
 
         // Register the transform function
         arr[CUSTOM_INDEX] = (TransformFunction)((first, factor, seq) =>
         {
-            float val = transform(first, factor, seq);
-            return val;
+            return transform(first, factor, seq);
         });
 
         registered = true;

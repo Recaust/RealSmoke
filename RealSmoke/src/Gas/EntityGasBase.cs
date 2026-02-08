@@ -49,7 +49,14 @@ public abstract class EntityGasBase: Entity
     public float EnvironmentTemperature
     {
         get => WatchedAttributes.GetFloat("environmentTemperature", 0);
-        protected set => WatchedAttributes.SetFloat("environmentTemperature", value);
+        protected set
+        {
+            // necessary because ClimateCondition.Temperature can be NaN
+            if ( ! float.IsNaN(value) )
+            {
+                WatchedAttributes.SetFloat("environmentTemperature", value);
+            }
+        }
     }
 
     public int Amount
@@ -76,7 +83,13 @@ public abstract class EntityGasBase: Entity
     public float Temperature
     {
         get => FromKelvin(_temperatureKelvin);
-        set => Energy = ToKelvin(value) * Amount * SpecificHeat;
+        set
+        {
+            if ( ! float.IsNaN(value))
+            {
+                Energy = ToKelvin(value) * Amount * SpecificHeat;
+            }
+        }
     }
 
     public void Compress(float newVolume)
@@ -165,17 +178,12 @@ public abstract class EntityGasBase: Entity
         Amount -= amountToRemove;
     }
 
-    public virtual void Dissipate()
-    {
-        this.Amount -= 1;
-    }
-
     public bool MergeOrRepel(EntityGasBase other, bool allowedToMerge)
     {
         if (other == null) return false;
         
-        var myPos = ServerPos.XYZ;
-        var otherPos = other.ServerPos.XYZ;
+        var myPos = Pos.XYZ;
+        var otherPos = other.Pos.XYZ;
 
         // Direction vector
         double dx = otherPos.X - myPos.X;
@@ -201,8 +209,8 @@ public abstract class EntityGasBase: Entity
     public void Merge(EntityGasBase other)
     {
         int totalAmount = this.Amount + other.Amount; 
-        this.ServerPos.Motion = (ServerPos.Motion * Amount + other.ServerPos.Motion * other.Amount) / totalAmount;
-        this.ServerPos.SetFrom((ServerPos.XYZ * Amount + other.ServerPos.XYZ * Amount) / totalAmount);
+        this.Pos.Motion = (Pos.Motion * Amount + other.Pos.Motion * other.Amount) / totalAmount;
+        this.Pos.SetFrom((Pos.XYZ * Amount + other.Pos.XYZ * Amount) / totalAmount);
         this.Amount += other.Amount;
         this.Energy += other.Energy;
         
@@ -214,7 +222,7 @@ public abstract class EntityGasBase: Entity
     public void Repel(EntityGasBase other)
     {
         // Vector from this to the other
-        Vec3d delta = other.ServerPos.XYZ - this.ServerPos.XYZ;
+        Vec3d delta = other.Pos.XYZ - this.Pos.XYZ;
         float distSq = (float) Math.Max(0.1, delta.LengthSq());
 
         float dist = MathF.Sqrt(distSq);
@@ -223,7 +231,7 @@ public abstract class EntityGasBase: Entity
         // larger gas will tend to move toward the positive X and Z directions;
         // its buoyancy will also dictate the Y direction
         if (    this.Amount <  other.Amount
-            || (this.Amount == other.Amount && this.ServerPos.Y < other.ServerPos.Y))
+            || (this.Amount == other.Amount && this.Pos.Y < other.Pos.Y))
         {
             if (Math.Abs(delta.X) < 0.1) delta.X = 0.1;
             delta.Y = Math.Sign(Buoyancy()) * 5;
@@ -267,19 +275,19 @@ public abstract class EntityGasBase: Entity
             }
         }
         
-        ApplyMotionIfValid(ref this.ServerPos.Motion.X, -thisXModifier);
-        ApplyMotionIfValid(ref this.ServerPos.Motion.Y, -thisYModifier);
-        ApplyMotionIfValid(ref this.ServerPos.Motion.Z, -thisZModifier);
+        ApplyMotionIfValid(ref this.Pos.Motion.X, -thisXModifier);
+        ApplyMotionIfValid(ref this.Pos.Motion.Y, -thisYModifier);
+        ApplyMotionIfValid(ref this.Pos.Motion.Z, -thisZModifier);
         
-        ApplyMotionIfValid(ref other.ServerPos.Motion.X, otherXModifier);
-        ApplyMotionIfValid(ref other.ServerPos.Motion.Y, otherYModifier);
-        ApplyMotionIfValid(ref other.ServerPos.Motion.Z, otherZModifier);
+        ApplyMotionIfValid(ref other.Pos.Motion.X, otherXModifier);
+        ApplyMotionIfValid(ref other.Pos.Motion.Y, otherYModifier);
+        ApplyMotionIfValid(ref other.Pos.Motion.Z, otherZModifier);
     }
     
     public bool Obstructed(EntityGasBase other)
     {
-        var myPos = this.ServerPos.XYZ;
-        var otherPos = other.ServerPos.XYZ;
+        var myPos = this.Pos.XYZ;
+        var otherPos = other.Pos.XYZ;
 
         // Direction vector
         double dx = otherPos.X - myPos.X;
@@ -382,7 +390,7 @@ public abstract class EntityGasBase: Entity
     {
         float tempDiff = temperature - environmentTemperature;
         
-        return tempDiff / Math.Max(0.000001f, density);
+        return tempDiff / Math.Max(0.0001f, density);
     }
 
     public override bool IsInteractable

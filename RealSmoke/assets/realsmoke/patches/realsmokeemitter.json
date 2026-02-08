@@ -182,10 +182,10 @@
     [{
       "name": "BlockEntityBehaviorRealSmokeEmitter",
       "properties": {
-        "smokeProduction": 4,
+        "smokeProduction": 5,
         "isSmoking": "IsBurning",
         "extinguishFunction": "KillFire",
-        "temperature": 800,
+        "temperature": 1000,
         "ventAbove": 1,
         "multiVent": true,
         "canVentSideways": true

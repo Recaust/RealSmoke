@@ -131,8 +131,8 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
             newPosition.Y += (_sapi.World.Rand.NextDouble() - 0.5) * 0.5;
             newPosition.Z += (_sapi.World.Rand.NextDouble() - 0.5) * 0.25 + 0.5;
 
-            gas.ServerPos = new EntityPos().SetFrom(newPosition);
-            gas.ServerPos.Motion = (target.ToVec3d() - endPos.ToVec3d()) * 0.5;
+            gas.Pos.SetFrom(newPosition);
+            gas.Pos.Motion = (target.ToVec3d() - endPos.ToVec3d()) * 0.5;
             
             remainingAmount -= moveAmount;
         }

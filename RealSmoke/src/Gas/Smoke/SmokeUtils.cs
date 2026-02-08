@@ -78,7 +78,7 @@ public static class SmokeUtils
                         }
                         else if (
                             entity.State != EnumEntityState.Despawned
-                            && entity.ServerPos.InRangeOf(position, horRangeSq, vertRange)
+                            && entity.Pos.InRangeOf(position, horRangeSq, vertRange)
                             && matches(entity))
                         {
                             return entity;
@@ -146,7 +146,7 @@ public static class SmokeUtils
                     );
 
                 EntitySmoke targetEntity = GetSmokeEntity(sapi);
-                targetEntity.ServerPos = new EntityPos().SetFrom(thisEntityPosition);
+                targetEntity.Pos.SetFrom(thisEntityPosition);
                 targetEntity.TransferGasLimited(
                     ref releasableSmoke,
                     temperature, 
@@ -156,8 +156,8 @@ public static class SmokeUtils
                     CalculateUnburntContent(carbonContent, moistureContent));
                 
                 // give the smoke a kick-start
-                targetEntity.ServerPos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.5;
-                targetEntity.ServerPos.Motion.Y = (targetBlockPosition.ToVec3d().Y - sourcePosition.ToVec3d().Y) * 0.35;
+                targetEntity.Pos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.5;
+                targetEntity.Pos.Motion.Y = (targetBlockPosition.ToVec3d().Y - sourcePosition.ToVec3d().Y) * 0.35;
             }
 
             return true;
@@ -215,7 +215,7 @@ public static class SmokeUtils
             entityPosition.Z -= (targetBlockPosition.Z - sourcePosition.Z) * 0.5 - 0.5;
             
             EntitySmoke targetEntity = GetSmokeEntity(sapi);
-            targetEntity.ServerPos = new EntityPos().SetFrom(entityPosition);
+            targetEntity.Pos.SetFrom(entityPosition);
             targetEntity.TransferGas(
                 ref releasableSmoke,
                 temperature,
@@ -224,8 +224,8 @@ public static class SmokeUtils
                 CalculateUnburntContent(carbonContent, moistureContent));
             
             // give the smoke a kick-start
-            targetEntity.ServerPos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.5;
-            targetEntity.ServerPos.Motion.Y = (targetBlockPosition.ToVec3d().Y - sourcePosition.ToVec3d().Y) * 0.35;
+            targetEntity.Pos.Motion = (targetBlockPosition.ToVec3d() - sourcePosition.ToVec3d()) * 0.5;
+            targetEntity.Pos.Motion.Y = (targetBlockPosition.ToVec3d().Y - sourcePosition.ToVec3d().Y) * 0.35;
             
             return releasableSmoke < MIN_VENT_AMOUNT;
         }

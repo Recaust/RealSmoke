@@ -48,7 +48,7 @@ public static class GasUtils
                         }
                         else if (
                             entity.State != EnumEntityState.Despawned
-                            && entity.ServerPos.InRangeOf(position, horRangeSq, vertRange)
+                            && entity.Pos.InRangeOf(position, horRangeSq, vertRange)
                             && entity is EntityGasBase)
                         {
                             amountDiscovered += ((EntityGasBase)entity).Amount;

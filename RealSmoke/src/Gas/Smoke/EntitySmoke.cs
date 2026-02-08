@@ -163,8 +163,8 @@ public class EntitySmoke : EntityGasBase
             };
 
             // climate could be null because the entity is ticking while outside the loaded world
-            ClimateCondition climate = World.BlockAccessor.GetClimateAt(ServerPos.AsBlockPos);
-            if (climate != null && ! float.IsNaN(climate.Temperature))
+            ClimateCondition climate = World.BlockAccessor.GetClimateAt(Pos.AsBlockPos);
+            if ( climate != null )
             {
                 EnvironmentTemperature = climate.Temperature;
             }
@@ -228,7 +228,7 @@ public class EntitySmoke : EntityGasBase
         {
             if ( ! LastAffectedSmokeEntity.Despawning
                  && ! LastAffectedSmokeEntity.Deactivated
-                 && _sapi.World.IsFullyLoadedChunk(LastAffectedSmokeEntity.ServerPos.AsBlockPos)
+                 && _sapi.World.IsFullyLoadedChunk(LastAffectedSmokeEntity.Pos.AsBlockPos)
                  && MergeOrRepel(LastAffectedSmokeEntity, false))
             {
                 LastAffectedSmokeEntity.LastAffectedSmokeEntity = this;
@@ -239,11 +239,11 @@ public class EntitySmoke : EntityGasBase
         }
         
         EntitySmoke nearest = (EntitySmoke) SmokeUtils.GetNearbySmokeEntity(
-            _sapi.World, ServerPos.XYZ, SmokeUtils.SMOKE_INFLUENCE_RANGE, SmokeUtils.SMOKE_INFLUENCE_RANGE,
+            _sapi.World, Pos.XYZ, SmokeUtils.SMOKE_INFLUENCE_RANGE, SmokeUtils.SMOKE_INFLUENCE_RANGE,
             e => e is EntitySmoke smoke && smoke != this && ! smoke.Despawning && ! smoke.Deactivated
         );
         
-        if (nearest != null && _sapi.World.IsFullyLoadedChunk(nearest.ServerPos.AsBlockPos))
+        if (nearest != null && _sapi.World.IsFullyLoadedChunk(nearest.Pos.AsBlockPos))
         {
             MergeOrRepel(nearest, AllowedToMerge() && nearest.AllowedToMerge());
             LastAffectedSmokeEntity = nearest;
@@ -274,7 +274,7 @@ public class EntitySmoke : EntityGasBase
         {
             int amountToTransfer = Amount / 3;
             EntitySmoke targetEntity = SmokeUtils.GetSmokeEntity(_sapi);
-            targetEntity.ServerPos = new EntityPos().SetFrom(ServerPos);
+            targetEntity.Pos.SetFrom(this.Pos);
             RemoveGas(targetEntity.TransferGas(ref amountToTransfer, Temperature));
             targetEntity.Lifetime = Lifetime;
             targetEntity.CarbonContent = CarbonContent;
@@ -301,13 +301,13 @@ public class EntitySmoke : EntityGasBase
 
         if (SmokeUtils.SmokeEntityCount < 0.8 * RealSmokeConfig.Instance.MaxSmokeEntities)
         {
-            if (World.BlockAccessor.GetDistanceToRainFall(ServerPos.AsBlockPos, 2, 1) > 0 && World.Rand.NextDouble() < 0.7)
+            if (World.BlockAccessor.GetDistanceToRainFall(this.Pos.AsBlockPos, 2, 1) > 0 && World.Rand.NextDouble() < 0.7)
                 return false;
 
             if (LastAffectedSmokeEntity != null && World.Rand.NextDouble() < 0.7)
                 return false;
 
-            if (this.ServerPos.Motion.Length() * World.Rand.NextDouble() * sinceLastDissipation * RealSmokeConfig.Instance.DissipationRate < 0.25)
+            if (this.Pos.Motion.Length() * World.Rand.NextDouble() * sinceLastDissipation * RealSmokeConfig.Instance.DissipationRate < 0.25)
                 return false;
         }
         
@@ -378,11 +378,11 @@ public class EntitySmoke : EntityGasBase
     
     private void SpawnSmokeParticles(double variance, IAsyncParticleManager manager)
     {
-        if (double.IsNaN(SidedPos.Motion.X) || double.IsNaN(SidedPos.Motion.Y) || double.IsNaN(SidedPos.Motion.Z))
+        if (double.IsNaN(Pos.Motion.X) || double.IsNaN(Pos.Motion.Y) || double.IsNaN(Pos.Motion.Z))
         {
             return;
         }
-        Vec3d motion = SidedPos.Motion;
+        Vec3d motion = Pos.Motion;
         float temperature = Temperature;
         float envTemperature = EnvironmentTemperature;
         int amount = Amount;
@@ -409,7 +409,7 @@ public class EntitySmoke : EntityGasBase
         int particleCount = (int) (0.1 + 2 * amountModifier);
         
         AdvancedParticleProperties pilotParticle = Particles.CreatePilotParticles(motion, smokeParticles, particleCount);
-        pilotParticle.basePos.Set(SidedPos.X, SidedPos.Y, SidedPos.Z);
+        pilotParticle.basePos.Set(Pos.X, Pos.Y, Pos.Z);
 
         manager.Spawn(pilotParticle);
     }

@@ -28,7 +28,7 @@ public class EntityBehaviorAsphyxiate : EntityBehavior
         this.entity = entity;
     }
 
-    public virtual void Initialize(EntityProperties properties, JsonObject attributes)
+    public override void Initialize(EntityProperties properties, JsonObject attributes)
     {
         base.Initialize(properties, attributes);
 
@@ -67,7 +67,7 @@ public class EntityBehaviorAsphyxiate : EntityBehavior
         _accumulatedTickTime = 0;
         
         // check for gas entities around the player
-        Vec3d eyePos = entity.SidedPos.XYZ + entity.LocalEyePos;
+        Vec3d eyePos = entity.Pos.XYZ + entity.LocalEyePos;
         Vec3d eyeBlock = new Vec3d(
             Math.Ceiling(eyePos.X) - 0.5f,
             Math.Ceiling(eyePos.Y) - 0.5f,
