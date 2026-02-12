@@ -38,6 +38,19 @@ public class EntitySmoke : EntityGasBase
     
     // other variables
     public EntitySmoke LastAffectedSmokeEntity = null;
+
+
+    public float SourceBlockHeight
+    {
+        get => WatchedAttributes.GetFloat("sourceBlockHeight", 0);
+        protected set => WatchedAttributes.SetFloat("sourceBlockHeight", value);
+    }
+
+    public float HighestBlockHeightReached
+    {
+        get => WatchedAttributes.GetFloat("highestBlockHeightReached", 0);
+        protected set => WatchedAttributes.SetFloat("highestBlockHeightReached", value);
+    }
     
     public float CarbonContent
     {
@@ -90,8 +103,6 @@ public class EntitySmoke : EntityGasBase
         if (api is ICoreServerAPI)
         {
             SmokeUtils.SmokeEntityCount++;
-            // if (SmokeUtils.SmokeEntityCount % 200 == 0)
-            //     _sapi.World.Logger.Event("count:" + SmokeUtils.SmokeEntityCount);
             SimulationRange = RealSmokeConfig.Instance.MaxSmokeDistanceToPlayer;
             
         }
@@ -111,6 +122,8 @@ public class EntitySmoke : EntityGasBase
         UnburntContent = 0;
         Despawning = false;
         Lifetime = 0;
+        SourceBlockHeight = 0;
+        HighestBlockHeightReached = 0;
         base.Activate();
     }
 
@@ -118,6 +131,13 @@ public class EntitySmoke : EntityGasBase
     {
         GasEntityPool<EntitySmoke>.Shared.Add(this);
         base.Deactivate();
+    }
+    
+    public void SetPosition(Vec3d entityPosition, double sourceHeight, double highestBlockHeight)
+    {
+        Pos.SetFrom(entityPosition);
+        SourceBlockHeight = (float) sourceHeight;
+        HighestBlockHeightReached = (float) highestBlockHeight;
     }
 
     // Called every 1/75 second
@@ -174,6 +194,8 @@ public class EntitySmoke : EntityGasBase
             LoseCarbon(deltaTime);
 
             AffectOtherSmoke();
+            
+            HighestBlockHeightReached = (float) Math.Max(HighestBlockHeightReached, Pos.Y);
 
             if (LastAffectedSmokeEntity != null)
             {
@@ -253,6 +275,49 @@ public class EntitySmoke : EntityGasBase
 
         return false;
     }
+    
+    protected bool MergeOrRepel(EntitySmoke other, bool allowedToMerge)
+    {
+        if (other == null) return false;
+        
+        var myPos = Pos.XYZ;
+        var otherPos = other.Pos.XYZ;
+
+        // Direction vector
+        double dx = otherPos.X - myPos.X;
+        double dy = otherPos.Y - myPos.Y;
+        double dz = otherPos.Z - myPos.Z;
+
+        double distanceSq = dx * dx + dy * dy + dz * dz;
+        double distance = Math.Sqrt(distanceSq);
+        if (distance > 1) return false;
+        
+        if (allowedToMerge && Amount + other.Amount <= MaxAmount && ! Obstructed(other))
+        {
+            Merge(other);
+        }
+        else
+        {
+            Repel(other);
+        }
+    
+        return true;
+    }
+    
+    protected void Merge(EntitySmoke other)
+    {
+        int totalAmount = this.Amount + other.Amount; 
+        this.Pos.Motion = (Pos.Motion * Amount + other.Pos.Motion * other.Amount) / totalAmount;
+        this.Pos.SetFrom((Pos.XYZ * Amount + other.Pos.XYZ * Amount) / totalAmount);
+        this.Amount += other.Amount;
+        this.Energy += other.Energy;
+        this.SourceBlockHeight = Math.Min(this.SourceBlockHeight, other.SourceBlockHeight);
+        this.HighestBlockHeightReached = Math.Max(this.HighestBlockHeightReached, other.SourceBlockHeight);
+        
+        other.RemoveGas(other.Amount);
+        
+        ExplosionCheck();
+    }
 
     private void LoseCarbon(float deltaTime)
     {
@@ -274,7 +339,7 @@ public class EntitySmoke : EntityGasBase
         {
             int amountToTransfer = Amount / 3;
             EntitySmoke targetEntity = SmokeUtils.GetSmokeEntity(_sapi);
-            targetEntity.Pos.SetFrom(this.Pos);
+            targetEntity.SetPosition(this.Pos.XYZ, SourceBlockHeight, HighestBlockHeightReached);
             RemoveGas(targetEntity.TransferGas(ref amountToTransfer, Temperature));
             targetEntity.Lifetime = Lifetime;
             targetEntity.CarbonContent = CarbonContent;
@@ -390,12 +455,14 @@ public class EntitySmoke : EntityGasBase
         
         int randomizedTemp = GameMath.Clamp((int)(temperature * (1 + variance)), 0, MAX_TEMP);
         float buoyancy = Buoyancy(temperature, envTemperature, Density);
-        float sizeModifier = GameMath.Clamp(64f / (1 + temperature) * (64f * amount / (float) MaxAmount) + life * 0.03f, 0f, 1f) * 0.5f;
-        float sizeEvolveModifier = GameMath.Clamp(life * 0.1f, 0, 0.8f);
+        // size modifier increases as smoke rises. Full size after rising 16 blocks.
+        float heightGrowth = (float)GameMath.Clamp((HighestBlockHeightReached - SourceBlockHeight) / 24, 0.1, 0.75);
+        float sizeModifier = GameMath.Clamp(5000 / (1 + temperature) * ((float) Math.Pow(amount, 0.5) / MaxAmount), 0.1f, 2f) * heightGrowth;
+        float sizeEvolveModifier = GameMath.Clamp(life * 0.08f, 0, 0.8f) * heightGrowth + 0.4f;
         if ( ! Outside ) sizeEvolveModifier *= 0.7f;
         
         NatFloat emberRedness = NatFloat.createUniform(27f * randomizedTemp / MAX_TEMP, 12);
-        NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.002f * (randomizedTemp - VHIGH_TEMP)), 0.18f);
+        NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.003f * (randomizedTemp - VHIGH_TEMP)), 0.19f);
         
         Vec3d wind = GetBehavior<EntityBehaviorGasPhysics>()?.lastWindSpeed;
         if (wind == null) return;
@@ -413,4 +480,5 @@ public class EntitySmoke : EntityGasBase
 
         manager.Spawn(pilotParticle);
     }
+
 }

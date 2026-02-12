@@ -19,9 +19,9 @@ public class RealSmokeConfig
     [Range(1, 64)]
     public int MaxChimneyHeight { get; set; } = 16;
     
-    [DefaultValue(0.25f)]
+    [DefaultValue(0.2f)]
     [Range(0.01f, 1f)]
-    public float DissipationRate { get; set; } = 0.25f;
+    public float DissipationRate { get; set; } = 0.2f;
 
     [DefaultValue(3000)]
     [Range(0, 20000)]

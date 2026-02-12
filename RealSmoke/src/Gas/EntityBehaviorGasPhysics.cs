@@ -14,7 +14,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     public Entity Entity => entity;
     // using a larger collision box prevents the entity from hugging walls
     private static readonly Vec3d ZERO_VECTOR = new Vec3d(0, 0, 0);
-    private const float collisionPadding = 0.03f;
+    private const float collisionPadding = 0.1f;
     private const float TICK_WAIT = 0.1f; // seconds between physics updates
     private const float windSpeedFreq = 1f; // seconds between wind speed checks
     private float sinceLastWindSpeed = 0f;
@@ -219,7 +219,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     
     private float VerticalAcceleration(float dt)
     {
-        return ((EntityGasBase)entity).Buoyancy() * 0.0065f * dt;
+        return ((EntityGasBase)entity).Buoyancy() * 0.007f * dt;
     }
 
     private double RandomMovement(float dt)

@@ -178,47 +178,6 @@ public abstract class EntityGasBase: Entity
         Amount -= amountToRemove;
     }
 
-    public bool MergeOrRepel(EntityGasBase other, bool allowedToMerge)
-    {
-        if (other == null) return false;
-        
-        var myPos = Pos.XYZ;
-        var otherPos = other.Pos.XYZ;
-
-        // Direction vector
-        double dx = otherPos.X - myPos.X;
-        double dy = otherPos.Y - myPos.Y;
-        double dz = otherPos.Z - myPos.Z;
-
-        double distanceSq = dx * dx + dy * dy + dz * dz;
-        double distance = Math.Sqrt(distanceSq);
-        if (distance > 1) return false;
-        
-        if (allowedToMerge && Amount + other.Amount <= MaxAmount && ! Obstructed(other))
-        {
-            Merge(other);
-        }
-        else
-        {
-            Repel(other);
-        }
-    
-        return true;
-    }
-    
-    public void Merge(EntityGasBase other)
-    {
-        int totalAmount = this.Amount + other.Amount; 
-        this.Pos.Motion = (Pos.Motion * Amount + other.Pos.Motion * other.Amount) / totalAmount;
-        this.Pos.SetFrom((Pos.XYZ * Amount + other.Pos.XYZ * Amount) / totalAmount);
-        this.Amount += other.Amount;
-        this.Energy += other.Energy;
-        
-        other.RemoveGas(other.Amount);
-        
-        ExplosionCheck();
-    }
-
     public void Repel(EntityGasBase other)
     {
         // Vector from this to the other
