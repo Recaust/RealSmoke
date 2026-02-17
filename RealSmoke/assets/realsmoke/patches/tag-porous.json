@@ -52,5 +52,27 @@
     "op": "addmerge",
     "path": "/tags",
     "value": ["porous"]
+  },
+  {
+    "file": "game:blocktypes/plant/leaves/branchy.json",
+    "op": "addmerge",
+    "path": "/tags",
+    "value": ["porous"]
+  },
+  {
+    "file": "game:blocktypes/metal/trapdoor.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-bars-*": ["porous"]
+    }
+  },
+  {
+    "file": "game:blocktypes/wood/woodtyped/trapdoor.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-window-*": ["porous"]
+    }
   }
 ]
