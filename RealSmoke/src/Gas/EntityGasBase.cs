@@ -49,7 +49,14 @@ public abstract class EntityGasBase: Entity
     public float EnvironmentTemperature
     {
         get => WatchedAttributes.GetFloat("environmentTemperature", 0);
-        protected set => WatchedAttributes.SetFloat("environmentTemperature", value);
+        protected set
+        {
+            // necessary because ClimateCondition.Temperature can be NaN
+            if ( ! float.IsNaN(value) )
+            {
+                WatchedAttributes.SetFloat("environmentTemperature", value);
+            }
+        }
     }
 
     public int Amount
@@ -76,7 +83,13 @@ public abstract class EntityGasBase: Entity
     public float Temperature
     {
         get => FromKelvin(_temperatureKelvin);
-        set => Energy = ToKelvin(value) * Amount * SpecificHeat;
+        set
+        {
+            if ( ! float.IsNaN(value))
+            {
+                Energy = ToKelvin(value) * Amount * SpecificHeat;
+            }
+        }
     }
 
     public void Compress(float newVolume)
@@ -382,7 +395,7 @@ public abstract class EntityGasBase: Entity
     {
         float tempDiff = temperature - environmentTemperature;
         
-        return tempDiff / Math.Max(0.000001f, density);
+        return tempDiff / Math.Max(0.0001f, density);
     }
 
     public override bool IsInteractable
