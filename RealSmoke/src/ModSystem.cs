@@ -51,6 +51,8 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         base.StartServerSide(api);
 
         sapi = api;
+        
+        sapi.TagRegistry.RegisterBlockTags("porous");
 
         api.ChatCommands.Create("realsmoke")
             .RequiresPrivilege(Privilege.controlserver)

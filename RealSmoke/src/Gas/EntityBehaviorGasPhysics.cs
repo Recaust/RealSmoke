@@ -24,6 +24,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     private float _distanceTraveled = 0;
     private float sinceLastTick = 0;
     private bool Deactivated = false;
+    private RSCollisionTester customCollisionTester;
     // private Vec3d spawnPosition = new Vec3d(); TODO: use rise from spawn position to adjust particle size
 
     public EntityBehaviorGasPhysics(EntityGasBase entity) : base(entity) { }
@@ -33,6 +34,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         Init();
         if (entity.Api is ICoreServerAPI coreServerAPI)
         {
+            customCollisionTester = new RSCollisionTester();
             coreServerAPI.Server.AddPhysicsTickable(this);
         }
     }
@@ -102,7 +104,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         if ( ! teleported )
         {
             entity.CollisionBox.OmniGrowBy(collisionPadding);
-            collisionTester.ApplyTerrainCollision(entity, entityPosition, dt, ref newPos, 0.1f, 1f);
+            customCollisionTester.ApplyTerrainCollision(entity, entityPosition, dt, ref newPos, sapi.TagRegistry.BlockTagsToTagArray("porous"), 0.1f, 1f);
             entity.CollisionBox.ShrinkBy(collisionPadding);
         }
         else
@@ -134,11 +136,12 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     {
         Cuboidf expandedCollisionBox = entity.CollisionBox.Clone();
         expandedCollisionBox.OmniGrowBy(radius);
-        return collisionTester.GetCollidingCollisionBox(
+        return customCollisionTester.GetCollidingCollisionBox(
             entity.World.BlockAccessor,
             expandedCollisionBox,
             testPos,
             ref probableCollisionCheckCuboid,
+            sapi.TagRegistry.BlockTagsToTagArray("porous"),
             true
         );
     }

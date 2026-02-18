@@ -28,7 +28,7 @@ public class EntityBehaviorAsphyxiate : EntityBehavior
         this.entity = entity;
     }
 
-    public virtual void Initialize(EntityProperties properties, JsonObject attributes)
+    public override void Initialize(EntityProperties properties, JsonObject attributes)
     {
         base.Initialize(properties, attributes);
 

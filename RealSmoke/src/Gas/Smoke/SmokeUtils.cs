@@ -146,7 +146,7 @@ public static class SmokeUtils
                     );
 
                 EntitySmoke targetEntity = GetSmokeEntity(sapi);
-                targetEntity.ServerPos = new EntityPos().SetFrom(thisEntityPosition);
+                targetEntity.SetPosition(thisEntityPosition, thisEntityPosition.Y, thisEntityPosition.Y);
                 targetEntity.TransferGasLimited(
                     ref releasableSmoke,
                     temperature, 
@@ -215,7 +215,7 @@ public static class SmokeUtils
             entityPosition.Z -= (targetBlockPosition.Z - sourcePosition.Z) * 0.5 - 0.5;
             
             EntitySmoke targetEntity = GetSmokeEntity(sapi);
-            targetEntity.ServerPos = new EntityPos().SetFrom(entityPosition);
+            targetEntity.SetPosition(entityPosition, entityPosition.Y, entityPosition.Y);
             targetEntity.TransferGas(
                 ref releasableSmoke,
                 temperature,

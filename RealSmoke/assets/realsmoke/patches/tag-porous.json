@@ -1,0 +1,80 @@
+[
+  {
+    "file": "game:blocktypes/clay/refractorybrickgrating.json",
+    "op": "addmerge",
+    "path": "/tags",
+    "value": ["porous"]
+  },
+  {
+    "file": "game:blocktypes/metal/ironfence.json",
+    "op": "addmerge",
+    "path": "/tags",
+    "value": ["porous"]
+  },
+  {
+    "file": "game:blocktypes/wood/wattlefence.json",
+    "op": "addmerge",
+    "path": "/tags",
+    "value": ["porous"]
+  },
+  {
+    "file": "game:blocktypes/wood/woodtyped/fence-free.json",
+    "op": "addmerge",
+    "path": "/tags",
+    "value": ["porous"]
+  },
+  {
+    "file": "game:blocktypes/wood/woodtyped/fencegate.json",
+    "op": "addmerge",
+    "path": "/tags",
+    "value": ["porous"]
+  },
+  {
+    "file": "game:blocktypes/wood/fence-bamboo.json",
+    "op": "addmerge",
+    "path": "/tags",
+    "value": ["porous"]
+  },
+  {
+    "file": "game:blocktypes/wood/fence-bamboogate.json",
+    "op": "addmerge",
+    "path": "/tags",
+    "value": ["porous"]
+  },
+  {
+    "file": "game:blocktypes/wood/woodtyped/roughhewnfence-free.json",
+    "op": "addmerge",
+    "path": "/tags",
+    "value": ["porous"]
+  },
+  {
+    "file": "game:blocktypes/wood/woodtyped/roughhewnfencegate.json",
+    "op": "addmerge",
+    "path": "/tags",
+    "value": ["porous"]
+  },
+  {
+    "file": "game:blocktypes/plant/leaves/branchy.json",
+    "op": "addmerge",
+    "path": "/tags",
+    "value": ["porous"]
+  },
+  {
+    "file": "game:blocktypes/metal/trapdoor.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-bars-*": ["porous"]
+    }
+  },
+  {
+    "file": "game:blocktypes/wood/woodtyped/trapdoor.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-window-*": [
+        "porous"
+      ]
+    }
+  }
+]

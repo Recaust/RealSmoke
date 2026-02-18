@@ -157,7 +157,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         if (_multiVent && StoredSmoke < GameMath.Clamp(
                 _smokeProduction * 6, SmokeUtils.MIN_VENT_AMOUNT * 3, SmokeUtils.MAX_SMOKE))
         {
-            if (_sapi.World.Rand.NextDouble() < 0.4)
+            if (_sapi.World.Rand.NextDouble() < 0.5)
             {
                 return;
             }
