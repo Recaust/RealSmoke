@@ -18,14 +18,13 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     private const float TICK_WAIT = 0.1f; // seconds between physics updates
     private const float windSpeedFreq = 1f; // seconds between wind speed checks
     private float sinceLastWindSpeed = 0f;
-    public Vec3d lastWindSpeed = new Vec3d();
-    protected Vec3d newPos = new Vec3d();
+    private Vec3d lastWindSpeed = new Vec3d();
+    private Vec3d newPos = new Vec3d();
     private Vec3d _lastPosition = new Vec3d();
     private float _distanceTraveled = 0;
     private float sinceLastTick = 0;
     private bool Deactivated = false;
     private RSCollisionTester customCollisionTester;
-    // private Vec3d spawnPosition = new Vec3d(); TODO: use rise from spawn position to adjust particle size
 
     public EntityBehaviorGasPhysics(EntityGasBase entity) : base(entity) { }
 
