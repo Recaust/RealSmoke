@@ -456,7 +456,7 @@ public class EntitySmoke : EntityGasBase
         int randomizedTemp = GameMath.Clamp((int)(temperature * (1 + variance)), 0, MAX_TEMP);
         float buoyancy = Buoyancy(temperature, envTemperature, Density);
         // size modifier increases as smoke rises. Full size after rising 16 blocks.
-        float heightGrowth = (float)GameMath.Clamp((HighestBlockHeightReached - SourceBlockHeight) / 24, 0.1, 0.75);
+        float heightGrowth = (float)GameMath.Clamp((HighestBlockHeightReached - SourceBlockHeight) / 24, 0.15, 0.75);
         float sizeModifier = GameMath.Clamp(5000 / (1 + temperature) * ((float) Math.Pow(amount, 0.5) / MaxAmount), 0.1f, 2f) * heightGrowth;
         float sizeEvolveModifier = GameMath.Clamp(life * 0.08f, 0, 0.8f) * heightGrowth + 0.4f;
         if ( ! Outside ) sizeEvolveModifier *= 0.7f;

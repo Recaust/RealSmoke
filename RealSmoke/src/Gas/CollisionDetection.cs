@@ -140,7 +140,7 @@ public class RSCollisionTester
     this.CollisionBoxList.Clear();
     blockAccessor.WalkBlocks(this.minPos, this.maxPos, (Action<Block, int, int, int>) ((block, x, y, z) =>
     {
-      if ( porousTags.IsSubsetOf(block.Tags) ) return;
+      if ( porousTags.Overlaps(block.Tags) ) return;
       Cuboidf[] collisionBoxes = block.GetCollisionBoxes(blockAccessor, this.tmpPos.Set(x, y, z));
       if (collisionBoxes == null) return;
       this.CollisionBoxList.Add(collisionBoxes, x, y, z, block);
@@ -177,7 +177,7 @@ public class RSCollisionTester
         {
           blockPos.Z = index1;
           checkBlock = blockAccessor.GetBlock(blockPos, 4);
-          if ( checkBlock.Tags.Intersect(porousTags).IsEmpty()) continue;
+          if ( porousTags.Overlaps(checkBlock.Tags)) continue;
           Cuboidf[] collisionBoxes = checkBlock.GetCollisionBoxes(blockAccessor, blockPos);
           if (collisionBoxes != null)
           {

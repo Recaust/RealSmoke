@@ -5,6 +5,7 @@ using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
+using Vintagestory.API.Util;
 
 namespace RealSmoke;
 
@@ -24,7 +25,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     private float _distanceTraveled = 0;
     private float sinceLastTick = 0;
     private bool Deactivated = false;
-    // private static TagSet porousTags;
+    private static TagSet porousTags = TagSet.Empty;
     private RSCollisionTester customCollisionTester;
     // private Vec3d spawnPosition = new Vec3d(); TODO: use rise from spawn position to adjust particle size
 
@@ -35,10 +36,10 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         Init();
         if (entity.Api is ICoreServerAPI coreServerAPI)
         {
-            // if (porousTags.IsEmpty())
-            // {
-                // porousTags = sapi.TagsManager.GetGeneralTagSet("porous");
-            // }
+            if (porousTags.IsEmpty)
+            {
+                porousTags = sapi.CollectibleTagRegistry.CreateTagSet("porous");
+            }
             customCollisionTester = new RSCollisionTester();
             coreServerAPI.Server.AddPhysicsTickable(this);
         }
@@ -109,7 +110,8 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         if ( ! teleported )
         {
             entity.CollisionBox.OmniGrowBy(collisionPadding);
-            customCollisionTester.ApplyTerrainCollision(entity, entityPosition, dt, ref newPos, sapi.TagsManager.GetGeneralTagSet("porous"), 0.1f, 1f);
+            sapi.CollectibleTagRegistry.CreateTagSet("porous");
+            customCollisionTester.ApplyTerrainCollision(entity, entityPosition, dt, ref newPos, porousTags, 0.1f, 1f);
             entity.CollisionBox.ShrinkBy(collisionPadding);
         }
         else
@@ -146,7 +148,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
             expandedCollisionBox,
             testPos,
             ref probableCollisionCheckCuboid,
-            sapi.TagsManager.GetGeneralTagSet("porous"),
+            porousTags,
             true
         );
     }
