@@ -110,7 +110,6 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         if ( ! teleported )
         {
             entity.CollisionBox.OmniGrowBy(collisionPadding);
-            sapi.CollectibleTagRegistry.CreateTagSet("porous");
             customCollisionTester.ApplyTerrainCollision(entity, entityPosition, dt, ref newPos, porousTags, 0.1f, 1f);
             entity.CollisionBox.ShrinkBy(collisionPadding);
         }

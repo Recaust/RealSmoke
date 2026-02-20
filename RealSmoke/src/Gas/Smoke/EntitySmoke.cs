@@ -312,7 +312,7 @@ public class EntitySmoke : EntityGasBase
         this.Amount += other.Amount;
         this.Energy += other.Energy;
         this.SourceBlockHeight = Math.Min(this.SourceBlockHeight, other.SourceBlockHeight);
-        this.HighestBlockHeightReached = Math.Max(this.HighestBlockHeightReached, other.SourceBlockHeight);
+        this.HighestBlockHeightReached = Math.Max(this.HighestBlockHeightReached, other.HighestBlockHeightReached);
         
         other.RemoveGas(other.Amount);
         
