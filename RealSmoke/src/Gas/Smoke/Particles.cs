@@ -89,7 +89,7 @@ public static class Particles
         float steamAlpha = GameMath.Clamp(60 + (250 - temperature) / 2.6f, 60, 135);
         float steamQuantity = moistureContent * quantity * GameMath.Clamp(life / 8, 0.5f, 1);
         
-        float carbonSize = 0.5f + 2.5f * sizeModifier + 0.5f * sizeEvolveModifier;
+        float carbonSize = Math.Min(1.5f, 0.5f + 2.5f * sizeModifier + 0.5f * sizeEvolveModifier);
         float carbonBrightness = 100 / GameMath.Clamp(4 * carbonContent, 1, 4);
         float carbonAlpha = 210 * carbonContent * GameMath.Clamp(life / 2, 0.6f,  1);
         float carbonQuantity = carbonContent * quantity;
@@ -202,7 +202,7 @@ public static class Particles
     private static readonly NatFloat emberGreenness = NatFloat.createUniform(255, 80);
     private static readonly NatFloat emberBlueness = NatFloat.createUniform(255, 50);
     private static readonly NatFloat emberOpacity = NatFloat.createUniform(255, 0);
-    private static readonly NatFloat emberSize = NatFloat.createUniform(0.22f, 0.1f);
+    private static readonly NatFloat emberSize = NatFloat.createUniform(0.25f, 0.1f);
     private static readonly NatFloat emberGravity = NatFloat.createUniform(0f, 0.35f);
     private static readonly EvolvingNatFloat emberOpacityEvolve = EvolvingNatFloat.create(EnumTransformFunction.LINEAR, -255f);
     private static readonly EvolvingNatFloat emberSizeEvolve = EvolvingNatFloat.create(EnumTransformFunction.QUADRATIC, -0.5f);
@@ -247,7 +247,7 @@ public static class Particles
                 PosOffset = emberPosOffset,
                 ParticleModel = EnumParticleModel.Cube,
                 VertexFlags = 255,
-                TerrainCollision = false,
+                TerrainCollision = true,
                 WindAffectednes = 0,
                 LifeLength = emberLifeLength
             }

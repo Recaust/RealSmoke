@@ -252,10 +252,10 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         BlockPos pos = entity.SidedPos.AsBlockPos;
         if (sinceLastWindSpeed > windSpeedFreq)
         {
-            ((EntityGasBase)entity).Outside = false;
             lastWindSpeed.X = 0;
             lastWindSpeed.Z = 0;
-            if (entity.World.BlockAccessor.GetDistanceToRainFall(pos, 6, 1) < 20)
+            int distanceToRainFall = entity.World.BlockAccessor.GetDistanceToRainFall(pos, 6, 1);
+            if (distanceToRainFall < 10)
             {
                 ((EntityGasBase)entity).Outside = true;
                 Vec3d windSpeed = entity.World.BlockAccessor.GetWindSpeedAt(pos);
@@ -264,6 +264,10 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
                 lastWindSpeed.X = windSpeed.X;
                 lastWindSpeed.Z = windSpeed.Z;
             }
+            
+            // don't needlessly set Outside as this would mark it dirty
+            bool outside = distanceToRainFall < 2; 
+            if ( ((EntityGasBase)entity).Outside != outside ) ((EntityGasBase)entity).Outside = outside;
             
             sinceLastWindSpeed = 0;
         }
