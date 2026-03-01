@@ -372,7 +372,7 @@ public class EntitySmoke : EntityGasBase
             if (LastAffectedSmokeEntity != null && World.Rand.NextDouble() < 0.7)
                 return false;
 
-            if (this.ServerPos.Motion.Length() * World.Rand.NextDouble() * sinceLastDissipation * RealSmokeConfig.Instance.DissipationRate < 0.25)
+            if ((this.ServerPos.Motion.Length() - 0.1f) * World.Rand.NextDouble() * sinceLastDissipation * RealSmokeConfig.Instance.DissipationRate < 0.2)
                 return false;
         }
         

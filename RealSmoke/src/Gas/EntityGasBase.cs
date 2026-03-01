@@ -128,7 +128,7 @@ public abstract class EntityGasBase: Entity
     // Only use this if the heat / cold source is atmospheric
     public void ApplyEnvironmentalHeatOrCold(float deltaTime)
     {
-        float factor = (float)Math.Exp(-0.05 * deltaTime);
+        float factor = (float)Math.Exp(-0.07 * deltaTime);
 
         Temperature = EnvironmentTemperature + (Temperature - EnvironmentTemperature) * factor;
         

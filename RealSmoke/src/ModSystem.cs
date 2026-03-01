@@ -6,6 +6,7 @@ using Vintagestory.API.Common.CommandAbbr;
 using Vintagestory.API.MathTools;
 
 using RealSmoke.Config;
+using Vintagestory.API.Client;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Util;
 
@@ -45,7 +46,13 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         api.RegisterBlockEntityBehaviorClass("BlockEntityBehaviorRealSmokeEmitter", typeof(BlockEntityBehaviorRealSmokeEmitter));
         api.RegisterBlockEntityBehaviorClass("BlockEntityBehaviorRealGasPump", typeof(BlockEntityBehaviorRealGasPump));
     }
-    
+
+    public override void StartClientSide(ICoreClientAPI api)
+    {
+        base.StartClientSide(api);
+        ClientConfigManager.TryToLoadClientConfig(api);
+    }
+
     public override void StartServerSide(ICoreServerAPI api)
     {
         base.StartServerSide(api);
@@ -130,6 +137,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
             });
         }
 
+        ClientConfigManager.UnloadModClientConfig();
         ConfigManager.UnloadModConfig();
         harmony?.UnpatchAll(harmonyId);
         base.Dispose();
