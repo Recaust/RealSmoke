@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Reflection;
 using RealSmoke.Config;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
@@ -72,7 +70,7 @@ public static class Particles
         Vec3d motion,
         float sizeModifier,
         float sizeEvolveModifier,
-        float life,
+        bool isOutside,
         float temperature,
         float buoyancy,
         AdvancedParticleProperties[] emberParticles)
@@ -82,8 +80,18 @@ public static class Particles
         float yVelocity = (float) motion.Y * 0.5f;
         yVelocity += Math.Abs(yVelocity) > 0.1 ? Math.Sign(buoyancy) * 0.2f : 0;
         yVelocity = GameMath.Clamp(yVelocity, -0.7f, 0.7f);
-        float xVelocity = (float) GameMath.Clamp(motion.X, -0.3, 0.3);
-        float zVelocity = (float) GameMath.Clamp(motion.Z, -0.3, 0.3);
+        float xVelocity;
+        float zVelocity;
+        if ( isOutside )
+        {
+            xVelocity = (float) GameMath.Clamp(motion.X, -0.5, 0.5);
+            zVelocity = (float) GameMath.Clamp(motion.Z, -0.5, 0.5);
+        }
+        else
+        {
+            xVelocity = (float) GameMath.Clamp(motion.X, -0.25, 0.25);
+            zVelocity = (float) GameMath.Clamp(motion.Z, -0.25, 0.25);
+        }
         
         float steamSize = 0.2f + sizeModifier;
         float steamSizeEvolveModifier = 0.1f + sizeModifier + 2.5f * sizeEvolveModifier;
@@ -92,12 +100,12 @@ public static class Particles
         
         float carbonSize = Math.Min(1.5f, 0.5f + 2.5f * sizeModifier + 0.5f * sizeEvolveModifier);
         float carbonBrightness = 100 / GameMath.Clamp(4 * carbonContent, 1, 4);
-        float carbonAlpha = 210 * carbonContent * GameMath.Clamp(life / 2, 0.6f,  1);
+        float carbonAlpha = 190 * carbonContent;
         float carbonQuantity = carbonContent * (quantity / 1.5f);
         
         float unburntSize = 0.1f + sizeModifier;
         float unburntSizeEvolveModifier = 0.1f + sizeModifier + 2f * sizeEvolveModifier;
-        float unburntAlpha = 145 * GameMath.Clamp(life * 0.2f, 0.4f, 1);
+        float unburntAlpha = 145;
         float unburntQuantity = unburntContent * quantity;
 
         EvolvingNatFloat evolvingSteamAlpha = CustomEvolvingNatFloat.CreateSinusoidal(steamAlpha, 1);
@@ -200,8 +208,8 @@ public static class Particles
         };
     }
 
-    private static readonly NatFloat emberGreenness = NatFloat.createUniform(255, 80);
-    private static readonly NatFloat emberBlueness = NatFloat.createUniform(255, 50);
+    private static readonly NatFloat emberSaturation = NatFloat.createUniform(255, 80);
+    private static readonly NatFloat emberBrightness = NatFloat.createUniform(255, 50);
     private static readonly NatFloat emberOpacity = NatFloat.createUniform(255, 0);
     private static readonly NatFloat emberSize = NatFloat.createUniform(0.2f, 0.12f);
     private static readonly NatFloat emberGravity = NatFloat.createUniform(0f, 0.35f);
@@ -218,7 +226,7 @@ public static class Particles
     public static AdvancedParticleProperties[] CreateEmberParticles(
         Vec3d motion,
         float buoyancy,
-        NatFloat emberRedness,
+        NatFloat emberHue,
         NatFloat emberQuantity)
     {
         return new AdvancedParticleProperties[1]
@@ -227,9 +235,9 @@ public static class Particles
             {
                 HsvaColor = 
                 [
-                    emberRedness,
-                    emberGreenness,
-                    emberBlueness,
+                    emberHue,
+                    emberSaturation,
+                    emberBrightness,
                     emberOpacity
                 ],
                 Size = emberSize,
@@ -256,57 +264,4 @@ public static class Particles
     }
 }
 
-public static class CustomEvolvingNatFloat
-{
-    // Pick an unused slot in the transfuncs array. Original goes 0..11 but has 20 slots
-    private static readonly int CUSTOM_INDEX = 18;
-    private static bool registered = false;
 
-    public static EvolvingNatFloat Create(System.Func<float, float, float, float> transform, float factor, float? maxValue = null)
-    {
-        Register(transform);
-
-        var enf = new EvolvingNatFloat((EnumTransformFunction)CUSTOM_INDEX, factor);
-
-        if (maxValue.HasValue)
-        {
-            var method = typeof(EvolvingNatFloat).GetMethod("setMax", BindingFlags.NonPublic | BindingFlags.Instance);
-            method.Invoke(enf, new object[] { maxValue });
-        }
-
-        return enf;
-    }
-
-    private static void Register(System.Func<float, float, float, float> transform)
-    {
-        if (registered) return;
-
-        var field = typeof(EvolvingNatFloat).GetField("transfuncs", BindingFlags.NonPublic | BindingFlags.Static);
-        var arr = (Delegate[])field.GetValue(null);
-
-        // Register the transform function
-        arr[CUSTOM_INDEX] = (TransformFunction)((first, factor, seq) =>
-        {
-            float val = transform(first, factor, seq);
-            return val;
-        });
-
-        registered = true;
-    }
-
-    // sinusoidal 0 -> max -> 0
-    public static EvolvingNatFloat CreateSinusoidal(float maximumValue, float frequency = 1f)
-    {
-        return Create(
-            (first, factor, seq) =>
-            {
-                double progress = seq * frequency;
-                double wave = Math.Pow(Math.Sin(Math.PI * progress - 0.05), 2) * progress;
-                if (wave < 0) wave = 0;
-                return (float)(wave * maximumValue);
-            },
-            factor: frequency,
-            maxValue: maximumValue
-        );
-    }
-}

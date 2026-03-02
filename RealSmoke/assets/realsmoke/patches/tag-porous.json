@@ -76,5 +76,11 @@
         "porous"
       ]
     }
+  },
+  {
+    "file": "game:blocktypes/wood/ladder.json",
+    "op": "addmerge",
+    "path": "/tags",
+    "value": ["porous"]
   }
 ]

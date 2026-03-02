@@ -451,7 +451,6 @@ public class EntitySmoke : EntityGasBase
         float temperature = Temperature;
         float envTemperature = EnvironmentTemperature;
         int amount = Amount;
-        float life = Lifetime;
         
         int randomizedTemp = GameMath.Clamp((int)(temperature * (1 + variance)), 0, MAX_TEMP);
         float buoyancy = Buoyancy(temperature, envTemperature, Density);
@@ -461,13 +460,13 @@ public class EntitySmoke : EntityGasBase
         float sizeEvolveModifier = 0.4f + GameMath.Clamp((HighestBlockHeightReached - 2 - SourceBlockHeight) / 12f, 0f, 1.25f);
         if ( ! Outside ) sizeEvolveModifier *= 0.7f;
         
-        NatFloat emberRedness = NatFloat.createUniform(27f * randomizedTemp / MAX_TEMP, 12);
+        NatFloat emberHue = NatFloat.createUniform(27f * randomizedTemp / MAX_TEMP, 12);
         NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.003f * (randomizedTemp - VHIGH_TEMP)), 0.19f);
         
-        AdvancedParticleProperties[] emberParticles = Particles.CreateEmberParticles(motion, buoyancy, emberRedness, emberQuantity);
+        AdvancedParticleProperties[] emberParticles = Particles.CreateEmberParticles(motion, buoyancy, emberHue, emberQuantity);
         AdvancedParticleProperties[] smokeParticles = Particles.CreateSmokeParticles(
             MoistureContent, CarbonContent, UnburntContent, motion, sizeModifier,
-            sizeEvolveModifier, life, temperature, buoyancy, emberParticles);
+            sizeEvolveModifier, Outside, temperature, buoyancy, emberParticles);
         
         float amountModifier = (float) Math.Pow(amount / (float) MaxAmount, 2 / 3f);
         int particleCount = (int) (0.1 + 2 * amountModifier);
