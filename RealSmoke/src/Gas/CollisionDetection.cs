@@ -3,6 +3,7 @@ using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
+using Vintagestory.GameContent;
 
 namespace RealSmoke;
 
@@ -16,8 +17,11 @@ public class RSCollisionTester
   public BlockPos maxPos = new BlockPos(0);
   public Vec3d pos = new Vec3d();
   private readonly BlockPos collBlockPos = new BlockPos(0);
+  private readonly Cuboidd tmpBox = new Cuboidd();
+  private readonly BlockPos blockPos = new BlockPos();
+  private readonly Vec3d blockPosVec = new Vec3d();
   
-  public void ApplyTerrainCollision(
+  public bool ApplyMovement(
     Entity entity,
     EntityPos entityPos,
     float dtFactor,
@@ -35,9 +39,9 @@ public class RSCollisionTester
     pos.Z = entityPos.Z;
     EnumPushDirection direction = EnumPushDirection.None;
     entityBox.SetAndTranslate(entity.CollisionBox, pos.X, pos.Y, pos.Z);
-    double xMagnitude = entityPos.Motion.X * (double) dtFactor;
-    double yMagnitude = entityPos.Motion.Y * (double) dtFactor;
-    double zMagnitude = entityPos.Motion.Z * (double) dtFactor;
+    double xMagnitude = entityPos.Motion.X * dtFactor;
+    double yMagnitude = entityPos.Motion.Y * dtFactor;
+    double zMagnitude = entityPos.Motion.Z * dtFactor;
     double marginOfError = 0.0001;
     double xMargin = 0.0;
     double yMargin = 0.0;
@@ -58,45 +62,45 @@ public class RSCollisionTester
     double motionY = yMagnitude + yMargin;
     double motionZ = zMagnitude + zMargin;
     this.GenerateCollisionBoxList(world.BlockAccessor, motionX, motionY, motionZ, stepHeight, yExtra, entityPos.Dimension, porousTags);
-    bool flag1 = false;
+    bool collidedVertically = false;
     int count = this.CollisionBoxList.Count;
     Cuboidd[] cuboids = this.CollisionBoxList.cuboids;
-    double num11 = motionY;
+    double originalMotionY = motionY;
     this.collBlockPos.SetDimension(entityPos.Dimension);
     for (int index = 0; index < cuboids.Length && index < count; ++index)
     {
       motionY = cuboids[index].pushOutY(entityBox, motionY, ref direction);
       if (direction != EnumPushDirection.None)
       {
-        flag1 = true;
+        collidedVertically = true;
         this.collBlockPos.Set(this.CollisionBoxList.positions[index]);
         this.CollisionBoxList.blocks[index].OnEntityCollide(world, entity, this.collBlockPos, direction == EnumPushDirection.Negative ? BlockFacing.UP : BlockFacing.DOWN, this.tmpPosDelta.Set(motionX, motionY, motionZ), !entity.CollidedVertically);
       }
     }
     entityBox.Translate(0.0, motionY, 0.0);
-    entity.CollidedVertically = flag1;
-    if (flag1 && Math.Abs(motionY - num11) > marginOfError)
+    entity.CollidedVertically = collidedVertically;
+    if (collidedVertically && Math.Abs(motionY - originalMotionY) > marginOfError)
       motionY += yMargin;
-    bool flag2 = false;
+    bool hasRemainingCollisions = false;
     entityBox.Translate(motionX, 0.0, motionZ);
     foreach (Cuboidd collisionBox in this.CollisionBoxList)
     {
       if (collisionBox.Intersects(entityBox))
       {
-        flag2 = true;
+        hasRemainingCollisions = true;
         break;
       }
     }
     entityBox.Translate(-motionX, 0.0, -motionZ);
-    bool flag3 = false;
-    if (flag2)
+    bool collidedHorizontally = false;
+    if (hasRemainingCollisions)
     {
       for (int index = 0; index < cuboids.Length && index < count; ++index)
       {
         motionX = cuboids[index].pushOutX(entityBox, motionX, ref direction);
         if (direction != EnumPushDirection.None)
         {
-          flag3 = true;
+          collidedHorizontally = true;
           this.collBlockPos.Set(this.CollisionBoxList.positions[index]);
           this.CollisionBoxList.blocks[index].OnEntityCollide(world, entity, this.collBlockPos, direction == EnumPushDirection.Negative ? BlockFacing.EAST : BlockFacing.WEST, this.tmpPosDelta.Set(motionX, motionY, motionZ), !entity.CollidedHorizontally);
         }
@@ -107,19 +111,21 @@ public class RSCollisionTester
         motionZ = cuboids[index].pushOutZ(entityBox, motionZ, ref direction);
         if (direction != EnumPushDirection.None)
         {
-          flag3 = true;
+          collidedHorizontally = true;
           this.collBlockPos.Set(this.CollisionBoxList.positions[index]);
           this.CollisionBoxList.blocks[index].OnEntityCollide(world, entity, this.collBlockPos, direction == EnumPushDirection.Negative ? BlockFacing.SOUTH : BlockFacing.NORTH, this.tmpPosDelta.Set(motionX, motionY, motionZ), !entity.CollidedHorizontally);
         }
       }
     }
-    entity.CollidedHorizontally = flag3;
+    entity.CollidedHorizontally = collidedHorizontally;
     if (motionY > 0.0 && entity.CollidedVertically)
       motionY -= entity.LadderFixDelta;
     double num12 = motionX - xMargin;
     double num13 = motionY - yMargin;
     double num14 = motionZ - zMargin;
     newPosition.Set(pos.X + num12, pos.Y + num13, pos.Z + num14);
+
+    return collidedHorizontally || collidedVertically;
   }
 
   protected virtual void GenerateCollisionBoxList(
@@ -132,17 +138,24 @@ public class RSCollisionTester
     int dimension,
     BlockTagArray porousTags)
   {
-    int num1 = this.minPos.SetAndEquals((int) (this.entityBox.X1 + Math.Min(0.0, motionX)), (int) (this.entityBox.Y1 + Math.Min(0.0, motionY) - (double) yExtra), (int) (this.entityBox.Z1 + Math.Min(0.0, motionZ))) ? 1 : 0;
-    double num2 = Math.Max(this.entityBox.Y1 + (double) stepHeight, this.entityBox.Y2);
+    int num1 = this.minPos.SetAndEquals((int) (this.entityBox.X1 + Math.Min(0.0, motionX)), (int) (this.entityBox.Y1 + Math.Min(0.0, motionY) - yExtra), (int) (this.entityBox.Z1 + Math.Min(0.0, motionZ))) ? 1 : 0;
+    double num2 = Math.Max(this.entityBox.Y1 + stepHeight, this.entityBox.Y2);
     int num3 = this.maxPos.SetAndEquals((int) (this.entityBox.X2 + Math.Max(0.0, motionX)), (int) (num2 + Math.Max(0.0, motionY)), (int) (this.entityBox.Z2 + Math.Max(0.0, motionZ))) ? 1 : 0;
     if ((num1 & num3) != 0)
       return;
     this.CollisionBoxList.Clear();
-    blockAccessor.WalkBlocks(this.minPos, this.maxPos, (Action<Block, int, int, int>) ((block, x, y, z) =>
+    blockAccessor.WalkBlocks(this.minPos, this.maxPos, ((block, x, y, z) =>
     {
-      if ( block.Tags.ContainsAll(porousTags) ) return;
+      if ( porousTags.Intersect(block.Tags) ) return;
+      
+      if (block is BlockMultiblock multiblock)
+      {
+        if (porousTags.Intersect(blockAccessor.GetBlock(multiblock.GetControlBlockPos(new BlockPos(x, y, z))).Tags)) return;
+      }
+      
       Cuboidf[] collisionBoxes = block.GetCollisionBoxes(blockAccessor, this.tmpPos.Set(x, y, z));
       if (collisionBoxes == null) return;
+      
       this.CollisionBoxList.Add(collisionBoxes, x, y, z, block);
     }), true);
   }
@@ -156,38 +169,44 @@ public class RSCollisionTester
     bool alsoCheckTouch = true,
     int dimension = 0)
   {
-    BlockPos blockPos = new BlockPos(dimension);
+    BlockPos checkBlockPos = new BlockPos(dimension);
     Vec3d offset = new Vec3d();
     Cuboidd cuboidd = entityBoxRel.ToDouble().Translate((IVec3) pos);
     cuboidd.Y1 = Math.Round(cuboidd.Y1, 5);
-    int num1 = (int) ((double) entityBoxRel.X1 + pos.X);
-    int num2 = (int) ((double) entityBoxRel.Y1 + pos.Y - 1.0);
-    int z = (int) ((double) entityBoxRel.Z1 + pos.Z);
-    int num3 = (int) Math.Ceiling((double) entityBoxRel.X2 + pos.X);
-    int num4 = (int) Math.Ceiling((double) entityBoxRel.Y2 + pos.Y);
-    int num5 = (int) Math.Ceiling((double) entityBoxRel.Z2 + pos.Z);
+    int num1 = (int) (entityBoxRel.X1 + pos.X);
+    int num2 = (int) (entityBoxRel.Y1 + pos.Y - 1.0);
+    int z = (int) (entityBoxRel.Z1 + pos.Z);
+    int num3 = (int) Math.Ceiling(entityBoxRel.X2 + pos.X);
+    int num4 = (int) Math.Ceiling(entityBoxRel.Y2 + pos.Y);
+    int num5 = (int) Math.Ceiling(entityBoxRel.Z2 + pos.Z);
     Block checkBlock; 
     for (int y = num2; y <= num4; ++y)
     {
       for (int x = num1; x <= num3; ++x)
       {
-        blockPos.Set(x, y, z);
-        offset.Set((double) x, (double) y, (double) z);
+        checkBlockPos.Set(x, y, z);
+        offset.Set(x, y, z);
         for (int index1 = z; index1 <= num5; ++index1)
         {
-          blockPos.Z = index1;
-          checkBlock = blockAccessor.GetBlock(blockPos, 4);
-          if ( checkBlock.Tags.ContainsAll(porousTags) ) continue;
-          Cuboidf[] collisionBoxes = checkBlock.GetCollisionBoxes(blockAccessor, blockPos);
+          checkBlockPos.Z = index1;
+          checkBlock = blockAccessor.GetBlock(checkBlockPos, 4);
+          if ( porousTags.Intersect(checkBlock.Tags) ) continue;
+      
+          if (checkBlock is BlockMultiblock multiblock)
+          {
+            if (porousTags.Intersect(blockAccessor.GetBlock(multiblock.GetControlBlockPos(new BlockPos(x, y, z))).Tags)) continue;
+          }
+          
+          Cuboidf[] collisionBoxes = checkBlock.GetCollisionBoxes(blockAccessor, checkBlockPos);
           if (collisionBoxes != null)
           {
-            offset.Z = (double) index1;
+            offset.Z = index1;
             for (int index2 = 0; index2 < collisionBoxes.Length; ++index2)
             {
               Cuboidf cuboidf = collisionBoxes[index2];
               if (cuboidf != null && (alsoCheckTouch ? (cuboidd.IntersectsOrTouches(cuboidf, offset) ? 1 : 0) : (cuboidd.Intersects(cuboidf, offset) ? 1 : 0)) != 0)
               {
-                intoCuboid.Set(cuboidf).Translate((IVec3) blockPos);
+                intoCuboid.Set(cuboidf).Translate(checkBlockPos);
                 return true;
               }
             }
@@ -196,5 +215,68 @@ public class RSCollisionTester
       }
     }
     return false;
+  }
+  
+  public bool IsCollidingWithTaggedBlock(
+    IBlockAccessor blockAccessor,
+    Cuboidf entityBoxRel,
+    Vec3d pos,
+    BlockTagArray tags)
+  {
+    Block collidingBlock = GetCollidingBlock(blockAccessor, entityBoxRel, pos);
+
+    if ( collidingBlock == null ) return false;
+    if ( tags.Intersect(collidingBlock.Tags) ) return true;
+      
+    if ( collidingBlock is BlockMultiblock multiblock )
+    {
+      if ( tags.Intersect(blockAccessor.GetBlock(multiblock.GetControlBlockPos(pos.AsBlockPos)).Tags)) return true;
+    }
+
+    return false;
+  }
+
+  public Block GetCollidingBlock(
+    IBlockAccessor blockAccessor,
+    Cuboidf entityBoxRel,
+    Vec3d pos)
+  {
+    Cuboidd cuboidd = this.tmpBox.SetAndTranslate(entityBoxRel, pos);
+    int x1 = (int) cuboidd.X1;
+    int num = (int) cuboidd.Y1 - 1;
+    int z1 = (int) cuboidd.Z1;
+    int x2 = (int) cuboidd.X2;
+    int y2 = (int) cuboidd.Y2;
+    int z2 = (int) cuboidd.Z2;
+    cuboidd.Y1 = Math.Round(cuboidd.Y1, 5);
+    BlockPos blockPos = this.blockPos;
+    Vec3d blockPosVec = this.blockPosVec;
+    for (int y = num; y <= y2; ++y)
+    {
+      blockPos.SetAndCorrectDimension(x1, y, z1);
+      blockPosVec.Set(x1, y, z1);
+      for (int index1 = x1; index1 <= x2; ++index1)
+      {
+        blockPos.X = index1;
+        blockPosVec.X = index1;
+        for (int index2 = z1; index2 <= z2; ++index2)
+        {
+          blockPos.Z = index2;
+          Block block = blockAccessor.GetBlock(blockPos, 4);
+          Cuboidf[] collisionBoxes = block.GetCollisionBoxes(blockAccessor, blockPos);
+          if (collisionBoxes != null && collisionBoxes.Length != 0)
+          {
+            blockPosVec.Z = index2;
+            for (int index3 = 0; index3 < collisionBoxes.Length; ++index3)
+            {
+              Cuboidf other = collisionBoxes[index3];
+              if (other != null && cuboidd.Intersects(other, blockPosVec))
+                return block;
+            }
+          }
+        }
+      }
+    }
+    return null;
   }
 }

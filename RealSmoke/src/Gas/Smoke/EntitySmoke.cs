@@ -190,7 +190,7 @@ public class EntitySmoke : EntityGasBase
             
             ApplyEnvironmentalHeatOrCold(deltaTime);
 
-            LoseCarbon(deltaTime);
+            LoseCarbon(InSemiporousBlock ? deltaTime * 2 : deltaTime);
 
             AffectOtherSmoke();
 
@@ -332,7 +332,7 @@ public class EntitySmoke : EntityGasBase
 
     private void Spread()
     {
-        if (sinceLastSpread < 3 || ! Outside) return;
+        if ( ! InSemiporousBlock && (sinceLastSpread < 3 || ! Outside)) return;
 
         bool resetLastSpread = false;
         while (Amount > DISSIPATION_THRESHOLD * 2 && World.Rand.NextDouble() * sinceLastSpread * Amount / MaxAmount > 0.6)
@@ -460,13 +460,24 @@ public class EntitySmoke : EntityGasBase
         float sizeEvolveModifier = 0.4f + GameMath.Clamp((HighestBlockHeightReached - 2 - SourceBlockHeight) / 12f, 0f, 1.25f);
         if ( ! Outside ) sizeEvolveModifier *= 0.7f;
         
-        NatFloat emberHue = NatFloat.createUniform(27f * randomizedTemp / MAX_TEMP, 12);
-        NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.003f * (randomizedTemp - VHIGH_TEMP)), 0.19f);
-        
-        AdvancedParticleProperties[] emberParticles = Particles.CreateEmberParticles(motion, buoyancy, emberHue, emberQuantity);
+
+        AdvancedParticleProperties[] emberParticles = null;
+
+        if (InSemiporousBlock)
+        {
+            buoyancy *= 0.1f;
+            sizeEvolveModifier = GameMath.Min(sizeEvolveModifier + 0.45f, 0.8f);
+        }
+        else
+        {
+            NatFloat emberHue = NatFloat.createUniform(27f * randomizedTemp / MAX_TEMP, 12);
+            NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.003f * (randomizedTemp - VHIGH_TEMP)), 0.19f);
+            emberParticles = Particles.CreateEmberParticles(motion, buoyancy, emberHue, emberQuantity);
+        }
+
         AdvancedParticleProperties[] smokeParticles = Particles.CreateSmokeParticles(
             MoistureContent, CarbonContent, UnburntContent, motion, sizeModifier,
-            sizeEvolveModifier, Outside, temperature, buoyancy, emberParticles);
+            sizeEvolveModifier, Outside, InSemiporousBlock, temperature, buoyancy, emberParticles);
         
         float amountModifier = (float) Math.Pow(amount / (float) MaxAmount, 2 / 3f);
         int particleCount = (int) (0.1 + 2 * amountModifier);

@@ -25,6 +25,8 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     private float sinceLastTick = 0;
     private bool Deactivated = false;
     private RSCollisionTester customCollisionTester;
+    private static BlockTagArray porousTags (ICoreServerAPI sapi) { return sapi.TagRegistry.BlockTagsToTagArray("porous", "semiporous"); }
+    private BlockTagArray semiporousTags;
 
     public EntityBehaviorGasPhysics(EntityGasBase entity) : base(entity) { }
 
@@ -35,6 +37,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
         {
             customCollisionTester = new RSCollisionTester();
             coreServerAPI.Server.AddPhysicsTickable(this);
+            semiporousTags = coreServerAPI.TagRegistry.BlockTagsToTagArray("semiporous");
         }
     }
 
@@ -57,43 +60,48 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     }
     
     Vec3d motionBeforeCollide = new Vec3d();
-    
     public void OnPhysicsTick(float dt)
     {
         if (Deactivated) return;
-        
+
         sinceLastTick += dt;
         if (sinceLastTick < TICK_WAIT) return;
         dt = sinceLastTick;
         sinceLastTick = 0;
-        
+
         EntityPos entityPosition = entity.SidedPos;
         Vec3d motion = entityPosition.Motion;
-        
+
         motion.Y += VerticalAcceleration(dt);
         motion.Y += RandomMovement(dt);
         motion.X += RandomMovement(dt);
         motion.Z += RandomMovement(dt);
         ApplyDrag(ref motion, dt);
-        
+
         motionBeforeCollide.Set(motion.X, motion.Y, motion.Z);
 
         var teleported = false;
-        if (_lastPosition != ZERO_VECTOR && _distanceTraveled < 0.03)
-        {
-            motion.X += RandomMovement(dt * 1.5f);
-            motion.Z += RandomMovement(dt * 1.5f);
-            if (_distanceTraveled < 0.01)
+        if ( ! ((EntityGasBase)entity).InSemiporousBlock ) {
+            if (_lastPosition != ZERO_VECTOR && _distanceTraveled < 0.03)
             {
-                motion.X = RandomMovement(dt * 1.5f);
-                motion.Y = RandomMovement(dt);
-                motion.Z = RandomMovement(dt * 1.5f);
-                teleported = PreventTrapping(entityPosition, ref motion);
+                motion.X += RandomMovement(dt * 1.5f);
+                motion.Z += RandomMovement(dt * 1.5f);
+                if (_distanceTraveled < 0.01)
+                {
+                    motion.X = RandomMovement(dt * 1.5f);
+                    motion.Y = RandomMovement(dt);
+                    motion.Z = RandomMovement(dt * 1.5f);
+                    teleported = PreventTrapping(entityPosition, ref motion);
+                }
             }
-        }
-        else if ( entity.Collided )
-        {
-            PostCollisionMove(entityPosition, ref motion);
+            else if (entity.Collided)
+            {
+                PostCollisionMove(entityPosition, ref motion);
+            }
+            else
+            {
+                ApplyWind(ref motion, dt);
+            }
         }
         else
         {
@@ -102,17 +110,26 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
 
         if ( ! teleported )
         {
+            ((EntityGasBase)entity).InSemiporousBlock = customCollisionTester.IsCollidingWithTaggedBlock(entity.World.BlockAccessor, entity.CollisionBox, newPos, sapi.TagRegistry.BlockTagsToTagArray("semiporous"));
+            if (((EntityGasBase)entity).InSemiporousBlock)
+            {
+                motion.X = GameMath.Clamp(motion.X, -0.2, 0.2);
+                motion.Y = GameMath.Clamp(motion.Y, -0.03, 0.06);
+                motion.Z = GameMath.Clamp(motion.Z, -0.2, 0.2);
+            }
+            
+            entityPosition.Motion.Set(motion);
             entity.CollisionBox.OmniGrowBy(collisionPadding);
-            customCollisionTester.ApplyTerrainCollision(entity, entityPosition, dt, ref newPos, sapi.TagRegistry.BlockTagsToTagArray("porous"), 0.1f, 1f);
+            customCollisionTester.ApplyMovement(entity, entityPosition, dt, ref newPos, porousTags(sapi), 0.1f, 1f);
             entity.CollisionBox.ShrinkBy(collisionPadding);
         }
         else
         {
+            entityPosition.Motion.Set(motion);
             entity.CollidedVertically = false;
             entity.CollidedHorizontally = false;
         }
         
-        entityPosition.Motion.Set(motion);
         
         // keep some vertical momentum even if collided
         if (Math.Abs(motion.Y) < Math.Abs(motionBeforeCollide.Y))
@@ -140,7 +157,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
             expandedCollisionBox,
             testPos,
             ref probableCollisionCheckCuboid,
-            sapi.TagRegistry.BlockTagsToTagArray("porous"),
+            porousTags(sapi),
             true
         );
     }
@@ -190,8 +207,11 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
                 {
                     gncb_BlockPos.Set(x, y, z);
                     gncb_Offset.Set(x, y, z);
-
-                    Cuboidf[] boxes = blockAccessor.GetBlock(gncb_BlockPos, 4).GetCollisionBoxes(blockAccessor, gncb_BlockPos);
+                    
+                    Block currentBlock = blockAccessor.GetBlock(gncb_BlockPos, 4);
+                    if (porousTags(sapi).Intersect(currentBlock.Tags)) continue;
+                    
+                    Cuboidf[] boxes = currentBlock.GetCollisionBoxes(blockAccessor, gncb_BlockPos);
                     if (boxes == null) continue;
 
                     for (int i = 0; i < boxes.Length; i++)

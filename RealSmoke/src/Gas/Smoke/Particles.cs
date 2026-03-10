@@ -71,6 +71,7 @@ public static class Particles
         float sizeModifier,
         float sizeEvolveModifier,
         bool isOutside,
+        bool inSemiporousBlock,
         float temperature,
         float buoyancy,
         AdvancedParticleProperties[] emberParticles)
@@ -91,6 +92,12 @@ public static class Particles
         {
             xVelocity = (float) GameMath.Clamp(motion.X, -0.25, 0.25);
             zVelocity = (float) GameMath.Clamp(motion.Z, -0.25, 0.25);
+        }
+
+        float carbonGravity = -buoyancy / 8000 + 0.01f;
+        if (inSemiporousBlock)
+        {
+            carbonGravity = -buoyancy / 8000;
         }
         
         float steamSize = 0.2f + sizeModifier;
@@ -153,7 +160,7 @@ public static class Particles
                     ONE
                 ],
                 Size = NatFloat.createUniform(carbonSize, 0),
-                GravityEffect = NatFloat.createUniform(-buoyancy / 8000 + 0.01f, buoyancy / 16000),
+                GravityEffect = NatFloat.createUniform(carbonGravity, buoyancy / 16000),
                 PosOffset = ZEROES,
                 Velocity = 
                 [

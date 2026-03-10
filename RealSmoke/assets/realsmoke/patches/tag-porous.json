@@ -78,6 +78,94 @@
     }
   },
   {
+    "file": "game:blocktypes/metal/door-metal.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-barred-*": ["porous"]
+    }
+  },
+  {
+    "file": "game:blocktypes/wood/woodtyped/door.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-crude": ["porous"]
+    }
+  },
+  {
+    "file": "game:blocktypes/roofing/slantedroofing.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-thatch-*": ["semiporous"],
+      "*-agedthatch-*": ["semiporous"]
+    }
+  },
+  {
+    "file": "game:blocktypes/roofing/slantedroofing.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-thatch-*": ["semiporous"],
+      "*-agedthatch-*": ["semiporous"]
+    }
+  },
+  {
+    "file": "game:blocktypes/roofing/slantedroofingcorner-inner.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-thatch-*": ["semiporous"],
+      "*-agedthatch-*": ["semiporous"]
+    }
+  },
+  {
+    "file": "game:blocktypes/roofing/slantedroofingcorner-outer.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-thatch-*": ["semiporous"],
+      "*-agedthatch-*": ["semiporous"]
+    }
+  },
+  {
+    "file": "game:blocktypes/roofing/slantedroofingbottom.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-thatch-*": ["semiporous"],
+      "*-agedthatch-*": ["semiporous"]
+    }
+  },
+  {
+    "file": "game:blocktypes/roofing/slantedroofingtop.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-thatch-*": ["semiporous"],
+      "*-agedthatch-*": ["semiporous"]
+    }
+  },
+  {
+    "file": "game:blocktypes/roofing/slantedroofinghalfleft.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-thatch-*": ["semiporous"],
+      "*-agedthatch-*": ["semiporous"]
+    }
+  },
+  {
+    "file": "game:blocktypes/roofing/slantedroofinghalfright.json",
+    "op": "addmerge",
+    "path": "/tagsByType",
+    "value": {
+      "*-thatch-*": ["semiporous"],
+      "*-agedthatch-*": ["semiporous"]
+    }
+  },
+  {
     "file": "game:blocktypes/wood/ladder.json",
     "op": "addmerge",
     "path": "/tags",
