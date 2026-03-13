@@ -142,7 +142,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
                     _extinguish?.Invoke();
                 }
             }
-            else if (StoredSmoke > Math.Max(SmokeUtils.MIN_VENT_AMOUNT * 8, _smokeProduction * 8))
+            else if (StoredSmoke > Math.Max(SmokeUtils.MIN_VENT_AMOUNT * 6, _smokeProduction * 6))
             {
                 _extinguish?.Invoke();
             }

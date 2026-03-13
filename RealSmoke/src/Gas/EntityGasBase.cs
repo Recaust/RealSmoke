@@ -45,6 +45,15 @@ public abstract class EntityGasBase: Entity
         get => WatchedAttributes.GetBool("outside", false);
         set => WatchedAttributes.SetBool("outside", value);
     }
+    
+    public bool InSemiporousBlock
+    {
+        get => WatchedAttributes.GetBool("inSemiporousBlock", false);
+        set
+        {
+            if (value != InSemiporousBlock) WatchedAttributes.SetBool("inSemiporousBlock", value);
+        }
+    }
 
     public float EnvironmentTemperature
     {

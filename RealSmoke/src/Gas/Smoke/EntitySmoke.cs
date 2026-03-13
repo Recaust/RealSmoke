@@ -38,18 +38,17 @@ public class EntitySmoke : EntityGasBase
     
     // other variables
     public EntitySmoke LastAffectedSmokeEntity = null;
-
-
+    
     public float SourceBlockHeight
     {
         get => WatchedAttributes.GetFloat("sourceBlockHeight", 0);
         protected set => WatchedAttributes.SetFloat("sourceBlockHeight", value);
     }
 
-    public float HighestBlockHeightReached
+    public int HighestBlockHeightReached
     {
-        get => WatchedAttributes.GetFloat("highestBlockHeightReached", 0);
-        protected set => WatchedAttributes.SetFloat("highestBlockHeightReached", value);
+        get => WatchedAttributes.GetInt("highestBlockHeightReached", 0);
+        protected set => WatchedAttributes.SetInt("highestBlockHeightReached", value);
     }
     
     public float CarbonContent
@@ -133,11 +132,11 @@ public class EntitySmoke : EntityGasBase
         base.Deactivate();
     }
     
-    public void SetPosition(Vec3d entityPosition, double sourceHeight, double highestBlockHeight)
+    public void SetPosition(Vec3d entityPosition, double sourceHeight, int highestBlockHeight)
     {
         Pos.SetFrom(entityPosition);
         SourceBlockHeight = (float) sourceHeight;
-        HighestBlockHeightReached = (float) highestBlockHeight;
+        HighestBlockHeightReached = highestBlockHeight;
     }
 
     // Called every 1/75 second
@@ -191,11 +190,12 @@ public class EntitySmoke : EntityGasBase
             
             ApplyEnvironmentalHeatOrCold(deltaTime);
 
-            LoseCarbon(deltaTime);
+            LoseCarbon(InSemiporousBlock ? deltaTime * 2 : deltaTime);
 
             AffectOtherSmoke();
-            
-            HighestBlockHeightReached = (float) Math.Max(HighestBlockHeightReached, Pos.Y);
+
+            int highest = (int) Math.Max(HighestBlockHeightReached, Pos.Y);
+            if (highest > HighestBlockHeightReached) HighestBlockHeightReached = highest;
 
             if (LastAffectedSmokeEntity != null)
             {
@@ -332,7 +332,7 @@ public class EntitySmoke : EntityGasBase
 
     private void Spread()
     {
-        if (sinceLastSpread < 3 || ! Outside) return;
+        if ( ! InSemiporousBlock && (sinceLastSpread < 3 || ! Outside)) return;
 
         bool resetLastSpread = false;
         while (Amount > DISSIPATION_THRESHOLD * 2 && World.Rand.NextDouble() * sinceLastSpread * Amount / MaxAmount > 0.6)
@@ -372,7 +372,7 @@ public class EntitySmoke : EntityGasBase
             if (LastAffectedSmokeEntity != null && World.Rand.NextDouble() < 0.7)
                 return false;
 
-            if (this.Pos.Motion.Length() * World.Rand.NextDouble() * sinceLastDissipation * RealSmokeConfig.Instance.DissipationRate < 0.25)
+            if ((this.Pos.Motion.Length() - 0.05f) * World.Rand.NextDouble() * sinceLastDissipation * RealSmokeConfig.Instance.DissipationRate < 0.25)
                 return false;
         }
         
@@ -451,26 +451,33 @@ public class EntitySmoke : EntityGasBase
         float temperature = Temperature;
         float envTemperature = EnvironmentTemperature;
         int amount = Amount;
-        float life = Lifetime;
         
         int randomizedTemp = GameMath.Clamp((int)(temperature * (1 + variance)), 0, MAX_TEMP);
         float buoyancy = Buoyancy(temperature, envTemperature, Density);
-        // size modifier increases as smoke rises. Full size after rising 16 blocks.
-        float heightGrowth = (float)GameMath.Clamp((HighestBlockHeightReached - SourceBlockHeight) / 24, 0.15, 0.75);
-        float sizeModifier = GameMath.Clamp(5000 / (1 + temperature) * ((float) Math.Pow(amount, 0.5) / MaxAmount), 0.1f, 2f) * heightGrowth;
-        float sizeEvolveModifier = GameMath.Clamp(life * 0.08f, 0, 0.8f) * heightGrowth + 0.4f;
+        
+        // Too large a size will result in particles spawning within adjacent blocks
+        float sizeModifier = GameMath.Clamp(5000 / (300 + temperature) * ((float) Math.Pow(amount, 0.5) / MaxAmount), 0.25f, 0.45f);
+        float sizeEvolveModifier = 0.4f + GameMath.Clamp((HighestBlockHeightReached - 2 - SourceBlockHeight) / 12f, 0f, 1.25f);
         if ( ! Outside ) sizeEvolveModifier *= 0.7f;
         
-        NatFloat emberRedness = NatFloat.createUniform(27f * randomizedTemp / MAX_TEMP, 12);
-        NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.003f * (randomizedTemp - VHIGH_TEMP)), 0.19f);
-        
-        Vec3d wind = GetBehavior<EntityBehaviorGasPhysics>()?.lastWindSpeed;
-        if (wind == null) return;
-        
-        AdvancedParticleProperties[] emberParticles = Particles.CreateEmberParticles(motion, buoyancy, emberRedness, emberQuantity);
+
+        AdvancedParticleProperties[] emberParticles = null;
+
+        if (InSemiporousBlock)
+        {
+            buoyancy *= 0.1f;
+            sizeEvolveModifier = GameMath.Min(sizeEvolveModifier + 0.45f, 0.8f);
+        }
+        else
+        {
+            NatFloat emberHue = NatFloat.createUniform(27f * randomizedTemp / MAX_TEMP, 12);
+            NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.003f * (randomizedTemp - VHIGH_TEMP)), 0.19f);
+            emberParticles = Particles.CreateEmberParticles(motion, buoyancy, emberHue, emberQuantity);
+        }
+
         AdvancedParticleProperties[] smokeParticles = Particles.CreateSmokeParticles(
             MoistureContent, CarbonContent, UnburntContent, motion, sizeModifier,
-            sizeEvolveModifier, life, temperature, wind, buoyancy, emberParticles);
+            sizeEvolveModifier, Outside, InSemiporousBlock, temperature, buoyancy, emberParticles);
         
         float amountModifier = (float) Math.Pow(amount / (float) MaxAmount, 2 / 3f);
         int particleCount = (int) (0.1 + 2 * amountModifier);
