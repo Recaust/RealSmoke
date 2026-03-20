@@ -23,7 +23,7 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
     private float TimeSinceOutputCheck = 4.9f;
     private float OutputCheckFrequency = 5;
 
-    private List<BlockPos> ValidOutputLocations;
+    private List<BlockPos> ValidOutputLocations = new List<BlockPos>();
         
     private static readonly Vec3d BlockCenter = new Vec3d(0.5, 0.5, 0.5);
     
