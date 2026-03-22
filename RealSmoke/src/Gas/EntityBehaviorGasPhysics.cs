@@ -119,7 +119,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
 
         if ( ! teleported )
         {
-            ((EntityGasBase)entity).InSemiporousBlock = customCollisionTester.IsCollidingWithNonPorousBlock(entity.World.BlockAccessor, entity.CollisionBox, newPos, porousTags);
+            ((EntityGasBase)entity).InSemiporousBlock = customCollisionTester.IsCollidingWithSemiporousBlock(entity.World.BlockAccessor, entity.CollisionBox, newPos, semiporousTags);
             if (((EntityGasBase)entity).InSemiporousBlock)
             {
                 motion.X = GameMath.Clamp(motion.X, -0.2, 0.2);
@@ -250,7 +250,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
     
     private float VerticalAcceleration(float dt)
     {
-        return ((EntityGasBase)entity).Buoyancy() * 0.007f * dt;
+        return ((EntityGasBase)entity).Buoyancy() * 0.005f * dt;
     }
 
     private double RandomMovement(float dt)

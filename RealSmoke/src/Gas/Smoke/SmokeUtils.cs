@@ -12,7 +12,7 @@ public static class SmokeUtils
     public const int MAX_SMOKE = 64;
     public static float SMOKE_INFLUENCE_RANGE = 0.7f;
     public static int SmokeEntityCount;
-    public const int MIN_VENT_AMOUNT = 4;
+    public const int MIN_VENT_AMOUNT = 3;
 
     public static void Init()
     {

@@ -13,7 +13,7 @@ public class EntitySmoke : EntityGasBase
     // constants
     public override float Density => 1.3f;
     public override float SpecificHeat => 1.5f;
-    public override float DragCoefficient => 0.5f;
+    public override float DragCoefficient => 0.3f;
     
     private const int MAX_TEMP = 300;
     private const int VHIGH_TEMP = 220;
@@ -335,7 +335,7 @@ public class EntitySmoke : EntityGasBase
         if ( ! InSemiporousBlock && (sinceLastSpread < 3 || ! Outside)) return;
 
         bool resetLastSpread = false;
-        while (Amount > DISSIPATION_THRESHOLD * 2 && World.Rand.NextDouble() * sinceLastSpread * Amount / MaxAmount > 0.6)
+        while (Amount > DISSIPATION_THRESHOLD * 3 && World.Rand.NextDouble() * sinceLastSpread * Amount / MaxAmount > 0.6)
         {
             int amountToTransfer = Amount / 3;
             EntitySmoke targetEntity = SmokeUtils.GetSmokeEntity(_sapi);
@@ -358,7 +358,7 @@ public class EntitySmoke : EntityGasBase
     
     private bool Dissipate()
     {
-        if (Amount <= DISSIPATION_THRESHOLD)
+        if (Amount < DISSIPATION_THRESHOLD)
         {
             Deactivate();
             return true;
@@ -456,8 +456,8 @@ public class EntitySmoke : EntityGasBase
         float buoyancy = Buoyancy(temperature, envTemperature, Density);
         
         // Too large a size will result in particles spawning within adjacent blocks
-        float sizeModifier = GameMath.Clamp(5000 / (300 + temperature) * ((float) Math.Pow(amount, 0.5) / MaxAmount), 0.25f, 0.45f);
-        float sizeEvolveModifier = 0.4f + GameMath.Clamp((HighestBlockHeightReached - 2 - SourceBlockHeight) / 12f, 0f, 1.25f);
+        float sizeModifier = GameMath.Clamp(5000 / (300 + temperature) * ((float) Math.Pow(amount, 0.5) / MaxAmount), 0.25f, 0.5f);
+        float sizeEvolveModifier = 0.5f + GameMath.Clamp((HighestBlockHeightReached - 2 - SourceBlockHeight) / 12f, 0f, 1.25f);
         if ( ! Outside ) sizeEvolveModifier *= 0.7f;
         
 
@@ -474,15 +474,17 @@ public class EntitySmoke : EntityGasBase
             NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.003f * (randomizedTemp - VHIGH_TEMP)), 0.19f);
             emberParticles = Particles.CreateEmberParticles(motion, buoyancy, emberHue, emberQuantity);
         }
+        
+        float smokeThickness = RealSmokeClientConfig.Instance.ClientSmokeThickness / 1.6f;
 
         AdvancedParticleProperties[] smokeParticles = Particles.CreateSmokeParticles(
-            MoistureContent, CarbonContent, UnburntContent, motion, sizeModifier,
+            MoistureContent, CarbonContent, UnburntContent, smokeThickness, motion, sizeModifier,
             sizeEvolveModifier, Outside, InSemiporousBlock, temperature, buoyancy, emberParticles);
         
-        float amountModifier = (float) Math.Pow(amount / (float) MaxAmount, 2 / 3f);
-        int particleCount = (int) (0.1 + 2 * amountModifier);
+        float amountModifier = (float) Math.Pow(amount - DISSIPATION_THRESHOLD, 1 / 2f);
+        float childParticleFrequency = (0.1f + amountModifier * (smokeThickness / 4));
         
-        AdvancedParticleProperties pilotParticle = Particles.CreatePilotParticles(motion, smokeParticles, particleCount);
+        AdvancedParticleProperties pilotParticle = Particles.CreatePilotParticles(motion, smokeParticles, childParticleFrequency);
         pilotParticle.basePos.Set(Pos.X, Pos.Y, Pos.Z);
 
         manager.Spawn(pilotParticle);

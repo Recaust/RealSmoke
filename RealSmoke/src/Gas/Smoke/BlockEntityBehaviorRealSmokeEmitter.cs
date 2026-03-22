@@ -155,13 +155,19 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
                 _smokeProduction * 2, SmokeUtils.MIN_VENT_AMOUNT, SmokeUtils.MAX_SMOKE / 2)) return;
 
         if (_multiVent && StoredSmoke < GameMath.Clamp(
-                _smokeProduction * 6, SmokeUtils.MIN_VENT_AMOUNT * 3, SmokeUtils.MAX_SMOKE))
+                _smokeProduction * 6, SmokeUtils.MIN_VENT_AMOUNT * 4, SmokeUtils.MAX_SMOKE))
         {
             // 1/2 chance to vent 2 * smoke production, 1/4 for 3, 1/8 for 4, 1/16 for 5, 1/32 for 6 
             if (_sapi.World.Rand.NextDouble() < 0.5)
             {
                 return;
             }
+        }
+        
+        // torches produced too much smoke, and it's hard to balance correctly; this reduces it.
+        if (this._baseSmokeProduction <= 2)
+        {
+            this._storedSmoke = Math.Max(this._storedSmoke / 2, SmokeUtils.MIN_VENT_AMOUNT);
         }
         
         int amountToVent = Math.Min(StoredSmoke, SmokeUtils.MAX_SMOKE);

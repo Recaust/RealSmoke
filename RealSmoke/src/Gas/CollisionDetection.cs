@@ -220,7 +220,7 @@ public class RSCollisionTester
     return false;
   }
   
-  public bool IsCollidingWithNonPorousBlock(
+  public bool IsCollidingWithSemiporousBlock(
     IBlockAccessor blockAccessor,
     Cuboidf entityBoxRel,
     Vec3d pos,
@@ -233,7 +233,7 @@ public class RSCollisionTester
     IBlockAccessor blockAccessor,
     Cuboidf entityBoxRel,
     Vec3d pos,
-    TagSet porousTags)
+    TagSet semiporousTags)
   {
     Cuboidd cuboidd = this.tmpBox.SetAndTranslate(entityBoxRel, pos);
     int x1 = (int) cuboidd.X1;
@@ -257,12 +257,12 @@ public class RSCollisionTester
         {
           blockPos.Z = index2;
           Block block = blockAccessor.GetBlock(blockPos, 4);
-          if ( porousTags.Overlaps(block.Tags) ) continue;
+          if ( ! semiporousTags.Overlaps(block.Tags) ) continue;
       
           if (block is BlockMultiblock multiblock)
           {
             Block multiblockpart = blockAccessor.GetBlock(multiblock.GetControlBlockPos(blockPos));
-            if ( porousTags.Overlaps(multiblockpart.Tags)) continue;
+            if ( ! semiporousTags.Overlaps(multiblockpart.Tags)) continue;
           }
           
           Cuboidf[] collisionBoxes = block.GetCollisionBoxes(blockAccessor, blockPos);
