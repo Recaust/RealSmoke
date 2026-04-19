@@ -6,8 +6,8 @@
         "XyrVexus"
     ],
     "description": "Physics-based smoke",
-    "version": "1.2.0-rc.8",
+    "version": "1.2.0-rc.9",
     "dependencies": {
-        "game": "1.22.0-rc.4"
+        "game": "1.22.0-rc.10"
     }
 }

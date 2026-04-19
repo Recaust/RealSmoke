@@ -198,9 +198,16 @@ public class SmokeEmitterConfigurator
         int coolValue = _config.ExtinguishParameter ?? 1;
         return targetObject =>
         {
-            MethodInfo method = ReflectionHelper.GetMethod(targetObject, "CoolNow", new[] { typeof(int) })
+            MethodInfo method = ReflectionHelper.GetMethod( 
+                    targetObject,
+                    "CoolNow", 
+                    new[] { typeof(float), typeof(OnStackToCool) } )
                 ?? throw new InvalidOperationException($"Cannot find CoolNow function on {targetObject.GetType().Name}");
-            return () => method.Invoke(targetObject, new object[] { coolValue });
+            
+            return () => method.Invoke(targetObject, new object[] {
+                coolValue,
+                (OnStackToCool)((slot, pos, targettemp, sizzle) => { })
+            });
         };
     }
 
