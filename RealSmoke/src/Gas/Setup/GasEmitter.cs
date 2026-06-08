@@ -123,7 +123,7 @@ public class SmokeEmitterConfigurator
     {
         if (_config.ConstantTemperature.HasValue)
         {
-            int temp = Math.Max(150, _config.ConstantTemperature.Value / 4);
+            int temp = Math.Max(150, (_config.ConstantTemperature.Value-150) / 3);
             return _ => () => temp;
         }
 
@@ -134,7 +134,7 @@ public class SmokeEmitterConfigurator
             {
                 var getter = ReflectionHelper.CreateFloatGetter(targetObject, tempFunc)
                     ?? throw new InvalidOperationException($"Cannot find temperatureFunction '{tempFunc}' on {targetObject.GetType().Name}");
-                return () => (int)Math.Max(150, getter() / 4);
+                return () => (int)Math.Max(150, (getter()-150) / 3);
             };
         }
 

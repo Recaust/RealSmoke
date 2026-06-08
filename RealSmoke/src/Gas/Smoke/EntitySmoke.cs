@@ -13,10 +13,10 @@ public class EntitySmoke : EntityGasBase
     // constants
     public override float Density => 1.3f;
     public override float SpecificHeat => 1.5f;
-    public override float DragCoefficient => 0.3f;
+    public override float DragCoefficient => 0.2f;
     
-    private const int MAX_TEMP = 300;
-    private const int VHIGH_TEMP = 220;
+    private const int MAX_TEMP = 350;
+    private const int VHIGH_TEMP = 250;
     private const int SINK_THRESHOLD = 70;
     private const int DISSIPATION_THRESHOLD = 3;
     

@@ -67,7 +67,7 @@ public static class Particles
     
     private static readonly NatFloat steamBrightness = NatFloat.createUniform(145, 145 / 8f);
     
-    private static readonly int buoyancyDivisor = 8000;
+    private static readonly int buoyancyDivisor = 4500;
     private static readonly int buoyancyVarianceDivisor = 16000;
     
     

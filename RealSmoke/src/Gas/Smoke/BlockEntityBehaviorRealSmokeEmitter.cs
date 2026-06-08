@@ -6,12 +6,15 @@ using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
 
 using RealSmoke.Config;
+using Vintagestory.API.Common.Entities;
 
 namespace RealSmoke;
 
 public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
 {
+    private static readonly int SMALL_EMITTER_THRESHOLD = 2; // smoke production at or below this is considered "small emitter"
     private static int globalTickOffset = 0;
+    
     
     private const int TICK_FREQ = 1;
 
@@ -22,6 +25,8 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
     
     // Configuration - copied from cache
     private int _baseSmokeProduction;
+    private bool IsSmallEmitter => _baseSmokeProduction <= SMALL_EMITTER_THRESHOLD;
+    private bool _smallEmitterSkip = false; // alternates between true and false to reduce amount of smoke from small emitters
     private int _smokeProduction;
     private float _carbonContent;
     private float _moistureContent;
@@ -78,9 +83,11 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         _isSmoking = config.IsSmokingFactory(targetObject);
         _getSmokeTemperature = config.TemperatureFunctionFactory(targetObject);
         _extinguish = config.ExtinguishActionFactory?.Invoke(targetObject);
+
+        globalTickOffset += 157;
         
         Blockentity.RegisterGameTickListener(
-            OnGameTick, TICK_FREQ * 1000, (globalTickOffset++) % (TICK_FREQ * 1000));
+            OnGameTick, TICK_FREQ * 1000, globalTickOffset % (TICK_FREQ * 1000));
     }
 
     private object DetermineTargetObject()
@@ -128,7 +135,19 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         if (_canVentSideways) _chimneyRecheckTimer += deltaTime;
 
         if (_isSmoking())
-            StoredSmoke += _smokeProduction * TICK_FREQ;
+            if (IsSmallEmitter)
+            {
+                StoredSmoke += 1;
+                // variation prevents smoke being emitted from all sources at the same time
+                if (StoredSmoke < SmokeUtils.MIN_VENT_AMOUNT && _sapi.World.Rand.NextSingle() < 0.33f)
+                {
+                    StoredSmoke += 1;
+                }
+            }
+            else
+            {
+                StoredSmoke += _smokeProduction * TICK_FREQ;
+            }
 
         ReleaseSmoke();
 
@@ -162,12 +181,6 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
             {
                 return;
             }
-        }
-        
-        // torches produced too much smoke, and it's hard to balance correctly; this reduces it.
-        if (this._baseSmokeProduction <= 2)
-        {
-            this._storedSmoke = Math.Max(this._storedSmoke / 2, SmokeUtils.MIN_VENT_AMOUNT);
         }
         
         int amountToVent = Math.Min(StoredSmoke, SmokeUtils.MAX_SMOKE);
@@ -292,8 +305,8 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
 
     private void EstimateSmokeContent(int smokeTemp)
     {
-        _carbonContent = GameMath.Clamp((smokeTemp * 4) / 1750f, 0, 1);
-        _moistureContent = GameMath.Clamp((1750 - (smokeTemp * 4)) * 0.0002f, 0, 1);
+        _carbonContent = GameMath.Clamp((smokeTemp * 3) / 1750f, 0, 1);
+        _moistureContent = GameMath.Clamp((1750 - (smokeTemp * 3)) * 0.0002f, 0, 1);
     }
 }
 

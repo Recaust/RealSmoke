@@ -162,7 +162,7 @@ public class SmokeEmitterConfigurator
     {
         if (_config.ConstantTemperature.HasValue)
         {
-            int temp = Math.Max(150, _config.ConstantTemperature.Value / 4);
+            int temp = Math.Max(150, (_config.ConstantTemperature.Value-150) / 3);
             return _ => () => temp;
         }
 
@@ -171,9 +171,17 @@ public class SmokeEmitterConfigurator
             string tempFunc = _config.TemperatureFunction;
             return targetObject =>
             {
-                var getter = ReflectionHelper.CreateFloatGetter(targetObject, tempFunc)
-                    ?? throw new InvalidOperationException($"Cannot find temperatureFunction '{tempFunc}' on {targetObject.GetType().Name}");
-                return () => (int)Math.Max(150, getter() / 4);
+                // Try float first, then int
+                var floatGetter = ReflectionHelper.CreateFloatGetter(targetObject, tempFunc);
+                if (floatGetter != null)
+                    return () => (int)Math.Max(150, (floatGetter() - 150) / 3);
+
+                var intGetter = ReflectionHelper.CreateIntGetter(targetObject, tempFunc);
+                if (intGetter != null)
+                    return () => (int)Math.Max(150, (intGetter() - 150) / 3);
+
+                throw new InvalidOperationException(
+                    $"Cannot find temperatureFunction '{tempFunc}' on {targetObject.GetType().Name}");
             };
         }
 
@@ -412,6 +420,21 @@ public static class ReflectionHelper
         MethodInfo method = type.GetMethod(name, FLAGS, null, Type.EmptyTypes, null);
         if (method?.ReturnType == typeof(float))
             return () => (float)method.Invoke(target, null);
+
+        return null;
+    }
+    
+    public static Func<int> CreateIntGetter(object target, string memberName)
+    {
+        var type = target.GetType();
+
+        var prop = type.GetProperty(memberName, BindingFlags.Public | BindingFlags.Instance);
+        if (prop != null && prop.PropertyType == typeof(int))
+            return () => (int)prop.GetValue(target);
+
+        var field = type.GetField(memberName, BindingFlags.Public | BindingFlags.Instance);
+        if (field != null && field.FieldType == typeof(int))
+            return () => (int)field.GetValue(target);
 
         return null;
     }
