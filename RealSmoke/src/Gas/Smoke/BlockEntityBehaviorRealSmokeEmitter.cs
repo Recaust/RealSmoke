@@ -72,7 +72,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
             );
 
         _baseSmokeProduction = config.SmokeProduction;
-        _smokeProduction = (int) Math.Ceiling(_baseSmokeProduction * RealSmokeConfig.Instance.SmokeMultiplier);
+        _smokeProduction = CalculateSmokeProduction();
         _ventAboveHeight = config.VentAbove;
         _multiVent = config.MultiVent;
         _canVentSideways = config.CanVentSideways;
@@ -128,7 +128,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         _settingsCheckTimer += deltaTime;
         if (_settingsCheckTimer > _settingsCheckInterval)
         {
-            _smokeProduction = (int) Math.Ceiling(_baseSmokeProduction * RealSmokeConfig.Instance.SmokeMultiplier);
+            _smokeProduction = CalculateSmokeProduction();
             _settingsCheckTimer = 0;
         }
         
@@ -166,6 +166,11 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
                 _extinguish?.Invoke();
             }
         }
+    }
+
+    private int CalculateSmokeProduction()
+    {
+        return IsSmallEmitter ? _baseSmokeProduction : (int) Math.Ceiling(_baseSmokeProduction * RealSmokeConfig.Instance.SmokeMultiplier);
     }
 
     private void ReleaseSmoke()

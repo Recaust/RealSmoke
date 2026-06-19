@@ -21,7 +21,7 @@ public class RealSmokeConfig
     
     [DefaultValue(0.2f)]
     [Range(0.01f, 1f)]
-    public float DissipationRate { get; set; } = 0.2f;
+    public float DissipationRate { get; set; } = 0.14f;
 
     [DefaultValue(3000)]
     [Range(0, 20000)]

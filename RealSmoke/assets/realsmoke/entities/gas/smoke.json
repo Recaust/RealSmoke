@@ -7,7 +7,7 @@
     "damageWhenHot": true,
     "causesFire": true,
     "damageOnTouch": 0,
-    "dissipationRate": 0.33,
+    "dissipationRate": 0.14,
     "handbook": {
       "exclude": true
     }

@@ -63,7 +63,7 @@ public static class Particles
     private static readonly NatFloat unburntHue = NatFloat.createUniform(158, 4);
     private static readonly NatFloat unburntSaturation = NatFloat.createUniform(28, 9);
     private static readonly NatFloat unburntBrightness = NatFloat.createUniform(100, 80 / 6f);
-    private static readonly float unburntAlpha = 145;
+    private static readonly float unburntAlpha = 165;
     
     private static readonly NatFloat steamBrightness = NatFloat.createUniform(145, 145 / 8f);
     
@@ -85,7 +85,7 @@ public static class Particles
         float buoyancy,
         AdvancedParticleProperties[] emberParticles)
     {
-        float velocityVarianceModifier = sizeModifier * 0.04f * quantity;
+        float velocityVarianceModifier = ((sizeEvolveModifier - 0.35f) * 0.25f) + ((quantity + 10) * 0.004f);
         float yVelocity = (float) motion.Y * 0.5f;
         yVelocity += Math.Abs(yVelocity) > 0.1 ? Math.Sign(buoyancy) * 0.2f : 0;
         yVelocity = GameMath.Clamp(yVelocity, -0.7f, 0.7f);
@@ -111,12 +111,12 @@ public static class Particles
         
         float steamSize = 0.2f + sizeModifier;
         float steamSizeEvolveModifier = 0.1f + sizeModifier + 2.5f * sizeEvolveModifier;
-        float steamAlpha = GameMath.Clamp(60 + (250 - temperature) / 2.6f, 60, 135);
+        float steamAlpha = GameMath.Clamp(90 + (250 - temperature) / 3f, 60, 150);
         float steamQuantity = moistureContent * quantity;
         
         float carbonSize = Math.Min(1.5f, 0.5f + 2.5f * sizeModifier + 0.5f * sizeEvolveModifier);
         float carbonBrightness = 80 / GameMath.Clamp(3 * carbonContent, 1, 3);
-        float carbonAlpha = 190 * carbonContent;
+        float carbonAlpha = 200 * carbonContent;
         float carbonQuantity = carbonContent * quantity;
         
         float unburntSize = 0.1f + sizeModifier;

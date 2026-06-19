@@ -26,8 +26,8 @@ public class EntitySmoke : EntityGasBase
     private static readonly float BASE_TICK_WAIT = 0.1f; // base entity ticks (essentially physics ticks)
     private float sinceLastServerBaseTick = 0;
     private float sinceLastClientBaseTick = 0;
-    private static readonly float particleFrequency = 0.9f;
-    protected float sinceLastParticles = 0.75f;
+    private static readonly float particleFrequency = 0.8f;
+    protected float sinceLastParticles = 0.65f;
     private float sinceLastDissipation = 0;
     private float sinceLastSpread = 0;
     
@@ -457,7 +457,7 @@ public class EntitySmoke : EntityGasBase
         
         // Too large a size will result in particles spawning within adjacent blocks
         float sizeModifier = GameMath.Clamp(5000 / (300 + temperature) * ((float) Math.Pow(amount, 0.5) / MaxAmount), 0.25f, 0.5f);
-        float sizeEvolveModifier = 0.5f + GameMath.Clamp((HighestBlockHeightReached - 2 - SourceBlockHeight) / 12f, 0f, 1.25f);
+        float sizeEvolveModifier = 0.5f + GameMath.Clamp((HighestBlockHeightReached - 1 - SourceBlockHeight) / 16f, 0f, 1.75f);
         if ( ! Outside ) sizeEvolveModifier *= 0.7f;
         
 
