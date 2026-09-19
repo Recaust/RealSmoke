@@ -1,0 +1,4 @@
+# Source files not yet named in .agents/INDEX.md, recorded so that the index
+# check reports newly added files rather than the whole backlog. This list is
+# meant to shrink: index a file, then rerun
+# `python3 .agents/tools/index_check.py --accept` from the repository root.

@@ -1,0 +1,344 @@
+# RealSmoke
+
+Design and architecture plan for RealSmoke, a Vintage Story mod that replaces the game's
+decorative smoke particles with smoke that is simulated, moves through the world, and can be
+vented, trapped or breathed.
+
+This document is the source of truth for design intent and technical structure. Where it
+conflicts with the code, one of the two is wrong, and they should be brought back into line
+deliberately. For "where is X implemented," see [INDEX.md](INDEX.md) — this file is about design
+intent and constraints, not file/line pointers.
+
+---
+
+Every `##` and `###` section below opens with a **Status:** line saying whether it is
+`implemented`, `partial`, `planned`, or `reference` for a section that describes no feature at
+all. A `partial` section names the part that is missing. This document describes the project as
+intended, so without those markers a reader cannot tell a system that ships today from one that
+exists only as an idea — and an agent reading it will write code against behaviour that has no
+implementation, or rebuild something that is already there. `.agents/tools/plan_check.py` runs in
+the test suite and fails when a section has no status, uses a word outside those four, or claims
+`partial` without saying what is missing. Change a section's status in the same change that makes
+it true.
+
+> Provenance note: the sections marked `implemented` below were reconstructed by reading the
+> code, not transcribed from an existing design document. They are accurate about what the code
+> does; where they state *why*, a maintainer should confirm the reasoning is the real one. The
+> spiral-particle section came from the repository's own design write-up and is the author's.
+
+---
+
+## 1. Vision
+
+**Status:** reference
+
+Vanilla Vintage Story draws smoke as a particle effect attached to a block. It has no volume, no
+temperature, and no relationship with the building around it: a firepit in a sealed cellar looks
+exactly like one under an open sky, and a chimney is decoration.
+
+RealSmoke makes smoke a thing in the world. It is produced by fires in quantities that depend on
+what is burning, it rises and pools and seeks a way out, it leaks through gratings and fences but
+not through stone, it cools as it travels, and it chokes anyone standing in it. A chimney becomes
+functional architecture rather than a cosmetic block, because the smoke actually has to get out.
+
+What it deliberately is not: a general atmospheric gas simulation. Smoke is the only gas that
+exists, and the abstractions that look general (see 3.2) are there because the domain has more
+than one gas in view, not because a second one ships.
+
+## 2. Core systems
+
+**Status:** reference
+
+Each subsection below carries its own status.
+
+### 2.1 Gas as an entity
+
+**Status:** implemented
+
+A parcel of gas is an entity, not a block and not a particle. That is the founding decision and
+everything else follows from it.
+
+Entities move continuously, collide with geometry, persist across chunk boundaries, and are
+already ticked and networked by the engine. Blocks would have quantized smoke to the block grid
+and made a cellar fill in visible steps; particles cannot interact with anything. The cost is
+that entity count is the hard limit on the whole system, which is why so much of the design is
+about keeping that count down (2.2, 3.3).
+
+Each gas entity carries amount, temperature and pressure, and knows how to transfer gas to
+another parcel, diffuse, compress, and gain or lose heat. Physical behaviour that depends on the
+substance — buoyancy, drag, density, specific heat — is a property of the subclass. Behaviour
+that depends on what the gas *does* to the world — whether it ignites, corrodes, explodes, or
+asphyxiates — is a set of hooks the subclass answers.
+
+Smoke is currently the only subclass. Temperature drives buoyancy, so hot smoke climbs fast and
+spreads as it cools, and cold smoke sinks and lingers; that single coupling produces most of the
+behaviour players notice.
+
+### 2.2 Keeping the entity count survivable
+
+**Status:** implemented
+
+Every gas parcel is an entity, so the simulation is bounded by how many entities the server can
+tick, not by how much arithmetic each one does. Four mechanisms hold the line, and they are
+load-bearing rather than optimizations:
+
+- A fixed global budget on live smoke entities. When it is reached, emitters stop producing.
+- Merging. Two adjacent parcels combine into one carrying the sum, so a dense plume collapses
+  toward a smaller number of larger parcels over time rather than growing without bound.
+- Dissipation. Every parcel loses substance on a timer and despawns below a threshold, which
+  guarantees termination even if nothing else applies.
+- Pooling. Despawned entities are recycled rather than reallocated, because at steady state the
+  spawn/despawn churn is continuous.
+
+A density query that walks chunks directly, rather than a per-entity distance scan, is what
+emitters use to decide whether the area already has enough smoke. Emitters also skip work
+entirely when no player is nearby: smoke nobody can see is smoke nobody needs simulated.
+
+### 2.3 Movement, collision and porosity
+
+**Status:** implemented
+
+Gas moves under buoyancy, drag, wind and a random walk, with buoyancy derived from its own
+temperature against the ambient.
+
+The system does not use the engine's collision tester. Smoke has to distinguish three kinds of
+obstacle where the engine sees two: solid, porous (passes freely — a grating, a fence), and
+semiporous (passes slowly — coal, a forge). A forked tester adds that distinction. Which vanilla
+blocks are porous is declared in a JSON patch rather than in C#, so the list can grow without a
+rebuild.
+
+Two failure modes get explicit defensive code, because both are far more visible to a player
+than any inaccuracy in the physics: a parcel wedged inside geometry and never escaping, and a
+parcel oscillating against a wall. The anti-trapping and wall-avoidance logic probes for a free
+direction and pushes the parcel out. It is not physically motivated — it is there because being
+stuck is worse than being slightly wrong.
+
+### 2.4 Production and venting
+
+**Status:** implemented
+
+An emitter is a behaviour attached to a vanilla block by a JSON patch. The patch, not the code,
+decides which blocks smoke and how much: production rate, carbon content, moisture content, and
+which faces may vent. Adding a modded forge to the system is a patch, not a code change.
+
+An emitter accumulates smoke while lit and releases it in parcels when enough has built up.
+Release looks for somewhere to put it, in preference order: up a chimney if one is found above,
+out the front, out the sides, or nowhere — in which case the smoke stays in the block and the
+fire backs up. The chimney search is expensive, so it is cached and rechecked on an interval;
+the consequence is that a chimney built over a lit fire is noticed within seconds rather than
+immediately, which is an accepted trade.
+
+Carbon and moisture content are not simulation inputs so much as appearance inputs: they decide
+how dark and how steamy the resulting smoke looks.
+
+### 2.5 Chimneys as gas pumps
+
+**Status:** implemented
+
+A chimney is not a modelled flue. It is a stack of blocks, each carrying a behaviour that takes
+gas in from one side and pushes it out another. A chimney course is a pump pointing up; so is a
+stick layer, with a smaller throughput.
+
+This is why chimneys work at any height and any shape, and why the mod does not need to know
+what a chimney *is*. It also means a pump can be pointed sideways or used for something other
+than a chimney later without new machinery.
+
+### 2.6 Asphyxiation
+
+**Status:** implemented
+
+Smoke that cannot hurt anyone is scenery. A behaviour attached to the player entity tracks time
+spent in smoke, makes the player cough, and eventually does damage. It is attached
+unconditionally and gated at runtime by config, so a server can turn it off without the client
+and server disagreeing about which behaviours exist.
+
+### 2.7 Rendering
+
+**Status:** implemented
+
+The gas entity is invisible. What a player sees is particles spawned from the entity's position
+each tick, with the entity's temperature and composition deciding their colour, size, lifetime
+and rate. Decoupling the two means the simulation can run at a rate that suits physics while the
+visuals run at a rate that suits the eye, and a client can be told to draw fewer particles
+without changing what the server simulates.
+
+Separate generators handle the pilot plume at the source, the main body of the smoke, and
+embers. One custom transform is registered into the engine's curve table so particle properties
+can follow a sinusoidal path the base game does not offer.
+
+### 2.8 Vanilla smoke suppression
+
+**Status:** implemented
+
+Replacing smoke means removing the original, and the original arrives by three different routes
+that each need their own answer: particle declarations in block JSON (removed by patch), the
+vanilla chimney block behaviour (removed by patch), and particles emitted from compiled game
+code, where there is no JSON to edit (Harmony transpilers that branch around the emitting IL).
+
+The transpilers are the mod's most fragile surface. They match on an opcode sequence inside a
+vanilla method, so a game update can silently stop them applying — the symptom is vanilla smoke
+reappearing alongside ours. They are the first thing to check after a version bump.
+
+### 2.9 Per-block configuration
+
+**Status:** implemented
+
+A behaviour's JSON `properties` block is compiled once into a reusable configurator and cached
+by key, so a thousand firepits share one compiled config rather than each re-reading JSON.
+
+Part of what a patch can specify is not a value but a *name*: `"isSmoking": "IsBurning"` means
+"ask the block entity its `IsBurning` property". Reflection resolves those names at load. This
+is what lets a patch attach an emitter to a block the mod has never heard of, and it is also the
+sharpest edge in the codebase — a renamed vanilla member produces no compile error and no load
+error, just a block that never smokes.
+
+### 2.10 Spiraling disc particles
+
+**Status:** planned
+
+A new particle shape — a circular disc that visibly spins — following an upward spiral, spawned
+and simulated off the main thread. Nothing of this exists in the code yet.
+
+**Why not Harmony.** The stock particle renderer is closed by construction rather than by
+accessibility. The renderer holds its pools as fixed-length-2 arrays indexed by
+`EnumParticleModel`, which has exactly `Quad = 0` and `Cube = 1` and is used as an array index
+throughout; the pool interface is internal; and the stock quad shader hard-billboards by
+overwriting the modelview basis, exposing a single scale float and no usable orientation channel.
+Widening that means patching a constructor's array allocation, the render loop, the pool's vertex
+layout and the buffer update, plus overriding the game's shared quad shader program — four
+brittle patch sites against internal types, and the shader override would affect every quad
+particle in the game.
+
+**Why a parallel system instead.** The engine already ships the blueprint: its own entity
+particle system is a complete parallel particle system built entirely on public API, with its own
+ModSystem and renderer, a dedicated simulation thread, an instanced mesh layout, and a shader
+program registered under its own asset domain. It already carries a free per-particle angle
+channel. Copying that shape costs more lines but uses only public API, so it survives patch
+releases.
+
+**Shape of the implementation.** A client-only ModSystem and renderer registered on the OIT
+stage (the discs are alpha-blended, unlike the engine's opaque cubes). A fan-triangulated disc
+of twelve to sixteen segments, uploaded once and drawn instanced. Per-instance buffers carrying
+position, scale, spiral axis and spin angle, with the spin angle riding in the axis vector's
+unused fourth slot. Particles subclass the public particle base class and pool through the
+public fast pool, so steady state does not allocate. Simulation runs on a dedicated thread over
+the lock-free block accessor, handing results to the render thread through a ring of update
+buffers — the same handoff the engine's own system uses.
+
+**Soft particles.** Billboards intersecting terrain show a hard cut line, because the transparent
+pass runs with depth test on and depth write off, and the stock particle shaders do no softening
+at all. The fix is one depth-texture fetch per fragment, fading alpha as the fragment approaches
+the depth behind it; there is in-engine precedent for sampling the primary depth texture during
+the OIT stage itself, which is what makes the read safe. Two mitigations come nearly free
+alongside it: a world-oriented disc does not rotate into nearby geometry as the camera orbits,
+the way a billboard does, and passing the disc's half-diagonal as the collision size keeps
+particles from settling half-inside a block to begin with.
+
+**Known costs.** Roughly 600–800 lines, a thread and GL state of our own to get right, and — the
+one that will actually bite — the stock particle budget settings do not apply to a parallel
+system. Client settings must be read and the pool sized manually, or discs keep rendering after
+a player has turned particles down.
+
+**Fallback.** Stock quad particles with a sinusoidal velocity evolve on X and a cosinusoidal one
+on Z, plus constant rise, produce a genuine spiral path with no renderer code at all. It cannot
+show shape or spin, but it is a thirty-line spike that validates the motion parameters before any
+of the above is built, and it is the first verification step regardless.
+
+**Verification order.** Motion first via the fallback spike; then static discs to confirm
+orientation, spin, and that OIT compositing is correct (wrong blend weights show up as particles
+that vanish or blow out against other transparents); then depth fade against a wall and a floor,
+checked at both SSAA 1 and 2, since a wrong frame-size uniform only misbehaves when SSAA is not
+1; then threading under fast flight across chunk borders; then budget saturation.
+
+## 3. Technical architecture
+
+**Status:** reference
+
+### 3.1 The C#–JSON seam
+
+**Status:** reference
+
+Behaviour names, the entity class name, and the vanilla member names used in `properties` blocks
+are all strings that cross from JSON into C# and are resolved at load time or by reflection. None
+of them are checked by the compiler.
+
+The rule that follows: a rename on either side of that seam is a two-file change, and the build
+will not tell you if you get it wrong. The build validates that asset JSON *parses*; it cannot
+validate that a name in it resolves.
+
+### 3.2 Generality that is not yet earned
+
+**Status:** reference
+
+The gas base class, the pump, and the configuration layer are all written for a general case that
+has exactly one instance: smoke. This is deliberate — the domain plainly has more gases in it —
+but it means the abstractions have never been tested against a second implementation and should
+be expected to bend when one arrives.
+
+A previous attempt to lift the configuration layer into a namespace of its own was abandoned
+half-finished and has now been deleted. The lesson recorded here: it was invisible for months
+because it compiled and shipped while being unreachable. A generalization that nothing consumes
+is indistinguishable from dead code.
+
+### 3.3 Cost model
+
+**Status:** reference
+
+The scarce resource is live entity count, followed by per-tick work on the server. Design choices
+should be read against that: merging, dissipation, pooling, the global cap, the player-proximity
+skip and the cached chimney search all exist to spend fewer entity-ticks, and none of them should
+be removed without a replacement for the budget they enforce.
+
+Rendering is the client's problem and is deliberately decoupled, so particle count can be tuned
+without touching the simulation.
+
+### 3.4 Sides
+
+**Status:** reference
+
+Simulation is server-side. The client sees entities and draws particles for them. Configuration
+is loaded on the server and mirrored into world config so the client can read the server's
+values; the one genuinely client-owned setting is smoke thickness, which is a preference rather
+than a rule.
+
+## 4. File layout
+
+**Status:** reference
+
+- `RealSmoke/src/Gas/` — anything true of gas in general: the entity base, physics, collision,
+  pooling, the pump.
+- `RealSmoke/src/Gas/Smoke/` — anything true only of smoke: the entity, emitters, venting,
+  particles, the vanilla-suppression patches.
+- `RealSmoke/src/Config/` — mod-wide settings loaded from disk. Not to be confused with per-block
+  configuration, which lives with the smoke code.
+- `RealSmoke/assets/realsmoke/patches/` — every point at which this mod touches a vanilla block.
+- `CakeBuild/` — the build.
+
+The rule for a new file: if a second gas would need it, it belongs in `Gas/`; if only smoke would,
+it belongs in `Gas/Smoke/`. When in doubt, put it in `Gas/Smoke/` — it is easier to generalize a
+specific thing later than to notice that a general thing has a smoke assumption baked into it.
+
+## 5. Roadmap
+
+**Status:** reference
+
+1. Spiraling disc particles (2.10), starting with the motion spike.
+2. A second gas, which is what would finally test whether the abstractions in 3.2 hold.
+3. Continued tuning of particle appearance, which is where most of the recent released changes
+   have gone.
+
+## 6. Open questions
+
+**Status:** reference
+
+- Should the gas base class stay general, or should it be collapsed into the smoke entity until
+  a second gas actually arrives? 3.2 is an argument for either answer.
+- Is there a way to make the Harmony transpilers (2.8) fail loudly on a game update rather than
+  silently? A startup assertion that the expected opcode sequence was found would turn a subtle
+  visual regression into a log line.
+- The reflection-resolved names in per-block configuration (2.9) have the same problem. Whether
+  to validate them at load and warn, rather than silently producing an emitter that never fires.
+- There is no C# test project. Which parts of the mod could be exercised without a running world
+  — the venting search, the density query, the buoyancy arithmetic, the config compiler — decides
+  whether adding one is worth the setup, and nobody has measured that yet. Until it exists, the
+  testing rule in AGENTS.md is honest about covering only the Python tooling.

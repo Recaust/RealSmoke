@@ -352,24 +352,6 @@ public class ConfigurationManager
     }
 }
 
-// Utility method for easy access
-public static class ConfigHelper
-{
-    public static CompiledSmokeConfig GetSmokeEmitterConfig(string configKey, JsonObject properties, BlockEntity blockEntity)
-    {
-        var jsonConfig = new SmokeEmitterJsonConfig(properties);
-        return ConfigurationManager.GetOrCreateConfig<SmokeEmitterJsonConfig, CompiledSmokeConfig>(
-            "SmokeEmitter", configKey, jsonConfig, blockEntity);
-    }
-
-    public static CompiledGasPumpConfig GetGasPumpConfig(string configKey, JsonObject properties, BlockEntity blockEntity)
-    {
-        var jsonConfig = new GasPumpJsonConfig(properties);
-        return ConfigurationManager.GetOrCreateConfig<GasPumpJsonConfig, CompiledGasPumpConfig>(
-            "GasPump", configKey, jsonConfig, blockEntity);
-    }
-}
-
 // Reflection Helper remains the same
 public static class ReflectionHelper
 {
