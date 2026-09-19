@@ -5,6 +5,7 @@ namespace RealSmoke.Tests;
 public class GasThermodynamicsTest
 {
     private const float Tolerance = 0.01f;
+    private const float AbsoluteZeroInCelsius = -273.15f;
 
     private readonly TestGas gas = new TestGas();
 
@@ -154,6 +155,95 @@ public class GasThermodynamicsTest
 
         Assert.Equal(1, gas.Amount);
         Assert.False(float.IsNaN(gas.Temperature));
+    }
+
+    [Fact]
+    public void Warm_gas_holds_a_positive_amount_of_energy()
+    {
+        int releasable = 10;
+
+        gas.TransferGas(ref releasable, 20);
+
+        Assert.True(gas.Energy > 0,
+            "energy is measured from absolute zero, so gas above it cannot hold a negative amount");
+    }
+
+    [Fact]
+    public void Gas_at_absolute_zero_holds_no_energy()
+    {
+        int releasable = 10;
+
+        gas.TransferGas(ref releasable, AbsoluteZeroInCelsius);
+
+        Assert.Equal(0, gas.Energy, 0.01f);
+    }
+
+    [Fact]
+    public void Colder_gas_holds_less_energy_than_warmer_gas_of_the_same_amount()
+    {
+        int warming = 10;
+        gas.TransferGas(ref warming, 300);
+        float warmEnergy = gas.Energy;
+        TestGas colder = new TestGas();
+        int cooling = 10;
+
+        colder.TransferGas(ref cooling, 100);
+
+        Assert.True(colder.Energy < warmEnergy);
+        Assert.True(colder.Energy > 0);
+    }
+
+    [Fact]
+    public void No_gas_ever_reports_a_temperature_below_absolute_zero()
+    {
+        Assert.True(gas.Temperature >= AbsoluteZeroInCelsius - Tolerance,
+            "an untouched gas reported a temperature below absolute zero");
+
+        int releasable = 10;
+        gas.TransferGas(ref releasable, 200);
+        gas.RemoveGas(500);
+
+        Assert.True(gas.Temperature >= AbsoluteZeroInCelsius - Tolerance,
+            "a drained gas reported a temperature below absolute zero");
+    }
+
+    [Fact]
+    public void Compressed_gas_pushes_outward_rather_than_sucking_inward()
+    {
+        int releasable = 10;
+        gas.TransferGas(ref releasable, 200);
+
+        gas.Compress(0.5f);
+
+        Assert.True(gas.Pressure > 0, "compressed gas above absolute zero cannot be at negative pressure");
+    }
+
+    [Fact]
+    public void Hotter_gas_in_the_same_space_is_under_more_pressure()
+    {
+        int warming = 10;
+        gas.TransferGas(ref warming, 400);
+        gas.Compress(0.5f);
+        TestGas colder = new TestGas();
+        int cooling = 10;
+        colder.TransferGas(ref cooling, 20);
+        colder.Compress(0.5f);
+
+        Assert.True(gas.Pressure > colder.Pressure);
+    }
+
+    [Fact]
+    public void Gas_left_room_to_fill_is_under_no_pressure_at_all()
+    {
+        int releasable = 10;
+        gas.TransferGas(ref releasable, 200);
+
+        Assert.Equal(0, gas.Pressure, Tolerance);
+
+        gas.Compress(0.5f);
+        gas.Decompress();
+
+        Assert.Equal(0, gas.Pressure, Tolerance);
     }
 
     [Fact]

@@ -341,12 +341,12 @@ public abstract class EntityGasBase: Entity
 
     protected float FromKelvin(float kelvin)
     {
-        return kelvin + 273.15f;
+        return kelvin - 273.15f;
     }
 
     protected float ToKelvin(float celsius)
     {
-        return celsius - 273.15f;
+        return celsius + 273.15f;
     }
 
     public float Buoyancy()
