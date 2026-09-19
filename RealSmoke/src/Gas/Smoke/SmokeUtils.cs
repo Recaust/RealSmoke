@@ -13,6 +13,7 @@ public static class SmokeUtils
     public static float SMOKE_INFLUENCE_RANGE = 0.7f;
     public static int SmokeEntityCount;
     public const int MIN_VENT_AMOUNT = 3;
+    private const float UNBURNT_SHARE_OF_REMAINING_FUEL = 0.75f;
 
     public static void Init()
     {
@@ -256,8 +257,8 @@ public static class SmokeUtils
         return null;
     }
 
-    private static float CalculateUnburntContent(float carbonContent, float moistureContent)
+    public static float CalculateUnburntContent(float carbonContent, float moistureContent)
     {
-        return 0.75f * (1 - (carbonContent + moistureContent));
+        return GameMath.Clamp(UNBURNT_SHARE_OF_REMAINING_FUEL * (1 - (carbonContent + moistureContent)), 0, 1);
     }
 }

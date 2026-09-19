@@ -3,8 +3,8 @@
 
 This is the only file a new project has to edit. The values below describe
 RealSmoke, a C# Vintage Story mod: game-facing code under `RealSmoke/src`, the
-JSON assets that wire that code into the game under `RealSmoke/assets`, and the
-Cake build under `CakeBuild`.
+JSON assets that wire that code into the game under `RealSmoke/assets`, the
+tests under `RealSmoke.Tests`, and the Cake build under `CakeBuild`.
 
 Nothing here is discovered automatically, on purpose. A tool that guesses which
 directories hold source is a tool that quietly stops covering a directory the
@@ -34,6 +34,7 @@ AGENT_DIRECTORY = ".agents"
 # index check; a new patch should.
 INDEXED_DIRECTORIES = (
     "RealSmoke/src",
+    "RealSmoke.Tests",
     "RealSmoke/assets/realsmoke/entities",
     "RealSmoke/assets/realsmoke/patches",
     "RealSmoke/assets/realsmoke/config",

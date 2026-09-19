@@ -6,6 +6,7 @@ using Cake.Common.IO;
 using Cake.Common.Tools.DotNet;
 using Cake.Common.Tools.DotNet.Clean;
 using Cake.Common.Tools.DotNet.Publish;
+using Cake.Common.Tools.DotNet.Test;
 using Cake.Core;
 using Cake.Frosting;
 using Cake.Json;
@@ -26,11 +27,13 @@ public static class Program
 public class BuildContext : FrostingContext
 {
     public const string ProjectName = "RealSmoke";
+    public const string TestProjectName = "RealSmoke.Tests";
     public string BuildConfiguration { get; set; }
     public string Version { get; }
     public string Name { get; }
     public bool SkipJsonValidation { get; set; }
     public bool SkipAgentChecks { get; set; }
+    public bool SkipTests { get; set; }
 
     public BuildContext(ICakeContext context)
         : base(context)
@@ -38,6 +41,7 @@ public class BuildContext : FrostingContext
         BuildConfiguration = context.Argument("configuration", "Release");
         SkipJsonValidation = context.Argument("skipJsonValidation", false);
         SkipAgentChecks = context.Argument("skipAgentChecks", false);
+        SkipTests = context.Argument("skipTests", false);
         var modInfo = context.DeserializeJsonFromFile<ModInfo>($"../{BuildContext.ProjectName}/modinfo.json");
         Version = modInfo.Version;
         Name = modInfo.ModID;
@@ -177,8 +181,27 @@ public sealed class BuildTask : FrostingTask<BuildContext>
     }
 }
 
-[TaskName("Package")]
+[TaskName("Test")]
 [IsDependentOn(typeof(BuildTask))]
+public sealed class TestTask : FrostingTask<BuildContext>
+{
+    public override void Run(BuildContext context)
+    {
+        if (context.SkipTests)
+        {
+            return;
+        }
+
+        context.DotNetTest($"../{BuildContext.TestProjectName}/{BuildContext.TestProjectName}.csproj",
+            new DotNetTestSettings
+            {
+                Configuration = context.BuildConfiguration
+            });
+    }
+}
+
+[TaskName("Package")]
+[IsDependentOn(typeof(TestTask))]
 public sealed class PackageTask : FrostingTask<BuildContext>
 {
     public override void Run(BuildContext context)

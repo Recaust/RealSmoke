@@ -260,18 +260,7 @@ public class EntityBehaviorGasPhysics : PhysicsBehaviorBase, IPhysicsTickable
 
     private void ApplyDrag(ref Vec3d motion, double deltaTime)
     {
-        double speed = motion.Length();
-    
-        if (speed < 0.00001) return; // Avoid division by zero
-    
-        double drag = ((EntityGasBase)entity).DragCoefficient * speed * speed;
-    
-        // Don't let drag reverse direction - clamp to zero
-        double speedReduction = Math.Min(drag * deltaTime, speed);
-        double newSpeed = speed - speedReduction;
-    
-        // Scale motion vector to new speed
-        motion *= (newSpeed / speed);
+        GasUtils.ApplyDrag(ref motion, ((EntityGasBase)entity).DragCoefficient, deltaTime);
     }
     
     private void ApplyWind(ref Vec3d currentMotion, float deltaTime)

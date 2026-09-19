@@ -3,5 +3,7 @@ RealSmoke/bin
 RealSmoke/obj
 CakeBuild/bin
 CakeBuild/obj
+RealSmoke.Tests/bin
+RealSmoke.Tests/obj
 Directory.Build.props
 .idea

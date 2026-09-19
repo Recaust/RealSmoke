@@ -1,5 +1,5 @@
 ---
-summary: Test-driven development is required for the Python tooling and for logic that can be lifted out of engine types; the rest of this mod is verified by running the game.
+summary: Test-driven development is required for the Python tooling and for logic liftable out of engine types; test behaviour and crash conditions, never constants.
 always_apply: true
 ---
 
@@ -20,7 +20,8 @@ proves the test is meaningful.
 
 RealSmoke is a Vintage Story mod. Nearly every type in `RealSmoke/src/` derives from a game engine
 type — block entities, entity behaviours, renderers — and cannot be constructed without a running
-world. There is no C# test project, and the mod's own code is verified by running the game.
+world. `RealSmoke.Tests/` covers what survives outside a world; everything reached through
+`OnGameTick` is still verified by running the game.
 
 The rule therefore applies in three degrees:
 
@@ -36,6 +37,17 @@ The rule therefore applies in three degrees:
   description says so.** Say which parts went untested rather than implying the whole change is
   covered.
 
-Adding a C# test project would move the second bullet from aspiration to practice, and is the
-highest-value structural change available in this repository. Until it exists, do not report a C#
-change as tested.
+Run the C# tests with `dotnet test RealSmoke.Tests/RealSmoke.Tests.csproj` from the repository
+root, with `VINTAGE_STORY` exported as the mod build already requires. `./build.sh` runs them too.
+
+## What is worth a test
+
+Test behaviour, and test the conditions under which the code would crash or produce a value the
+rest of the mod cannot use. Do not write a test that restates a constant: asserting that a
+default is 0.75 tests nothing except that the line was typed twice, and it fails on every
+deliberate retune. A test earns its place when it would catch a real defect.
+
+The crash conditions this codebase actually produces are worth naming, because they recur:
+division by a quantity that can be zero, `NaN` reaching a value the renderer or physics consumes,
+a value escaping the range its consumer assumes, and reflection into engine internals that a game
+update can remove. Each of those has already happened here at least once.

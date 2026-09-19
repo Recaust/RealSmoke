@@ -43,12 +43,17 @@ honest scoping:
   over adding a private method to a block entity.
 - Code that genuinely cannot run outside the game is written without a test, and the change
   description says so plainly rather than implying the whole change is covered.
-- There is no C# test project yet. Adding one is the single highest-value structural change
-  available in this repository; see PLAN.md's open questions.
+- `RealSmoke.Tests/` is where the mod's own tests live. It covers what runs without a world;
+  see PLAN.md 3.5 for what is deliberately out of reach.
 
 Where code genuinely cannot be unit tested, factor the pure logic out so that as much of it as
 possible stays testable, and say plainly which parts went untested rather than implying the whole
 change is covered.
+
+**Test behaviour and crash conditions, not constants.** A test asserting that a default is 0.75
+proves only that the number was typed twice, and it fails on every deliberate retune. Test what
+the code does, and test the inputs that would make it divide by zero, produce `NaN`, or hand the
+renderer a value outside the range it assumes.
 
 **Every test lives in the repository and runs from one command.** A test that exists only in a
 scratch file, or that someone has to drive by hand step by step, is not a test. It must be a
@@ -118,6 +123,7 @@ settings match no files at all — a check that inspects nothing is worse than n
   the smoke code.
 - `RealSmoke/assets/realsmoke/` — every asset. `patches/` is the one that matters: it holds every
   point at which this mod touches a vanilla block.
+- `RealSmoke.Tests/` — the mod's own tests, one file per area of behaviour.
 - `CakeBuild/` — the build.
 
 The rule for a new file: if a second gas would need it, it goes in `Gas/`; if only smoke would,
@@ -135,9 +141,9 @@ From the repository root:
 .\build.ps1                # Windows
 ```
 
-runs everything: the agent documentation checks, JSON asset validation, the mod build, and
-packaging into `Releases/`. The checks run first, so a stale INDEX.md fails the build before
-anything is compiled.
+runs everything: the agent documentation checks, JSON asset validation, the mod build, the C#
+tests, and packaging into `Releases/`. The checks run first, so a stale INDEX.md fails the build
+before anything is compiled, and a failing test stops the release from being packaged.
 
 To run only the checks, which is what you want while editing documents:
 
@@ -156,5 +162,18 @@ the tests can `import index_check` directly. Two of those tests are live checks 
 repository rather than fixtures — `ProjectIndexTest` in `index_check_test.py` and `TemplateTest`
 in `plan_check_test.py` — which is what makes a stale document a failing build.
 
-**There is no C# test suite.** The mod's own code has no automated tests; it is verified by
-running the game. Do not report a C# change as tested.
+To run only the mod's own tests, also from the repository root:
+
+```
+dotnet test RealSmoke.Tests/RealSmoke.Tests.csproj
+```
+
+`VINTAGE_STORY` must be exported first, as it must be to build the mod at all; the test project
+fails with that as its error message otherwise. `--skipTests=true` turns the test run off in
+`./build.sh`.
+
+**The C# tests cover only what runs without a world.** Thermodynamics, content mixing, the reuse
+pool, drag, block-side selection, the vented-fuel formula and the particle descriptions are
+tested. Everything reached through `OnGameTick` — chunk lookup, block accessors, climate, the
+Harmony patches — is not, and is still verified by running the game. Do not report a change to
+that code as tested.

@@ -393,12 +393,7 @@ public class EntitySmoke : EntityGasBase
     public int TransferGas(ref int receivable, float temperature, float carbonContent, float moistureContent, float unburntContent)
     {
         int transferAmount = TransferGas(ref receivable, temperature);
-        CarbonContent = (carbonContent * transferAmount + CarbonContent * (Amount - transferAmount))
-                             / Amount;
-        MoistureContent = (moistureContent * transferAmount + MoistureContent * (Amount - transferAmount))
-                             / Amount;
-        UnburntContent = (unburntContent * transferAmount + UnburntContent * (Amount - transferAmount))
-                          / Amount;
+        MixInArrivingContent(transferAmount, carbonContent, moistureContent, unburntContent);
 
         return transferAmount;
     }
@@ -406,14 +401,23 @@ public class EntitySmoke : EntityGasBase
     public int TransferGasLimited(ref int receivable, int temperature, int limit, float carbonContent, float moistureContent, float unburntContent)
     {
         int transferAmount = TransferGasLimited(ref receivable, temperature, limit);
-        CarbonContent = (carbonContent * transferAmount + CarbonContent * (Amount - transferAmount))
-                        / Amount;
-        MoistureContent = (moistureContent * transferAmount + MoistureContent * (Amount - transferAmount))
-                          / Amount;
-        UnburntContent = (unburntContent * transferAmount + UnburntContent * (Amount - transferAmount))
-                         / Amount;
+        MixInArrivingContent(transferAmount, carbonContent, moistureContent, unburntContent);
         
         return transferAmount;
+    }
+
+    private void MixInArrivingContent(int arrivedAmount, float carbonContent, float moistureContent, float unburntContent)
+    {
+        if (arrivedAmount <= 0) return;
+
+        CarbonContent = WeightedByArrivingAmount(CarbonContent, carbonContent, arrivedAmount);
+        MoistureContent = WeightedByArrivingAmount(MoistureContent, moistureContent, arrivedAmount);
+        UnburntContent = WeightedByArrivingAmount(UnburntContent, unburntContent, arrivedAmount);
+    }
+
+    private float WeightedByArrivingAmount(float presentContent, float arrivingContent, int arrivedAmount)
+    {
+        return (arrivingContent * arrivedAmount + presentContent * (Amount - arrivedAmount)) / Amount;
     }
 
     public void Despawn()

@@ -301,6 +301,33 @@ is loaded on the server and mirrored into world config so the client can read th
 values; the one genuinely client-owned setting is smoke thickness, which is a preference rather
 than a rule.
 
+### 3.5 What is tested, and what cannot be
+
+**Status:** implemented
+
+`RealSmoke.Tests/` exists and runs as part of the build. It covers the logic that survives
+outside a running world: the thermodynamics on `EntityGasBase`, the content mixing on
+`EntitySmoke`, the reuse pool, the drag curve, which side of a block gas enters through, the
+vented-fuel formula, and the shape of the particle descriptions.
+
+Most of the mod is still not covered, and the reason is structural rather than neglectful.
+Anything reached through `OnGameTick` needs a world: chunk lookup, block accessors, climate,
+the Harmony patches. Two rules follow from that, and they are the useful part of this section:
+
+- When new logic is arithmetic, a threshold, a search or a selection, it goes in a static helper
+  — `GasUtils`, `SmokeUtils` — and is tested. Leaving it as a private method on a block entity
+  is choosing not to test it.
+- A change to the engine-bound code is reported as untested, because it is.
+
+One test is different in kind: the reflection into the engine's particle internals that
+`CustomEvolvingNatFloat` needs. It asserts against the game's private fields, so it fails on a
+game update rather than on a code change — which is the point, since the alternative is a silent
+visual regression. It is the nearest thing this repository has to the startup assertion that
+section 6 wishes the Harmony patches had.
+
+Tests compile against the game assemblies, so `VINTAGE_STORY` must point at an installation.
+There is no way around that: the code under test refers to engine types in its signatures.
+
 ## 4. File layout
 
 **Status:** reference
@@ -312,6 +339,7 @@ than a rule.
 - `RealSmoke/src/Config/` — mod-wide settings loaded from disk. Not to be confused with per-block
   configuration, which lives with the smoke code.
 - `RealSmoke/assets/realsmoke/patches/` — every point at which this mod touches a vanilla block.
+- `RealSmoke.Tests/` — the tests, one file per area of behaviour.
 - `CakeBuild/` — the build.
 
 The rule for a new file: if a second gas would need it, it belongs in `Gas/`; if only smoke would,
@@ -338,7 +366,6 @@ specific thing later than to notice that a general thing has a smoke assumption 
   visual regression into a log line.
 - The reflection-resolved names in per-block configuration (2.9) have the same problem. Whether
   to validate them at load and warn, rather than silently producing an emitter that never fires.
-- There is no C# test project. Which parts of the mod could be exercised without a running world
-  — the venting search, the density query, the buoyancy arithmetic, the config compiler — decides
-  whether adding one is worth the setup, and nobody has measured that yet. Until it exists, the
-  testing rule in AGENTS.md is honest about covering only the Python tooling.
+- How much further can the untested majority (3.5) be pulled out of the engine-bound classes? The
+  venting search and the chimney walk are the two worth trying, and both need a block accessor
+  stood up in a test before they can be reached.

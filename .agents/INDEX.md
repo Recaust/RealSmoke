@@ -138,11 +138,30 @@ Two unrelated things are both called configuration here, and confusing them is t
   deliberately outside the indexed set (see `.agents/tools/project_conventions.py`): adding a
   translation should not fail this check, while adding a patch should.
 
+## Tests
+
+- **What the mod's own tests cover** — `RealSmoke.Tests/`, one file per area. They exercise only
+  what runs without a world: `RealSmoke.Tests/GasThermodynamicsTest.cs` covers transfer, heat and
+  buoyancy on `EntityGasBase`; `RealSmoke.Tests/SmokeContentTest.cs` covers how carbon, moisture
+  and unburnt content mix when smoke joins smoke; `RealSmoke.Tests/GasEntityPoolTest.cs` covers
+  the reuse pool; `RealSmoke.Tests/GasUtilsTest.cs` covers which side of a block gas enters
+  through and the drag curve; `RealSmoke.Tests/UnburntContentTest.cs` covers the vented-fuel
+  formula; `RealSmoke.Tests/ParticlesTest.cs` covers particle description and the reflection into
+  engine internals that `CustomEvolvingNatFloat` depends on.
+- The exception that matters: **most of the mod is not covered and cannot be.** Anything reached
+  through `OnGameTick`, block accessors, chunk lookup or the Harmony patches needs a running
+  world. `RealSmoke.Tests/ParticlesTest.cs` is the one test that fails on a game update rather
+  than on a code change, because it is the only one asserting against engine internals.
+- Tests compile against the game assemblies like the mod does, so `VINTAGE_STORY` must be set or
+  `RealSmoke.Tests/RealSmoke.Tests.csproj` fails the build with that as its message. See
+  PLAN.md's testing section for what is deliberately left untested.
+
 ## Build
 
 - **The build** — `CakeBuild/Program.cs`, invoked by `build.sh` or `build.ps1`. Validates every
-  JSON asset, builds the mod, and packages it into `Releases/`. The JSON validation task is the
-  reason a malformed patch fails at build rather than at world load; `SkipJsonValidation` turns
-  it off.
+  JSON asset, builds the mod, runs the tests, and packages it into `Releases/`. The JSON
+  validation task is the reason a malformed patch fails at build rather than at world load;
+  `SkipJsonValidation` turns it off, `SkipTests` turns off the test run and `SkipAgentChecks` the
+  documentation checks.
 - Mod metadata — version, dependencies, the supported game version — lives in
   `RealSmoke/modinfo.json`, which the packaging step reads.
