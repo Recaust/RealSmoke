@@ -10,6 +10,7 @@ so that a stale entry fails the suite.
 import unittest
 
 import index_check
+import project_conventions
 
 
 REPO = [
@@ -192,6 +193,19 @@ class StaleSymbolsTest(unittest.TestCase):
             index_check.unneeded_excuses(SOURCE, excused=("SpawnSmokeParticles", "SpiralDisc")),
             ["SpawnSmokeParticles"],
         )
+
+
+class SymbolSearchSuffixesTest(unittest.TestCase):
+    """The shaders are the one place a name lives that no compiler checks.
+
+    A GLSL function mirroring a C# one -- the occlusion bit assignment is the
+    standing example -- can only be kept honest by the index naming both, which
+    requires the shaders to be searched for identifiers like any other source.
+    """
+
+    def test_searches_the_shaders_for_the_names_the_index_mentions(self):
+        self.assertIn(".vsh", project_conventions.SYMBOL_SEARCH_SUFFIXES)
+        self.assertIn(".fsh", project_conventions.SYMBOL_SEARCH_SUFFIXES)
 
 
 class ProjectIndexTest(unittest.TestCase):

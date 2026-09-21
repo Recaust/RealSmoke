@@ -49,8 +49,10 @@ SOURCE_SUFFIXES = (".cs", ".json")
 # The files scanned for identifiers when checking that a name the index mentions
 # still exists somewhere. The JSON assets are in here because a patch names the
 # behaviour class it attaches, so an entry in INDEX.md may legitimately point at
-# a name that only appears in C# and JSON together.
-SYMBOL_SEARCH_SUFFIXES = SOURCE_SUFFIXES + (".sh", ".ps1")
+# a name that only appears in C# and JSON together. The shaders are in here
+# because a GLSL function that mirrors a C# one is a seam no compiler checks, so
+# the index naming both is the only thing holding the two copies together.
+SYMBOL_SEARCH_SUFFIXES = SOURCE_SUFFIXES + (".sh", ".ps1", ".vsh", ".fsh")
 
 # Only a backticked name ending in one of these is read as a file path, so that
 # `WatchedAttributes.SetFloat` in the index stays prose and `EntitySmoke.cs`

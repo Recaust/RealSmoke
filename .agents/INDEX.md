@@ -96,13 +96,65 @@ a NAMES_WITHOUT_CODE entry in `.agents/tools/project_conventions.py`.
 
 ## Rendering
 
-- **All particle work** — `RealSmoke/src/Gas/Smoke/Particles.cs`. Smoke is invisible as an entity
-  (`renderer: "Dummy"` in `RealSmoke/assets/realsmoke/entities/gas/smoke.json`); what a player
-  sees is the particles this file spawns from `EntitySmoke.SpawnSmokeParticles`. Separate
-  generators for the pilot plume, the main smoke body and embers.
-- `CustomEvolvingNatFloat` in the same file registers an extra transform into the engine's
-  `EvolvingNatFloat` table at `CUSTOM_INDEX` so particles can follow a sinusoidal curve the base
-  game does not offer. It has to `Register` before any particle uses it.
+- **The plume** — the sphere particle system, which is what a player actually sees. Smoke is
+  invisible as an entity (`renderer: "Dummy"` in
+  `RealSmoke/assets/realsmoke/entities/gas/smoke.json`); `EntitySmoke.SpawnSmokeParticles` asks
+  the system for spheres each particle tick.
+  `RealSmoke/src/Gas/Smoke/Particles/SphereParticleSystem.cs` is the client-only ModSystem and OIT-stage
+  renderer, owning the simulation thread, the ring of update buffers, the free list and the live
+  cap. `RealSmoke/src/Gas/Smoke/Particles/SphereParticle.cs` is one particle and, in `UpdateBuffers`, the
+  per-instance memory layout the shaders read. `RealSmoke/src/Gas/Smoke/Particles/SphereParticleMesh.cs`
+  builds the icosphere each puff is drawn from, and the instance buffers, `RealSmoke/src/Gas/Smoke/Particles/SphereParticleBudget.cs` turns
+  the client's `particleLevel` setting into a pool size, and
+  `RealSmoke/src/Gas/Smoke/Particles/SphereParticleMotion.cs` holds the age, size, opacity and spin
+  arithmetic, plus the per-particle noise seed the fragment shader indexes its noise field with.
+  `RealSmoke/src/Gas/Smoke/Particles/SphereParticleDepth.cs` reads the near and far planes back out of the
+  projection matrix, because the engine's own copies are out of reach of a mod and the shader's
+  soft-particle fade is wrong without them.
+  `RealSmoke/src/Gas/Smoke/Particles/SphereParticleImmersion.cs` rations the fog a puff draws when
+  the camera is inside it. That fog is a full screen of shading per puff, and a plume puts the
+  camera inside a dozen at once, so the frame lets only the nearest few draw and raises their
+  extinction to carry the rest; the shader applies the cutoff it is handed in
+  `immersionWithinBudget`, and puffs past it are clipped away rather than discarded per fragment.
+  `RealSmoke/src/Gas/Smoke/Particles/SphereParticleOcclusion.cs` decides where a puff is cut off by
+  terrain. A puff's collision proxy stands in for its centre alone, because `Cuboidd`'s push-out
+  does nothing for a box already overlapping a block and a proxy sized from the growing radius drove
+  puffs into that state against any wall, after which they passed through the world freely. The puff
+  is therefore free to overlap terrain, and its volume is cut against the solid cells around it in
+  the fragment shader instead: a world-space test, because the depth buffer can only hide the part
+  of a puff behind a wall, never the part emerging from the far side. This file holds the bit
+  assignment for the 6 face and 12 edge neighbours, which `SphereParticle.SlowTick` fills whenever a
+  puff crosses into a new block and `particlessphere.fsh` mirrors in `occlusionBitFor`. The two
+  copies are a C#-to-asset seam the compiler does not check. `SlowTick` also retires a puff whose
+  centre is inside a block, which is the only way one that started there can ever stop.
+- **How a parcel of smoke becomes spheres** — `RealSmoke/src/Gas/Smoke/Particles/SphereSmokeParticles.cs`. It is
+  the whole appearance layer: how many puffs a parcel is worth, which of steam, soot or unburnt
+  fuel each one is, and the colour, opacity, size, growth, lifespan and spin that follow. It is
+  pure arithmetic with no engine dependency, which is the point — it is where the plume is tuned
+  and the only part of the rendering path that can be tested.
+- **Embers only** — `RealSmoke/src/Gas/Smoke/Particles/EmberParticles.cs`, reduced to `Create`.
+  Embers are still stock glowing cube particles, because the sphere system draws alpha-blended
+  puffs and an ember is neither. The quad plume that used to live here, and the
+  CustomEvolvingNatFloat reflection helper that gave it a sinusoidal opacity curve, are both gone;
+  they were deleted when the spheres replaced them, so neither name exists in the tree any more.
+- The shaders are assets, not code: `RealSmoke/assets/realsmoke/shaders/particlessphere.vsh`
+  scales the sphere uniformly, tumbles the noise field with the particle's spin and hands the
+  fragment stage the view ray in the puff's own frame, and
+  `RealSmoke/assets/realsmoke/shaders/particlessphere.fsh` does the OIT write, the soft-particle
+  depth fade, and the short march through 3D noise along the sphere's own chord that gives each
+  puff its volume, its ragged silhouette and its churning interior. The vertex stage also decides,
+  once per instance, whether the camera is outside the puff or inside it, because none of that
+  shading describes a puff the camera is inside: outside, it fades the whole puff out as the
+  camera closes in; inside, it flattens the puff's vertices onto the near plane to cover the
+  screen and the fragment stage draws immersion fog instead, opacity coming from the length of
+  the view ray that lies inside the puff's sphere and in front of the depth buffer. Both depend on uniforms the engine sets for its own shaders but not for a mod's —
+  `zNear`, `zFar`, `liquidDepth`, `cameraUnderwater` and `waterMurkColor` — which
+  `SphereParticleSystem.BindSceneDepth` uploads by hand. They are registered by name from `SphereParticleSystem.LoadShader`, which is another
+  C#-to-asset seam the compiler does not check — and, since the deletion above, the mod's most
+  fragile engine coupling after the Harmony transpilers. A shader that fails to compile means no
+  smoke at all.
+- `/realsmokespheres` is a client command registered by the system itself, spawning a ring of puffs
+  for inspecting orientation, spin, blending and the depth fade.
 
 ## Asphyxiation
 
@@ -146,12 +198,27 @@ Two unrelated things are both called configuration here, and confusing them is t
   and unburnt content mix when smoke joins smoke; `RealSmoke.Tests/GasEntityPoolTest.cs` covers
   the reuse pool; `RealSmoke.Tests/GasUtilsTest.cs` covers which side of a block gas enters
   through and the drag curve; `RealSmoke.Tests/UnburntContentTest.cs` covers the vented-fuel
-  formula; `RealSmoke.Tests/ParticlesTest.cs` covers particle description and the reflection into
-  engine internals that `CustomEvolvingNatFloat` depends on.
+  formula; `RealSmoke.Tests/SphereParticlesTest.cs` covers the puff mesh being a closed, outward-facing sphere, the per-instance buffer
+  layout, the pool sizing and the spin arithmetic; `RealSmoke.Tests/SphereParticleOcclusionTest.cs`
+  covers the neighbour-cell bit assignment being a bijection, the mask surviving the float it is
+  carried to the shader in, and partial blocks such as slabs and fences never clipping;
+  `RealSmoke.Tests/SphereParticleDepthTest.cs`
+  covers reading the depth planes out of a projection matrix, including the corrupt and infinite
+  cases; `RealSmoke.Tests/SphereParticleSeedTest.cs` covers the per-particle noise seed staying in
+  range and spreading across the field; `RealSmoke.Tests/SphereParticleImmersionTest.cs` covers
+  reading the eye back out of a view matrix and rationing the full-screen fog layers, including the
+  zero-radius and NaN cases that would otherwise reach the shader as a cutoff; and `RealSmoke.Tests/SphereSmokeParticlesTest.cs`
+  covers the appearance layer — flavour mixing, colour, the size and opacity curves, and the
+  per-puff variance; and `RealSmoke.Tests/ShaderSourceTest.cs` holds the shader assets to ASCII,
+  because the engine measures a shader's length in characters while sending it as UTF-8, so one
+  accented letter or em-dash in a comment silently truncates the end of the file and the whole
+  program fails to compile against a line that is perfectly correct. Between them that is everything of the rendering path that runs without a GL
+  context, which is deliberately everything except the renderer and the simulation thread.
 - The exception that matters: **most of the mod is not covered and cannot be.** Anything reached
-  through `OnGameTick`, block accessors, chunk lookup or the Harmony patches needs a running
-  world. `RealSmoke.Tests/ParticlesTest.cs` is the one test that fails on a game update rather
-  than on a code change, because it is the only one asserting against engine internals.
+  through `OnGameTick`, block accessors, chunk lookup, GL state or the Harmony patches needs a
+  running world. There is no longer any test that fails on a game update rather than on a code
+  change; the one that did asserted against the engine particle internals the deleted
+  CustomEvolvingNatFloat helper reached into, and it went when that helper did.
 - Tests compile against the game assemblies like the mod does, so `VINTAGE_STORY` must be set or
   `RealSmoke.Tests/RealSmoke.Tests.csproj` fails the build with that as its message. See
   PLAN.md's testing section for what is deliberately left untested.

@@ -162,9 +162,14 @@ and rate. Decoupling the two means the simulation can run at a rate that suits p
 visuals run at a rate that suits the eye, and a client can be told to draw fewer particles
 without changing what the server simulates.
 
-Separate generators handle the pilot plume at the source, the main body of the smoke, and
-embers. One custom transform is registered into the engine's curve table so particle properties
-can follow a sinusoidal path the base game does not offer.
+The plume is drawn by the mod's own sphere particle system (2.10) rather than by the engine's
+particle manager. Embers are the exception and are still stock glowing cube particles, because an
+ember is a bright speck rather than an alpha-blended puff and the engine already draws that well.
+
+Running a parallel system means the appearance knobs the engine used to supply for free — colour,
+opacity over life, size growth, per-particle variance, bounce, dying in water — are the mod's to
+provide. They live in one pure, tested place rather than spread across the renderer, which is what
+makes the plume tunable without a running game.
 
 ### 2.8 Vanilla smoke suppression
 
@@ -192,12 +197,18 @@ is what lets a patch attach an emitter to a block the mod has never heard of, an
 sharpest edge in the codebase — a renamed vanilla member produces no compile error and no load
 error, just a block that never smokes.
 
-### 2.10 Spiraling disc particles
+### 2.10 Spiraling sphere particles
 
-**Status:** planned
+**Status:** partial — the spheres are built and are now the smoke plume, but they do not spiral.
+Missing: the spiral path itself, which is the fallback spike below and the parameters it is meant
+to validate. A puff today rises under buoyancy, drifts with the parcel's motion, grows, fades and
+spins about its own axis; it does not follow the helical path the section is named for.
 
-A new particle shape — a circular disc that visibly spins — following an upward spiral, spawned
-and simulated off the main thread. Nothing of this exists in the code yet.
+A new particle shape — a sphere shaded as a volume, tumbling as it rises — following an upward spiral, spawned
+and simulated off the main thread. The renderer, the simulation thread, the pooling, the
+soft-particle depth fade and the appearance layer are built, and `EntitySmoke` draws its plume
+through them. The spiral is deliberately still absent, because its parameters are meant to be
+tuned against the fallback spike rather than guessed through a renderer nobody has verified.
 
 **Why not Harmony.** The stock particle renderer is closed by construction rather than by
 accessibility. The renderer holds its pools as fixed-length-2 arrays indexed by
@@ -217,8 +228,8 @@ channel. Copying that shape costs more lines but uses only public API, so it sur
 releases.
 
 **Shape of the implementation.** A client-only ModSystem and renderer registered on the OIT
-stage (the discs are alpha-blended, unlike the engine's opaque cubes). A fan-triangulated disc
-of twelve to sixteen segments, uploaded once and drawn instanced. Per-instance buffers carrying
+stage (the puffs are alpha-blended, unlike the engine's opaque cubes). A once-subdivided
+icosphere, uploaded once and drawn instanced. Per-instance buffers carrying
 position, scale, spiral axis and spin angle, with the spin angle riding in the axis vector's
 unused fourth slot. Particles subclass the public particle base class and pool through the
 public fast pool, so steady state does not allocate. Simulation runs on a dedicated thread over
@@ -229,14 +240,57 @@ buffers — the same handoff the engine's own system uses.
 pass runs with depth test on and depth write off, and the stock particle shaders do no softening
 at all. The fix is one depth-texture fetch per fragment, fading alpha as the fragment approaches
 the depth behind it; there is in-engine precedent for sampling the primary depth texture during
-the OIT stage itself, which is what makes the read safe. Two mitigations come nearly free
-alongside it: a world-oriented disc does not rotate into nearby geometry as the camera orbits,
-the way a billboard does, and passing the disc's half-diagonal as the collision size keeps
-particles from settling half-inside a block to begin with.
+the OIT stage itself, which is what makes the read safe. A mitigation comes nearly free alongside
+it: passing the puff's radius as the collision size keeps particles from settling half-inside a
+block to begin with.
+
+The fetch alone is not enough. `fogandlight.fsh` only *defaults* `zNear` and `zFar`, the engine
+keeps its own copies out of reach of a mod, and the player can retune the far plane at runtime,
+so a shader that does not upload them measures its fade in the wrong units and clamps straight to
+"nothing behind me" — the hard cut line comes back with the fade apparently working.
+`SphereParticleDepth` reads the two planes back out of the projection matrix the renderer already
+holds. The same include samples `liquidDepth` whether or not the shader asked for underwater
+effects, so that sampler, `cameraUnderwater` and `waterMurkColor` have to be bound too, or an
+unbound sampler reads whatever texture happens to be on its unit.
+
+**Puff appearance.** A flat disc reads as flat however it is shaded: orbit the camera and a
+world-oriented disc sweeps through edge-on, where it has no area at all. The particle is a
+sphere instead, and the fragment shader treats that sphere as a volume rather than a surface.
+
+Ray marching a volume per fragment is the usual way to do this and is too expensive for a plume
+that fills the screen, so the sphere's own geometry supplies most of the answer for free. On the
+unit sphere a view ray entering at a front-facing surface point leaves again at `-2 dot(ray,
+surface)` along itself, so the thickness of smoke behind any fragment is a dot product: full
+through the middle of the puff, tapering to nothing at the silhouette, which is what makes the
+edge soft without a rim term. Five samples of one octave of the engine's gradient noise along
+that chord turn the even thickness into wisps and holes, and Beer's law converts the accumulated
+density into alpha. Each particle indexes its own slice of the noise field, the slice drifts with
+time, and the whole field tumbles with the particle's spin, so the pattern is unique per puff and
+churns as the puff rises. The seed rides in a scale channel that a uniformly scaled sphere does
+not otherwise use, rather than widening the vertex layout.
+
+Lighting the sphere evenly would give back the ball it is. The shader darkens the underside
+against the top, which is the cue the eye reads as a shape with a near side and a far side.
+
+Back faces are culled, so each puff contributes one shaded layer rather than two. None of this
+describes the puff once the camera is inside it: the front and back surfaces swap, the near plane
+slices triangles, and the analytical chord no longer measures what is being looked through. The
+fragment shader fades a puff out over a span measured in its own radii as the camera approaches,
+so it is gone before it can be entered.
+
+Where the surface ends the immersion fog begins, and a puff is drawn as one or the other, never
+both. Inside that radius the vertex stage stops drawing a sphere: it flattens the puff's own
+vertices onto the near plane, where they cover the screen, and hands the fragment stage the view
+ray through each pixel. The fragment stage then measures the length of that ray lying inside the
+puff's sphere and in front of whatever the depth buffer holds, and Beer's law turns that length
+into opacity. Being a real path length rather than a flat tint, the fog thins over a wall an arm's
+length away and deepens down an open corridor, and it fades in exactly as the surface fades out,
+so no radius leaves the puff undrawn. Puffs the camera is inside several of at once stack, which
+is what makes the middle of a plume denser than its edge.
 
 **Known costs.** Roughly 600–800 lines, a thread and GL state of our own to get right, and — the
 one that will actually bite — the stock particle budget settings do not apply to a parallel
-system. Client settings must be read and the pool sized manually, or discs keep rendering after
+system. Client settings must be read and the pool sized manually, or puffs keep rendering after
 a player has turned particles down.
 
 **Fallback.** Stock quad particles with a sinusoidal velocity evolve on X and a cosinusoidal one
@@ -244,7 +298,27 @@ on Z, plus constant rise, produce a genuine spiral path with no renderer code at
 show shape or spin, but it is a thirty-line spike that validates the motion parameters before any
 of the above is built, and it is the first verification step regardless.
 
-**Verification order.** Motion first via the fallback spike; then static discs to confirm
+**What is built, and what it does not yet do.** A client-only `ModSystem` registered on the OIT
+stage owns an icosphere uploaded once and drawn instanced, a ring of five update
+buffers handed between a dedicated simulation thread and the render thread, a free list that
+recycles particles so steady state does not allocate, and a live cap read from the client's own
+`particleLevel` setting — the stock particle budget does not reach a parallel system, so it is
+read and applied by hand. Per-instance data is the ten floats the engine's own cube particles
+use: position, a three-component scale, and a four-component vector carrying the spiral axis with
+the spin angle in its fourth slot.
+
+What it does not do is spiral. `SphereParticle.TickNow` ages the puff, grows it, fades it, spins it
+about its own axis and integrates buoyancy and velocity — but its path is a drifting rise, not a
+helix. That is deliberate, and the verification order below says why.
+
+Replacing the stock quad plume meant rebuilding the appearance knobs the engine used to supply:
+colour with hue and saturation, opacity rising and falling across a life, quadratic size growth,
+per-particle variance in size and lifespan, bounce, and dying in water. Those live in
+`SphereSmokeParticles` as pure arithmetic, which is what lets the plume be tuned and tested without
+a running game. Embers stayed on stock cube particles, since a bright speck is what the engine's
+opaque cube pass is already good at.
+
+**Verification order.** Motion first via the fallback spike; then static puffs to confirm
 orientation, spin, and that OIT compositing is correct (wrong blend weights show up as particles
 that vanish or blow out against other transparents); then depth fade against a wall and a floor,
 checked at both SSAA 1 and 2, since a wrong frame-size uniform only misbehaves when SSAA is not
@@ -319,11 +393,12 @@ the Harmony patches. Two rules follow from that, and they are the useful part of
   is choosing not to test it.
 - A change to the engine-bound code is reported as untested, because it is.
 
-One test is different in kind: the reflection into the engine's particle internals that
-`CustomEvolvingNatFloat` needs. It asserts against the game's private fields, so it fails on a
-game update rather than on a code change — which is the point, since the alternative is a silent
-visual regression. It is the nearest thing this repository has to the startup assertion that
-section 6 wishes the Harmony patches had.
+There used to be a test different in kind: a reflection into the engine's particle internals that
+failed on a game update rather than on a code change. It went when the quad plume it supported was
+replaced by the spheres, and nothing has taken its place. That is a real loss — it was the nearest
+thing this repository had to the startup assertion section 6 wishes the Harmony patches had, and
+the sphere shaders are now an engine coupling of the same kind with no canary at all. A shader that
+a game update stops compiling means no smoke, not degraded smoke.
 
 Tests compile against the game assemblies, so `VINTAGE_STORY` must point at an installation.
 There is no way around that: the code under test refers to engine types in its signatures.
@@ -335,7 +410,9 @@ There is no way around that: the code under test refers to engine types in its s
 - `RealSmoke/src/Gas/` — anything true of gas in general: the entity base, physics, collision,
   pooling, the pump.
 - `RealSmoke/src/Gas/Smoke/` — anything true only of smoke: the entity, emitters, venting,
-  particles, the vanilla-suppression patches.
+  the vanilla-suppression patches.
+- `RealSmoke/src/Gas/Smoke/Particles/` — how smoke is drawn: the sphere particle system and
+  everything it is built from, plus the stock ember particles it does not draw.
 - `RealSmoke/src/Config/` — mod-wide settings loaded from disk. Not to be confused with per-block
   configuration, which lives with the smoke code.
 - `RealSmoke/assets/realsmoke/patches/` — every point at which this mod touches a vanilla block.
@@ -350,7 +427,7 @@ specific thing later than to notice that a general thing has a smoke assumption 
 
 **Status:** reference
 
-1. Spiraling disc particles (2.10), starting with the motion spike.
+1. Spiraling sphere particles (2.10), starting with the motion spike.
 2. A second gas, which is what would finally test whether the abstractions in 3.2 hold.
 3. Continued tuning of particle appearance, which is where most of the recent released changes
    have gone.

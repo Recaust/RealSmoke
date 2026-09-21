@@ -19,6 +19,13 @@ public class EntitySmoke : EntityGasBase
     private const int VHIGH_TEMP = 250;
     private const int SINK_THRESHOLD = 70;
     private const int DISSIPATION_THRESHOLD = 3;
+
+    // sphere particles
+    private const float DISC_SPREAD = 0.12f;
+    private const float DISC_SPAWN_SPREAD = 0.4f;
+    private const float DISC_AXIS_TILT = 0.5f;
+    private const float DISC_BUOYANCY_SCALE = 1 / 2200f;
+    private const float OPACITY_VARIANCE_DIVISOR = 6f;
     
     // ticking
     private static readonly float TICK_WAIT = 0.5f; // seconds between ticks
@@ -476,22 +483,75 @@ public class EntitySmoke : EntityGasBase
         {
             NatFloat emberHue = NatFloat.createUniform(27f * randomizedTemp / MAX_TEMP, 12);
             NatFloat emberQuantity = NatFloat.createUniform(-0.2f + (0.003f * (randomizedTemp - VHIGH_TEMP)), 0.19f);
-            emberParticles = Particles.CreateEmberParticles(motion, buoyancy, emberHue, emberQuantity);
+            emberParticles = EmberParticles.Create(motion, buoyancy, emberHue, emberQuantity);
         }
         
         float smokeThickness = RealSmokeClientConfig.Instance.ClientSmokeThickness / 1.6f;
 
-        AdvancedParticleProperties[] smokeParticles = Particles.CreateSmokeParticles(
-            MoistureContent, CarbonContent, UnburntContent, smokeThickness, motion, sizeModifier,
-            sizeEvolveModifier, Outside, InSemiporousBlock, temperature, buoyancy, emberParticles);
-        
-        float amountModifier = (float) Math.Pow(amount - DISSIPATION_THRESHOLD, 1 / 2f);
-        float childParticleFrequency = (0.1f + amountModifier * (smokeThickness / 4));
-        
-        AdvancedParticleProperties pilotParticle = Particles.CreatePilotParticles(motion, smokeParticles, childParticleFrequency);
-        pilotParticle.basePos.Set(Pos.X, Pos.Y, Pos.Z);
+        if (emberParticles != null)
+        {
+            AdvancedParticleProperties embers = emberParticles[0];
+            embers.basePos.Set(Pos.X, Pos.Y, Pos.Z);
+            manager.Spawn(embers);
+        }
 
-        manager.Spawn(pilotParticle);
+        SpawnSmokeSpheres(motion, buoyancy, temperature, amount, sizeModifier, sizeEvolveModifier, smokeThickness);
+    }
+
+    private void SpawnSmokeSpheres(
+        Vec3d motion,
+        float buoyancy,
+        float temperature,
+        int amount,
+        float sizeModifier,
+        float sizeEvolveModifier,
+        float smokeThickness)
+    {
+        SphereParticleSystem spheres = Api.ModLoader.GetModSystem<SphereParticleSystem>();
+        if (spheres == null) return;
+
+        int sphereCount = SphereSmokeParticles.SphereCount(amount, smokeThickness);
+        Random rand = World.Rand;
+
+        for (int sphere = 0; sphere < sphereCount; sphere++)
+        {
+            SphereSmokeFlavour flavour = SphereSmokeParticles.PickFlavour(
+                MoistureContent, CarbonContent, UnburntContent, rand.NextDouble());
+
+            SmokeSphereAppearance appearance = SphereSmokeParticles.Describe(
+                flavour, CarbonContent, temperature, sizeModifier, sizeEvolveModifier);
+
+            appearance.ToRgb(out byte red, out byte green, out byte blue);
+            float spread = (float)(rand.NextDouble() - 0.5) * DISC_SPREAD;
+            float radius = SphereSmokeParticles.Vary(appearance.Radius, appearance.RadiusVariance, rand.NextDouble());
+            float lifeLength = SphereSmokeParticles.Vary(appearance.LifeLength, appearance.LifeVariance, rand.NextDouble());
+            float peakOpacity = SphereSmokeParticles.Vary(
+                appearance.PeakOpacity, appearance.PeakOpacity / OPACITY_VARIANCE_DIVISOR, rand.NextDouble());
+
+            spheres.Spawn(new SphereParticleSpawn
+            {
+                Position = new Vec3d(
+                    Pos.X + (rand.NextDouble() - 0.5) * DISC_SPAWN_SPREAD,
+                    Pos.Y + (rand.NextDouble() - 0.5) * DISC_SPAWN_SPREAD,
+                    Pos.Z + (rand.NextDouble() - 0.5) * DISC_SPAWN_SPREAD),
+                Velocity = SphereSmokeParticles.Velocity(motion, buoyancy, Outside, spread),
+                SpinAxis = new Vec3f(
+                    (float)(rand.NextDouble() - 0.5) * DISC_AXIS_TILT,
+                    1f,
+                    (float)(rand.NextDouble() - 0.5) * DISC_AXIS_TILT),
+                SpinRate = appearance.SpinRate * (float)(rand.NextDouble() * 2 - 1),
+                Radius = radius,
+                GrowthRate = appearance.GrowthRate,
+                PeakOpacity = peakOpacity,
+                Buoyancy = buoyancy * DISC_BUOYANCY_SCALE,
+                Bounciness = appearance.Bounciness,
+                LifeLength = lifeLength,
+                ColorRed = red,
+                ColorGreen = green,
+                ColorBlue = blue,
+                ColorAlpha = 0
+            });
+        }
     }
 
 }
