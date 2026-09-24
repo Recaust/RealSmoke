@@ -1,4 +1,6 @@
+using System;
 using RealSmoke.Smoke;
+using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Tests;
 
@@ -83,5 +85,89 @@ public class SmokeEmitterRulesTest
         Assert.InRange(content.Carbon, 0f, 1f);
         Assert.InRange(content.Moisture, 0f, 1f);
         Assert.InRange(content.Unburnt, 0f, 1f);
+    }
+
+    [Fact]
+    public void An_emitter_runs_only_while_a_player_is_well_inside_the_smoke_range()
+    {
+        const int maxSmokeDistance = 500;
+
+        Assert.True(SmokeUtils.IsPlayerInEmissionRange(300, 100, -200, maxSmokeDistance));
+        Assert.False(SmokeUtils.IsPlayerInEmissionRange(maxSmokeDistance, 0, 0, maxSmokeDistance));
+        Assert.False(SmokeUtils.IsPlayerInEmissionRange(0, 0, -maxSmokeDistance, maxSmokeDistance));
+    }
+
+    [Fact]
+    public void A_tiny_configured_smoke_range_still_covers_a_player_beside_the_emitter()
+    {
+        Assert.True(SmokeUtils.IsPlayerInEmissionRange(1, 0, 1, maxSmokeDistanceToPlayer: 0));
+        Assert.True(SmokeUtils.IsPlayerInEmissionRange(1, 0, 1, maxSmokeDistanceToPlayer: int.MinValue));
+    }
+
+    [Theory]
+    [InlineData(double.NaN, 0, 0)]
+    [InlineData(0, double.PositiveInfinity, 0)]
+    [InlineData(0, 0, double.NegativeInfinity)]
+    public void A_player_with_a_broken_position_is_never_in_range(double offsetX, double offsetY, double offsetZ)
+    {
+        Assert.False(SmokeUtils.IsPlayerInEmissionRange(offsetX, offsetY, offsetZ, int.MaxValue));
+    }
+
+    [Fact]
+    public void Smoke_vented_upward_rises_from_the_middle_of_the_opening()
+    {
+        BlockPos source = new BlockPos(10, 64, -20);
+        BlockPos target = source.UpCopy();
+
+        SmokeUtils.VentPosition(source, target, out double x, out double y, out double z);
+        SmokeUtils.VentVelocity(source, target, out double velocityX, out double velocityY, out double velocityZ);
+
+        Assert.Equal(target.X + 0.5, x);
+        Assert.Equal(target.Z + 0.5, z);
+        Assert.InRange(y, source.Y, target.Y);
+        Assert.Equal(0, velocityX);
+        Assert.Equal(0, velocityZ);
+        Assert.True(velocityY > 0);
+    }
+
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(-1, 0)]
+    [InlineData(0, 1)]
+    [InlineData(0, -1)]
+    public void Smoke_vented_sideways_leaves_through_the_shared_face_and_moves_away(int stepX, int stepZ)
+    {
+        BlockPos source = new BlockPos(10, 64, -20);
+        BlockPos target = source.AddCopy(stepX, 0, stepZ);
+
+        SmokeUtils.VentPosition(source, target, out double x, out double y, out double z);
+        SmokeUtils.VentVelocity(source, target, out double velocityX, out double velocityY, out double velocityZ);
+
+        double sharedFaceX = stepX == 0 ? source.X + 0.5 : Math.Max(source.X, target.X);
+        double sharedFaceZ = stepZ == 0 ? source.Z + 0.5 : Math.Max(source.Z, target.Z);
+        Assert.Equal(sharedFaceX, x);
+        Assert.Equal(sharedFaceZ, z);
+        Assert.InRange(y, source.Y, source.Y + 1);
+        Assert.Equal(Math.Sign(stepX), Math.Sign(velocityX));
+        Assert.Equal(Math.Sign(stepZ), Math.Sign(velocityZ));
+        Assert.Equal(0, velocityY);
+    }
+
+    [Fact]
+    public void Vent_geometry_allocates_nothing()
+    {
+        BlockPos source = new BlockPos(10, 64, -20);
+        BlockPos target = source.EastCopy();
+        SmokeUtils.VentPosition(source, target, out _, out _, out _);
+        SmokeUtils.VentVelocity(source, target, out _, out _, out _);
+        SmokeUtils.IsPlayerInEmissionRange(1, 2, 3, 500);
+
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        SmokeUtils.VentPosition(source, target, out _, out _, out _);
+        SmokeUtils.VentVelocity(source, target, out _, out _, out _);
+        SmokeUtils.IsPlayerInEmissionRange(1, 2, 3, 500);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        Assert.Equal(0, allocated);
     }
 }

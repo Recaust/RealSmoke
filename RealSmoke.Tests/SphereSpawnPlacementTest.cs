@@ -23,8 +23,8 @@ public class SphereSpawnPlacementTest
         SphereSpawnSites sites = Measured(new Vec3d(10.5, 5.5, 7.5));
         Random random = new Random(1);
 
-        Assert.True(sites.TryTake(RequestedRadius, random, out Vec3d first, out float firstRadius));
-        Assert.True(sites.TryTake(RequestedRadius, random, out Vec3d second, out _));
+        Assert.True(TryTake(sites, RequestedRadius, random, out Vec3d first, out float firstRadius));
+        Assert.True(TryTake(sites, RequestedRadius, random, out Vec3d second, out _));
         Assert.Equal(RequestedRadius, firstRadius);
         Assert.NotEqual(first.X, second.X);
         Assert.True(first.DistanceTo(new Vec3d(10.5, 5.5, 7.5)) < 1);
@@ -40,7 +40,7 @@ public class SphereSpawnPlacementTest
 
         for (int take = 0; take < TakesPerProperty; take++)
         {
-            Assert.True(sites.TryTake(RequestedRadius, random, out Vec3d position, out float radius));
+            Assert.True(TryTake(sites, RequestedRadius, random, out Vec3d position, out float radius));
             Assert.False(Touches(wall, position, radius));
             Assert.True(position.X < wall.X1);
         }
@@ -55,7 +55,7 @@ public class SphereSpawnPlacementTest
 
         for (int take = 0; take < TakesPerProperty; take++)
         {
-            Assert.True(sites.TryTake(RequestedRadius, random, out Vec3d position, out float radius));
+            Assert.True(TryTake(sites, RequestedRadius, random, out Vec3d position, out float radius));
             Assert.True(radius < RequestedRadius);
             foreach (Cuboidf wall in CloseWalls) Assert.False(Touches(wall, position, radius));
         }
@@ -81,7 +81,7 @@ public class SphereSpawnPlacementTest
         Assert.True(sites.TryPlace(ref request, new Random(1)));
         Assert.Equal(RequestedRadius, request.Radius);
         Assert.Equal(GrowthRate, request.GrowthRate);
-        Assert.NotNull(request.Position);
+        Assert.True(double.IsFinite(request.PositionX) && double.IsFinite(request.PositionY) && double.IsFinite(request.PositionZ));
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public class SphereSpawnPlacementTest
 
         for (int take = 0; take < TakesPerProperty; take++)
         {
-            Assert.True(sites.TryTake(radius, random, out _, out float fitted));
+            Assert.True(TryTake(sites, radius, random, out _, out float fitted));
             Assert.Equal(radius, fitted);
         }
     }
@@ -108,7 +108,7 @@ public class SphereSpawnPlacementTest
         SphereSpawnSites sites = Measured(parcel,
             new Cuboidf(-1, -1, -1, 0.5f - gap / 2, 2, 2), new Cuboidf(0.5f + gap / 2, -1, -1, 2, 2, 2));
 
-        Assert.False(sites.TryTake(RequestedRadius, new Random(1), out _, out _));
+        Assert.False(TryTake(sites, RequestedRadius, new Random(1), out _, out _));
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public class SphereSpawnPlacementTest
     {
         SphereSpawnSites sites = Measured(new Vec3d(0.5, 0.5, 0.5), new Cuboidf(-1, -1, -1, 2, 2, 2));
 
-        Assert.False(sites.TryTake(RequestedRadius, new Random(1), out _, out _));
+        Assert.False(TryTake(sites, RequestedRadius, new Random(1), out _, out _));
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public class SphereSpawnPlacementTest
         sites.Begin(new Vec3d(10.5, 0.5, 0.5), RequestedRadius);
         sites.Measure();
 
-        Assert.True(sites.TryTake(RequestedRadius, new Random(1), out _, out _));
+        Assert.True(TryTake(sites, RequestedRadius, new Random(1), out _, out _));
     }
 
     [Theory]
@@ -138,7 +138,7 @@ public class SphereSpawnPlacementTest
     {
         SphereSpawnSites sites = Measured(new Vec3d(0.5, 0.5, 0.5));
 
-        Assert.False(sites.TryTake(radius, new Random(1), out _, out _));
+        Assert.False(TryTake(sites, radius, new Random(1), out _, out _));
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public class SphereSpawnPlacementTest
     {
         SphereSpawnSites sites = Measured(new Vec3d(0.5, 0.5, 0.5));
 
-        Assert.True(sites.TryTake(RequestedRadius * 2, new Random(1), out _, out float radius));
+        Assert.True(TryTake(sites, RequestedRadius * 2, new Random(1), out _, out float radius));
         Assert.InRange(radius, RequestedRadius, RequestedRadius * 2 - float.Epsilon);
     }
 
@@ -207,6 +207,13 @@ public class SphereSpawnPlacementTest
 
             Assert.False(ThinWall.Intersects(sphereBox));
         }
+    }
+
+    private static bool TryTake(SphereSpawnSites sites, float requestedRadius, Random random, out Vec3d position, out float radius)
+    {
+        bool placed = sites.TryTake(requestedRadius, random, out double x, out double y, out double z, out radius);
+        position = new Vec3d(x, y, z);
+        return placed;
     }
 
     private static SphereSpawnSites Measured(Vec3d parcel, params Cuboidf[] obstacles)

@@ -55,15 +55,17 @@ public sealed class SphereSpawnSites
     public bool TryPlace(ref SphereParticleSpawn request, Random random)
     {
         float requestedRadius = request.Radius;
-        if (!TryTake(requestedRadius, random, out request.Position, out request.Radius)) return false;
+        if (!TryTake(requestedRadius, random, out request.PositionX, out request.PositionY, out request.PositionZ,
+                out request.Radius)) return false;
 
         if (request.Radius < requestedRadius) request.GrowthRate = 0f;
         return true;
     }
 
-    public bool TryTake(float requestedRadius, Random random, out Vec3d position, out float radius)
+    public bool TryTake(float requestedRadius, Random random, out double positionX, out double positionY,
+        out double positionZ, out float radius)
     {
-        position = null;
+        positionX = positionY = positionZ = 0;
         radius = 0f;
         bool radiusIsUsable = float.IsFinite(requestedRadius) && requestedRadius > 0f;
         int site = radiusIsUsable ? PickSite(requestedRadius, random) : -1;
@@ -72,8 +74,10 @@ public sealed class SphereSpawnSites
         double room = siteRooms[site];
         radius = RadiusWithin(Math.Min(requestedRadius, room));
         double nudge = Math.Min(room - radius, MaximumNudge);
-        Vec3d centre = SitePosition(site, new Vec3d());
-        position = centre.Add(Nudge(random, nudge), Nudge(random, nudge), Nudge(random, nudge));
+        Vec3d centre = SitePosition(site, siteScratch);
+        positionX = centre.X + Nudge(random, nudge);
+        positionY = centre.Y + Nudge(random, nudge);
+        positionZ = centre.Z + Nudge(random, nudge);
         return true;
     }
 

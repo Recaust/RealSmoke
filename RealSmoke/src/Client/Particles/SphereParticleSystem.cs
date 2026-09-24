@@ -11,9 +11,15 @@ namespace RealSmoke;
 
 public struct SphereParticleSpawn
 {
-    public Vec3d Position;
-    public Vec3f Velocity;
-    public Vec3f RollReferenceAxis;
+    public double PositionX;
+    public double PositionY;
+    public double PositionZ;
+    public float VelocityX;
+    public float VelocityY;
+    public float VelocityZ;
+    public float RollAxisX;
+    public float RollAxisY;
+    public float RollAxisZ;
     public float RollMultiplier;
     public float Radius;
     public float GrowthRate;
@@ -299,15 +305,12 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
             Spawn(new SphereParticleSpawn
             {
-                Position = centre.AddCopy(
-                    MathF.Cos(angle) * InspectionRingRadius,
-                    InspectionRingHeight,
-                    MathF.Sin(angle) * InspectionRingRadius),
-                Velocity = new Vec3f(),
-                RollReferenceAxis = new Vec3f(
-                    (float)random.NextDouble() - 0.5f,
-                    (float)random.NextDouble() - 0.5f,
-                    (float)random.NextDouble() - 0.5f),
+                PositionX = centre.X + MathF.Cos(angle) * InspectionRingRadius,
+                PositionY = centre.Y + InspectionRingHeight,
+                PositionZ = centre.Z + MathF.Sin(angle) * InspectionRingRadius,
+                RollAxisX = (float)random.NextDouble() - 0.5f,
+                RollAxisY = (float)random.NextDouble() - 0.5f,
+                RollAxisZ = (float)random.NextDouble() - 0.5f,
                 RollMultiplier = InspectionRollMultiplier,
                 Radius = InspectionSphereRadius,
                 PeakOpacity = SphereParticleMotion.MaximumOpacity,
@@ -425,9 +428,10 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         {
             SphereParticle particle = recycledParticles.Count > 0 ? recycledParticles.Pop() : new SphereParticle();
 
-            particle.Reset(request.Position, request.Velocity, request.Radius, request.LifeLength);
-            particle.SpinAxis.Set(request.RollReferenceAxis);
-            particle.RollReferenceAxis.Set(request.RollReferenceAxis);
+            particle.Reset(request.PositionX, request.PositionY, request.PositionZ,
+                request.VelocityX, request.VelocityY, request.VelocityZ, request.Radius, request.LifeLength);
+            particle.SpinAxis.Set(request.RollAxisX, request.RollAxisY, request.RollAxisZ);
+            particle.RollReferenceAxis.Set(request.RollAxisX, request.RollAxisY, request.RollAxisZ);
             particle.RollMultiplier = request.RollMultiplier;
             particle.GrowthRate = request.GrowthRate;
             particle.PeakOpacity = request.PeakOpacity;

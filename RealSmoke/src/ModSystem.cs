@@ -28,6 +28,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
     private SmokeParcelDebugRenderer debugRenderer;
 
     public SmokeController SmokeController => smokeController;
+    public EmitterTickSchedule EmitterTickSchedule { get; } = new EmitterTickSchedule();
 
     public override void StartPre(ICoreAPI api)
     {
@@ -84,6 +85,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         performanceCapture = new SmokePerformanceCaptureService(api, smokeController);
         parcelReplicationChannel = api.Network.GetChannel(ParcelReplicationChannelName);
         replicationService = new SmokeParcelReplicationService(api, smokeController, parcelReplicationChannel);
+        api.Event.RegisterGameTickListener(EmitterTickSchedule.Advance, EmitterTickSchedule.SliceMilliseconds);
         api.Event.RegisterGameTickListener(_ =>
         {
             if (!ConfigManager.PollModConfig(api)) return;

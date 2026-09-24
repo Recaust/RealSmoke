@@ -1,6 +1,6 @@
 using System;
-using RealSmoke.Smoke.Simulation;
 using Vintagestory.API.MathTools;
+using RealSmoke.Smoke.Simulation;
 using RealSmoke.Smoke;
 
 namespace RealSmoke;
@@ -143,14 +143,17 @@ public static class SphereSmokeParticles
         appearance.ToRgb(out byte red, out byte green, out byte blue);
         float spread = (float)(random.NextDouble() - 0.5) * DriftSpread;
 
+        Velocity(replica.VelocityX, replica.VelocityY, replica.VelocityZ, buoyancy, replica.IsOutside, spread,
+            out float velocityX, out float velocityY, out float velocityZ);
+
         return new SphereParticleSpawn
         {
-            Velocity = Velocity(replica.VelocityX, replica.VelocityY, replica.VelocityZ,
-                buoyancy, replica.IsOutside, spread),
-            RollReferenceAxis = new Vec3f(
-                (float)(random.NextDouble() - 0.5) * RollReferenceTilt,
-                1f,
-                (float)(random.NextDouble() - 0.5) * RollReferenceTilt),
+            VelocityX = velocityX,
+            VelocityY = velocityY,
+            VelocityZ = velocityZ,
+            RollAxisX = (float)(random.NextDouble() - 0.5) * RollReferenceTilt,
+            RollAxisY = 1f,
+            RollAxisZ = (float)(random.NextDouble() - 0.5) * RollReferenceTilt,
             RollMultiplier = appearance.RollMultiplier * (MinimumRollMultiplier + (float)random.NextDouble()),
             Radius = Vary(appearance.Radius, appearance.RadiusVariance, random.NextDouble()),
             GrowthRate = appearance.GrowthRate,
@@ -260,20 +263,15 @@ public static class SphereSmokeParticles
         return Math.Max(baseValue + offset, 0f);
     }
 
-    public static Vec3f Velocity(Vec3d motion, float buoyancy, bool outside, float spread)
-    {
-        return Velocity(motion.X, motion.Y, motion.Z, buoyancy, outside, spread);
-    }
-
-    private static Vec3f Velocity(double motionX, double motionY, double motionZ, float buoyancy, bool outside, float spread)
+    public static void Velocity(double motionX, double motionY, double motionZ, float buoyancy, bool outside, float spread,
+        out float velocityX, out float velocityY, out float velocityZ)
     {
         float driftCap = outside ? OutdoorDriftCap : IndoorDriftCap;
         float clampedSpread = float.IsFinite(spread) ? spread : 0f;
 
-        return new Vec3f(
-            Drift(motionX, driftCap) + clampedSpread,
-            Math.Clamp(Drift(motionY, MaximumSpeed) + Rise(buoyancy), -MaximumSpeed, MaximumSpeed),
-            Drift(motionZ, driftCap) + clampedSpread);
+        velocityX = Drift(motionX, driftCap) + clampedSpread;
+        velocityY = Math.Clamp(Drift(motionY, MaximumSpeed) + Rise(buoyancy), -MaximumSpeed, MaximumSpeed);
+        velocityZ = Drift(motionZ, driftCap) + clampedSpread;
     }
 
     public static float BuoyancyAcceleration(float buoyancy)

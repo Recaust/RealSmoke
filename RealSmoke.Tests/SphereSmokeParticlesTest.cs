@@ -403,7 +403,7 @@ public class SmokeSphereSpawnTest
         Assert.NotEqual(first.LifeLength, second.LifeLength);
         Assert.NotEqual(first.PeakOpacity, second.PeakOpacity);
         Assert.NotEqual(first.RollMultiplier, second.RollMultiplier);
-        Assert.NotEqual(first.RollReferenceAxis.X, second.RollReferenceAxis.X);
+        Assert.NotEqual(first.RollAxisX, second.RollAxisX);
     }
 
     [Fact]
@@ -434,18 +434,26 @@ public class SmokeSphereSpawnTest
     }
 
     [Fact]
-    public void Spawn_description_does_not_allocate_a_temporary_motion_vector()
+    public void Describing_and_placing_a_warmed_batch_allocates_nothing()
     {
+        const int BatchSize = 8;
         SmokeParcelReplica replica = Replica();
         Random random = new Random(7);
-        SphereSmokeParticles.CreateSpawn(replica, random);
+        SphereSpawnSites sites = new SphereSpawnSites();
+        sites.Begin(new Vec3d(replica.PositionX, replica.PositionY, replica.PositionZ), largestRadius: 1f);
+        sites.Measure();
+        SphereParticleSpawn warmed = SphereSmokeParticles.CreateSpawn(replica, random);
+        sites.TryPlace(ref warmed, random);
 
         long before = GC.GetAllocatedBytesForCurrentThread();
-        SphereParticleSpawn spawn = SphereSmokeParticles.CreateSpawn(replica, random);
+        for (int puff = 0; puff < BatchSize; puff++)
+        {
+            SphereParticleSpawn spawn = SphereSmokeParticles.CreateSpawn(replica, random);
+            sites.TryPlace(ref spawn, random);
+        }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        Assert.True(spawn.Velocity != null && spawn.RollReferenceAxis != null);
-        Assert.InRange(allocated, 0, 112);
+        Assert.Equal(0, allocated);
     }
 }
 
@@ -489,6 +497,8 @@ public class SphereSmokeVelocityTest
 
     private static Vec3f Velocity(Vec3d motion, float buoyancy, bool outside = true)
     {
-        return SphereSmokeParticles.Velocity(motion, buoyancy, outside, spread: 0f);
+        SphereSmokeParticles.Velocity(motion.X, motion.Y, motion.Z, buoyancy, outside, 0f,
+            out float velocityX, out float velocityY, out float velocityZ);
+        return new Vec3f(velocityX, velocityY, velocityZ);
     }
 }

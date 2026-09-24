@@ -356,7 +356,7 @@ public class SphereInstanceBufferTest
     private static SphereParticle NewParticle()
     {
         SphereParticle particle = new SphereParticle();
-        particle.Reset(new Vec3d(), new Vec3f(), radius: 1f, lifeLength: 1f);
+        particle.Reset(0, 0, 0, 0, 0, 0, radius: 1f, lifeLength: 1f);
         return particle;
     }
 }

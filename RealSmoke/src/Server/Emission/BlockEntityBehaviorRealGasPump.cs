@@ -12,14 +12,12 @@ namespace RealSmoke;
 
 public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
 {
-    private const int TickMilliseconds = 1000;
     private const float OutputCheckIntervalSeconds = 5;
     private const float FirstOutputCheckDelaySeconds = 0.1f;
     private const float InputSearchRange = 0.5f;
     private const double OutputHorizontalScatter = 0.25;
     private const double OutputVerticalScatter = 0.5;
     private const double OutputSpeed = 0.5;
-    private static int globalTickOffset = 0;
 
     private Func<bool> isWorking;
     private string inputLocation;
@@ -30,12 +28,18 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
 
     private readonly List<BlockPos> validOutputLocations = new List<BlockPos>();
     private readonly List<SmokeParcelHandle> nearbyParcels = new List<SmokeParcelHandle>();
+    private readonly Vec3d outputPosition = new Vec3d();
+    private readonly Vec3d outputMotion = new Vec3d();
+    private Vec3d inputCenter;
+    private BlockPos endPos;
 
     private static readonly Vec3d BlockCenter = new Vec3d(0.5, 0.5, 0.5);
 
     private IBlockAccessor _ba;
     private ICoreServerAPI _sapi;
     private SmokeController smokeController;
+    private EmitterTickSchedule tickSchedule;
+    private Action<float> scheduledTick;
     
     public BlockEntityBehaviorRealGasPump(BlockEntity blockentity) : base(blockentity) { }
 
@@ -47,7 +51,8 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
         if (_sapi == null) return;
         
         _ba = _sapi.World.BlockAccessor;
-        smokeController = _sapi.ModLoader.GetModSystem<ModSystem>().SmokeController;
+        ModSystem modSystem = _sapi.ModLoader.GetModSystem<ModSystem>();
+        smokeController = modSystem.SmokeController;
         
         CompiledGasPumpConfig config = ConfigCache<CompiledGasPumpConfig>.GetOrCreate(
             Blockentity.Block.Code.ToString(),
@@ -58,8 +63,24 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
         outputDistanceFromInput = config.OutputDistanceFromInput;
         amountLimit = config.AmountLimit;
         isWorking = config.IsWorkingFactory?.Invoke(Blockentity);
+        inputCenter = GetOffsetPos(Pos, inputLocation, 1).ToVec3d() + BlockCenter;
+        endPos = Pos.UpCopy(outputDistanceFromInput - 1);
 
-        Blockentity.RegisterGameTickListener(OnGameTick, TickMilliseconds, globalTickOffset++ % TickMilliseconds);
+        tickSchedule = modSystem.EmitterTickSchedule;
+        scheduledTick = OnGameTick;
+        tickSchedule.Add(scheduledTick);
+    }
+
+    public override void OnBlockRemoved()
+    {
+        tickSchedule?.Remove(scheduledTick);
+        base.OnBlockRemoved();
+    }
+
+    public override void OnBlockUnloaded()
+    {
+        tickSchedule?.Remove(scheduledTick);
+        base.OnBlockUnloaded();
     }
 
     public void OnGameTick(float deltaTime)
@@ -84,7 +105,6 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
     private void DetermineValidOutputLocations()
     {
         validOutputLocations.Clear();
-        BlockPos endPos = Pos.UpCopy(outputDistanceFromInput - 1);
         foreach (string outputLocation in outputLocations)
         {
             BlockPos candidate = GetOffsetPos(endPos, outputLocation, 1);
@@ -112,19 +132,12 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
     {
         if (amountLimit <= 0 || validOutputLocations.Count <= 0) return;
 
-        Vec3d inputCenter = GetOffsetPos(Pos, inputLocation, 1).ToVec3d() + BlockCenter;
-        BlockPos endPos = Pos.UpCopy(outputDistanceFromInput - 1);
-        PumpParcels(inputCenter, endPos);
-    }
-
-    private void PumpParcels(Vec3d inputCenter, BlockPos endPos)
-    {
         smokeController.QueryParcels(inputCenter, InputSearchRange, InputSearchRange, nearbyParcels);
         int remainingAmount = amountLimit;
         for (int parcelIndex = 0; parcelIndex < nearbyParcels.Count && remainingAmount > 0; parcelIndex++)
         {
             SmokeParcelHandle parcel = nearbyParcels[parcelIndex];
-            if (!smokeController.TryGetParcel(parcel, out SmokeParcelState state))
+            if (!smokeController.TryGetParcelAmount(parcel, out float parcelAmount))
             {
                 continue;
             }
@@ -135,13 +148,16 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
                 return;
             }
 
-            Vec3d position = target.ToVec3d();
-            position.X += (_sapi.World.Rand.NextDouble() - 0.5) * OutputHorizontalScatter + BlockCenter.X;
-            position.Y += (_sapi.World.Rand.NextDouble() - 0.5) * OutputVerticalScatter;
-            position.Z += (_sapi.World.Rand.NextDouble() - 0.5) * OutputHorizontalScatter + BlockCenter.Z;
-            Vec3d motion = (target.ToVec3d() - endPos.ToVec3d()) * OutputSpeed;
-            int amount = Math.Min((int)state.Amount, remainingAmount);
-            if (smokeController.TryMoveParcel(parcel, amount, position, motion))
+            outputPosition.Set(
+                target.X + (_sapi.World.Rand.NextDouble() - 0.5) * OutputHorizontalScatter + BlockCenter.X,
+                target.Y + (_sapi.World.Rand.NextDouble() - 0.5) * OutputVerticalScatter,
+                target.Z + (_sapi.World.Rand.NextDouble() - 0.5) * OutputHorizontalScatter + BlockCenter.Z);
+            outputMotion.Set(
+                (target.X - endPos.X) * OutputSpeed,
+                (target.Y - endPos.Y) * OutputSpeed,
+                (target.Z - endPos.Z) * OutputSpeed);
+            int amount = Math.Min((int)parcelAmount, remainingAmount);
+            if (smokeController.TryMoveParcel(parcel, amount, outputPosition, outputMotion))
             {
                 remainingAmount -= amount;
             }

@@ -29,6 +29,7 @@ public sealed class SmokeParcelParticleSpawner
     private readonly List<SmokeParcelReplica> cycleReplicas = new List<SmokeParcelReplica>();
     private readonly Dictionary<SmokeParcelHandle, float> spawnElapsedByParcel = new Dictionary<SmokeParcelHandle, float>();
     private readonly List<SmokeParcelHandle> expiredSpawnHandles = new List<SmokeParcelHandle>();
+    private readonly Vec3d parcelPositionScratch = new Vec3d();
     private readonly SphereParticleSpawn[] batchRequests = new SphereParticleSpawn[SphereSmokeParticles.MaximumSpheresPerTick];
     private int nextUnsortedReplicaIndex;
     private int cycleStartIndex;
@@ -146,8 +147,8 @@ public sealed class SmokeParcelParticleSpawner
             largestRadius = Math.Max(largestRadius, batchRequests[sphereIndex].Radius);
         }
 
-        Vec3d parcelPosition = new Vec3d(replica.PositionX, replica.PositionY, replica.PositionZ);
-        SphereSpawnSites sites = spheres.MeasureSpawnSites(parcelPosition, largestRadius);
+        parcelPositionScratch.Set(replica.PositionX, replica.PositionY, replica.PositionZ);
+        SphereSpawnSites sites = spheres.MeasureSpawnSites(parcelPositionScratch, largestRadius);
         for (int sphereIndex = 0; sphereIndex < sphereCount; sphereIndex++)
         {
             ref SphereParticleSpawn request = ref batchRequests[sphereIndex];

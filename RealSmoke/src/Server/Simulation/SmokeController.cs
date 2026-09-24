@@ -52,6 +52,11 @@ public sealed class SmokeController : IDisposable
         return parcelAuthority.TryGet(parcel, out state);
     }
 
+    public bool TryGetParcelAmount(SmokeParcelHandle parcel, out float amount)
+    {
+        return parcelAuthority.TryGetAmount(parcel, out amount);
+    }
+
     public void CopyParcelsInRange(Vec3d center, float horizontalRange, float verticalRange,
         List<SmokeParcelHandle> parcels, List<SmokeParcelState> states)
     {
@@ -76,12 +81,12 @@ public sealed class SmokeController : IDisposable
 
     public bool TryMoveParcel(SmokeParcelHandle source, int amount, Vec3d position, Vec3d velocity)
     {
-        if (!parcelAuthority.TryGet(source, out SmokeParcelState state) || amount <= 0 || amount > state.Amount)
+        if (!parcelAuthority.TryGetAmount(source, out float sourceAmount) || amount <= 0 || amount > sourceAmount)
         {
             return false;
         }
 
-        if (amount == state.Amount)
+        if (amount == sourceAmount)
         {
             return parcelAuthority.TryRelocate(source, position, velocity);
         }

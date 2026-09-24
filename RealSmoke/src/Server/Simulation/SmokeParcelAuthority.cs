@@ -94,6 +94,11 @@ public sealed class SmokeParcelAuthority
         return store.TryGet(parcel, out state);
     }
 
+    public bool TryGetAmount(SmokeParcelHandle parcel, out float amount)
+    {
+        return store.TryGetAmount(parcel, out amount);
+    }
+
     public bool TryGetReplicationSource(SmokeParcelHandle parcel, out SmokeParcelReplicationSource source)
     {
         return store.TryGetReplicationSource(parcel, out source);

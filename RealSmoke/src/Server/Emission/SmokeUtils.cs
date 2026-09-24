@@ -27,6 +27,13 @@ public static class SmokeUtils
     private const double VentHeightBelowTarget = 0.35;
     private const double VentHorizontalSpeed = 0.5;
     private const double VentVerticalSpeed = 0.35;
+    private const int MinimumEmissionRange = 100;
+    private const int EmissionRangeInsideSmokeRange = 16;
+
+    // Emitters and pumps tick only on the server main thread, so one set of scratch vectors is safe.
+    private static readonly Vec3d ScratchCheckPosition = new Vec3d();
+    private static readonly Vec3d ScratchVentPosition = new Vec3d();
+    private static readonly Vec3d ScratchVentVelocity = new Vec3d();
 
     public static float CalculateUnburntContent(float carbonContent, float moistureContent)
     {
@@ -76,6 +83,14 @@ public static class SmokeUtils
     {
         int backlogTicks = isMultiVent ? MultiVentBacklogTicks : SingleVentBacklogTicks;
         return storedSmoke > Math.Max(MinimumVentAmount * backlogTicks, smokeProduction * backlogTicks);
+    }
+
+    public static bool IsPlayerInEmissionRange(
+        double offsetX, double offsetY, double offsetZ, int maxSmokeDistanceToPlayer)
+    {
+        double emissionRange = Math.Max(
+            (double)maxSmokeDistanceToPlayer - EmissionRangeInsideSmokeRange, MinimumEmissionRange);
+        return offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ < emissionRange * emissionRange;
     }
 
     public static bool TryMultiVentSmoke(IBlockAccessor blockAccessor, ICoreServerAPI serverApi,
@@ -139,14 +154,15 @@ public static class SmokeUtils
             return true;
         }
 
-        Vec3d checkPosition = targetPosition.ToVec3d().Add(HalfBlock, HalfBlock, HalfBlock);
+        Vec3d checkPosition = ScratchCheckPosition.Set(
+            targetPosition.X + HalfBlock, targetPosition.Y + HalfBlock, targetPosition.Z + HalfBlock);
         int? nearbyAmount = null;
         if (controller.TryFindNearestParcel(checkPosition, NearbyParcelRange, NearbyParcelRange,
             SmokeParcelHandle.Invalid, out SmokeParcelHandle nearest)
-            && controller.TryGetParcel(nearest, out SmokeParcelState nearestState))
+            && controller.TryGetParcelAmount(nearest, out float nearestAmount))
         {
-            nearbyAmount = (int)nearestState.Amount;
-            if (!isMultiVent && nearestState.Amount > SmokeEmissionPlan.SingleVentTransferLimit) return false;
+            nearbyAmount = (int)nearestAmount;
+            if (!isMultiVent && nearestAmount > SmokeEmissionPlan.SingleVentTransferLimit) return false;
         }
 
         SmokeEmissionPlan plan = SmokeEmissionPlan.Calculate(
@@ -163,17 +179,19 @@ public static class SmokeUtils
             acceptedAmount += transferredAmount;
         }
 
-        Vec3d position = VentPosition(sourcePosition, targetPosition);
-        Vec3d velocity = VentVelocity(sourcePosition, targetPosition);
+        VentPosition(sourcePosition, targetPosition, out double ventX, out double ventY, out double ventZ);
+        VentVelocity(sourcePosition, targetPosition, out double velocityX, out double velocityY, out double velocityZ);
+        Vec3d velocity = ScratchVentVelocity.Set(velocityX, velocityY, velocityZ);
         for (int parcelIndex = 0; parcelIndex < plan.CreatedParcelCount; parcelIndex++)
         {
             int amount = plan.GetCreatedAmount(parcelIndex);
-            Vec3d parcelPosition = isMultiVent
-                ? position.AddCopy(
-                    (serverApi.World.Rand.NextDouble() - 0.5) * MultiVentScatter,
-                    0,
-                    (serverApi.World.Rand.NextDouble() - 0.5) * MultiVentScatter)
-                : position;
+            Vec3d parcelPosition = ScratchVentPosition.Set(ventX, ventY, ventZ);
+            if (isMultiVent)
+            {
+                parcelPosition.X += (serverApi.World.Rand.NextDouble() - 0.5) * MultiVentScatter;
+                parcelPosition.Z += (serverApi.World.Rand.NextDouble() - 0.5) * MultiVentScatter;
+            }
+
             if (!controller.TryEmitParcel(SmokeParcelOperations.Create(
                 parcelPosition, velocity, amount, temperature, content,
                 (float)parcelPosition.Y, (int)parcelPosition.Y), out _))
@@ -188,20 +206,20 @@ public static class SmokeUtils
         return releasableSmoke < MinimumVentAmount;
     }
 
-    private static Vec3d VentPosition(BlockPos sourcePosition, BlockPos targetPosition)
+    public static void VentPosition(BlockPos sourcePosition, BlockPos targetPosition,
+        out double x, out double y, out double z)
     {
-        Vec3d position = targetPosition.ToVec3d();
-        position.X -= (targetPosition.X - sourcePosition.X) * HalfBlock - HalfBlock;
-        position.Y = targetPosition.Y - VentHeightBelowTarget;
-        if (targetPosition.Y == sourcePosition.Y) position.Y += 1;
-        position.Z -= (targetPosition.Z - sourcePosition.Z) * HalfBlock - HalfBlock;
-        return position;
+        x = targetPosition.X - (targetPosition.X - sourcePosition.X) * HalfBlock + HalfBlock;
+        y = targetPosition.Y - VentHeightBelowTarget;
+        if (targetPosition.Y == sourcePosition.Y) y += 1;
+        z = targetPosition.Z - (targetPosition.Z - sourcePosition.Z) * HalfBlock + HalfBlock;
     }
 
-    private static Vec3d VentVelocity(BlockPos sourcePosition, BlockPos targetPosition)
+    public static void VentVelocity(BlockPos sourcePosition, BlockPos targetPosition,
+        out double x, out double y, out double z)
     {
-        Vec3d velocity = (targetPosition.ToVec3d() - sourcePosition.ToVec3d()) * VentHorizontalSpeed;
-        velocity.Y = (targetPosition.Y - sourcePosition.Y) * VentVerticalSpeed;
-        return velocity;
+        x = (targetPosition.X - sourcePosition.X) * VentHorizontalSpeed;
+        y = (targetPosition.Y - sourcePosition.Y) * VentVerticalSpeed;
+        z = (targetPosition.Z - sourcePosition.Z) * VentHorizontalSpeed;
     }
 }

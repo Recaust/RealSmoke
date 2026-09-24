@@ -35,10 +35,11 @@ public class SphereParticle : ParticleBase
     private bool hasMaskedBlock;
     private bool hasOcclusionMask;
 
-    public void Reset(Vec3d position, Vec3f velocity, float radius, float lifeLength)
+    public void Reset(double positionX, double positionY, double positionZ,
+        float velocityX, float velocityY, float velocityZ, float radius, float lifeLength)
     {
-        Position.Set(position);
-        Velocity.Set(velocity);
+        Position.Set(positionX, positionY, positionZ);
+        Velocity.Set(velocityX, velocityY, velocityZ);
         Radius = radius;
         StartRadius = radius;
         GrowthRate = 0;
