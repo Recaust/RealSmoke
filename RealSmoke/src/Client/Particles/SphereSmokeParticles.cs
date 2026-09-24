@@ -48,8 +48,6 @@ public static class SphereSmokeParticles
     public const float InitialSpawnElapsed = 0.75f;
 
     private const float SpawnIntervalSeconds = 0.8f;
-    private const float SpawnSpread = 0.4f;
-    private const int SpawnPositionAttempts = 8;
     private const float DriftSpread = 0.12f;
     private const float RollReferenceTilt = 0.5f;
     private const float MinimumRollMultiplier = 0.5f;
@@ -120,36 +118,6 @@ public static class SphereSmokeParticles
 
     public static bool ShouldSpawnEmbers(bool isSemiporous) => !isSemiporous;
 
-    public static bool TryFindSpawnPosition(Vec3d parcelPosition, Vec3d proposedPosition, Random random,
-        Func<Vec3d, bool> isClear, out Vec3d spawnPosition)
-    {
-        if (isClear(proposedPosition))
-        {
-            spawnPosition = proposedPosition;
-            return true;
-        }
-
-        if (isClear(parcelPosition))
-        {
-            spawnPosition = parcelPosition;
-            return true;
-        }
-
-        for (int attempt = 0; attempt < SpawnPositionAttempts; attempt++)
-        {
-            Vec3d candidate = new Vec3d(
-                parcelPosition.X + (random.NextDouble() - 0.5) * SpawnSpread,
-                parcelPosition.Y + (random.NextDouble() - 0.5) * SpawnSpread,
-                parcelPosition.Z + (random.NextDouble() - 0.5) * SpawnSpread);
-            if (!isClear(candidate)) continue;
-            spawnPosition = candidate;
-            return true;
-        }
-
-        spawnPosition = null;
-        return false;
-    }
-
     public static SphereParticleSpawn CreateSpawn(SmokeParcelReplica replica, Random random)
     {
         float temperature = SmokeThermodynamics.Temperature(replica.Amount, replica.Energy, replica.EnvironmentTemperature);
@@ -177,10 +145,6 @@ public static class SphereSmokeParticles
 
         return new SphereParticleSpawn
         {
-            Position = new Vec3d(
-                replica.PositionX + (random.NextDouble() - 0.5) * SpawnSpread,
-                replica.PositionY + (random.NextDouble() - 0.5) * SpawnSpread,
-                replica.PositionZ + (random.NextDouble() - 0.5) * SpawnSpread),
             Velocity = Velocity(replica.VelocityX, replica.VelocityY, replica.VelocityZ,
                 buoyancy, replica.IsOutside, spread),
             RollReferenceAxis = new Vec3f(

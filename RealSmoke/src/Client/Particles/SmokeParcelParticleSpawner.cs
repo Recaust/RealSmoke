@@ -29,6 +29,7 @@ public sealed class SmokeParcelParticleSpawner
     private readonly List<SmokeParcelReplica> cycleReplicas = new List<SmokeParcelReplica>();
     private readonly Dictionary<SmokeParcelHandle, float> spawnElapsedByParcel = new Dictionary<SmokeParcelHandle, float>();
     private readonly List<SmokeParcelHandle> expiredSpawnHandles = new List<SmokeParcelHandle>();
+    private readonly SphereParticleSpawn[] batchRequests = new SphereParticleSpawn[SphereSmokeParticles.MaximumSpheresPerTick];
     private int nextUnsortedReplicaIndex;
     private int cycleStartIndex;
     private int cycleVisited;
@@ -133,14 +134,24 @@ public sealed class SmokeParcelParticleSpawner
         }
     }
 
-    private static bool TrySpawnSpheres(SphereParticleSystem spheres, SmokeParcelReplica replica, float thickness, Random random)
+    private bool TrySpawnSpheres(SphereParticleSystem spheres, SmokeParcelReplica replica, float thickness, Random random)
     {
         int sphereCount = SphereSmokeParticles.SphereCount(replica.Amount, thickness);
-        Vec3d parcelPosition = new Vec3d(replica.PositionX, replica.PositionY, replica.PositionZ);
+        if (sphereCount == 0) return true;
+
+        float largestRadius = 0f;
         for (int sphereIndex = 0; sphereIndex < sphereCount; sphereIndex++)
         {
-            SphereParticleSpawn request = SphereSmokeParticles.CreateSpawn(replica, random);
-            if (!spheres.TryPlaceSpawn(ref request, parcelPosition, random)) continue;
+            batchRequests[sphereIndex] = SphereSmokeParticles.CreateSpawn(replica, random);
+            largestRadius = Math.Max(largestRadius, batchRequests[sphereIndex].Radius);
+        }
+
+        Vec3d parcelPosition = new Vec3d(replica.PositionX, replica.PositionY, replica.PositionZ);
+        SphereSpawnSites sites = spheres.MeasureSpawnSites(parcelPosition, largestRadius);
+        for (int sphereIndex = 0; sphereIndex < sphereCount; sphereIndex++)
+        {
+            ref SphereParticleSpawn request = ref batchRequests[sphereIndex];
+            if (!sites.TryPlace(ref request, random)) continue;
             if (!spheres.Spawn(request)) return false;
         }
 

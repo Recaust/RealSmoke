@@ -6,7 +6,7 @@ public static class SphereParticleBudget
 {
     public const string ParticleLevelSetting = "particleLevel";
     public const int FullParticleLevel = 100;
-    public const int DefaultMaximumPoolSize = 10000;
+    public const int DefaultMaximumPoolSize = 60000;
 
     public static int PoolSizeFor(int particleLevelPercent, int maximumPoolSize)
     {

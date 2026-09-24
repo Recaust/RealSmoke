@@ -393,13 +393,12 @@ public class SmokeSphereSpawnTest
     }
 
     [Fact]
-    public void Spawn_requests_scatter_and_vary_within_one_parcel()
+    public void Spawn_requests_vary_within_one_parcel()
     {
         Random random = new Random(7);
         SphereParticleSpawn first = SphereSmokeParticles.CreateSpawn(Replica(), random);
         SphereParticleSpawn second = SphereSmokeParticles.CreateSpawn(Replica(), random);
 
-        Assert.NotEqual(first.Position.X, second.Position.X);
         Assert.NotEqual(first.Radius, second.Radius);
         Assert.NotEqual(first.LifeLength, second.LifeLength);
         Assert.NotEqual(first.PeakOpacity, second.PeakOpacity);
@@ -445,7 +444,7 @@ public class SmokeSphereSpawnTest
         SphereParticleSpawn spawn = SphereSmokeParticles.CreateSpawn(replica, random);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        Assert.True(spawn.Position != null && spawn.Velocity != null && spawn.RollReferenceAxis != null);
+        Assert.True(spawn.Velocity != null && spawn.RollReferenceAxis != null);
         Assert.InRange(allocated, 0, 112);
     }
 }

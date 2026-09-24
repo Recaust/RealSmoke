@@ -18,6 +18,13 @@ public class RSCollisionTester
   private readonly Cuboidd tmpBox = new Cuboidd();
   private readonly BlockPos blockPos = new BlockPos(3);
   private readonly Vec3d blockPosVec = new Vec3d();
+  private readonly BlockPos controlPos = new BlockPos(0);
+  private readonly Action<Block, int, int, int> addWalkedBlock;
+  private IBlockAccessor walkAccessor;
+  private TagSet walkPorousTags;
+  private TagSet walkSemiporousTags;
+
+  public RSCollisionTester() => addWalkedBlock = AddWalkedBlock;
   
   public void ApplyParcelMovement(
     IBlockAccessor blockAccessor,
@@ -180,23 +187,23 @@ public class RSCollisionTester
     if ((num1 & num3) != 0)
       return;
     this.CollisionBoxList.Clear();
-    blockAccessor.WalkBlocks(this.minPos, this.maxPos, (block, x, y, z) =>
-    {
-      if ( porousTags.Overlaps(block.Tags) ||  semiporousTags.Overlaps(block.Tags) ) return;
-      
-      if (block is BlockMultiblock multiblock)
-      {
-        Block multiblockpart = blockAccessor.GetBlock(multiblock.GetControlBlockPos(new BlockPos(x, y, z)));
-        if ( porousTags.Overlaps(multiblockpart.Tags) || semiporousTags.Overlaps(multiblockpart.Tags)) return;
-      }
-      
-      Cuboidf[] collisionBoxes = block.GetCollisionBoxes(blockAccessor, this.tmpPos.Set(x, y, z));
-      if (collisionBoxes == null) return;
-      
-      this.CollisionBoxList.Add(collisionBoxes, x, y, z, block);
-    }, true);
+    walkAccessor = blockAccessor;
+    walkPorousTags = porousTags;
+    walkSemiporousTags = semiporousTags;
+    blockAccessor.WalkBlocks(this.minPos, this.maxPos, addWalkedBlock, true);
   }
-  
+
+  private void AddWalkedBlock(Block block, int x, int y, int z)
+  {
+    this.tmpPos.Set(x, y, z);
+    if (IsPorous(walkAccessor, block, this.tmpPos, walkPorousTags, walkSemiporousTags)) return;
+
+    Cuboidf[] collisionBoxes = block.GetCollisionBoxes(walkAccessor, this.tmpPos);
+    if (collisionBoxes == null) return;
+
+    this.CollisionBoxList.Add(collisionBoxes, x, y, z, block);
+  }
+
   public bool GetCollidingCollisionBox(
     IBlockAccessor blockAccessor,
     Cuboidf entityBoxRel,
@@ -207,53 +214,64 @@ public class RSCollisionTester
     bool alsoCheckTouch = true,
     int dimension = 0)
   {
-    BlockPos checkBlockPos = new BlockPos(dimension);
-    Vec3d offset = new Vec3d();
-    Cuboidd cuboidd = entityBoxRel.ToDouble().Translate(pos);
-    cuboidd.Y1 = Math.Round(cuboidd.Y1, 5);
-    int num1 = (int) (entityBoxRel.X1 + pos.X);
-    int num2 = (int) (entityBoxRel.Y1 + pos.Y - 1.0);
-    int z = (int) (entityBoxRel.Z1 + pos.Z);
-    int num3 = (int) Math.Ceiling(entityBoxRel.X2 + pos.X);
-    int num4 = (int) Math.Ceiling(entityBoxRel.Y2 + pos.Y);
-    int num5 = (int) Math.Ceiling(entityBoxRel.Z2 + pos.Z);
-    Block checkBlock; 
-    for (int y = num2; y <= num4; ++y)
+    Cuboidd probeBox = this.tmpBox.SetAndTranslate(entityBoxRel, pos);
+    probeBox.Y1 = Math.Round(probeBox.Y1, 5);
+    int minX = (int) probeBox.X1;
+    int minY = (int) (probeBox.Y1 - 1.0);
+    int minZ = (int) probeBox.Z1;
+    int maxX = (int) Math.Ceiling(probeBox.X2);
+    int maxY = (int) Math.Ceiling(probeBox.Y2);
+    int maxZ = (int) Math.Ceiling(probeBox.Z2);
+    BlockPos checkPos = this.blockPos;
+    Vec3d checkOrigin = this.blockPosVec;
+    checkPos.SetDimension(dimension);
+    for (int y = minY; y <= maxY; ++y)
     {
-      for (int x = num1; x <= num3; ++x)
+      for (int x = minX; x <= maxX; ++x)
       {
-        checkBlockPos.Set(x, y, z);
-        offset.Set(x, y, z);
-        for (int index1 = z; index1 <= num5; ++index1)
+        for (int z = minZ; z <= maxZ; ++z)
         {
-          checkBlockPos.Z = index1;
-          checkBlock = blockAccessor.GetBlock(checkBlockPos, 4);
-          if ( porousTags.Overlaps(checkBlock.Tags) ||  semiporousTags.Overlaps(checkBlock.Tags) ) return false;
-      
-          if (checkBlock is BlockMultiblock multiblock)
+          checkPos.Set(x, y, z);
+          Block checkBlock = blockAccessor.GetBlock(checkPos, BlockLayersAccess.MostSolid);
+          if (IsPorous(blockAccessor, checkBlock, checkPos, porousTags, semiporousTags)) continue;
+
+          Cuboidf[] collisionBoxes = checkBlock.GetCollisionBoxes(blockAccessor, checkPos);
+          if (collisionBoxes == null) continue;
+
+          checkOrigin.Set(x, y, z);
+          foreach (Cuboidf collisionBox in collisionBoxes)
           {
-            Block multiblockpart = blockAccessor.GetBlock(multiblock.GetControlBlockPos(new BlockPos(x, y, z)));
-            if ( porousTags.Overlaps(multiblockpart.Tags) || semiporousTags.Overlaps(multiblockpart.Tags)) return false;
-          }
-          
-          Cuboidf[] collisionBoxes = checkBlock.GetCollisionBoxes(blockAccessor, checkBlockPos);
-          if (collisionBoxes != null)
-          {
-            offset.Z = index1;
-            for (int index2 = 0; index2 < collisionBoxes.Length; ++index2)
-            {
-              Cuboidf cuboidf = collisionBoxes[index2];
-              if (cuboidf != null && (alsoCheckTouch ? (cuboidd.IntersectsOrTouches(cuboidf, offset) ? 1 : 0) : (cuboidd.Intersects(cuboidf, offset) ? 1 : 0)) != 0)
-              {
-                intoCuboid.Set(cuboidf).Translate(checkBlockPos);
-                return true;
-              }
-            }
+            if (collisionBox == null) continue;
+            bool colliding = alsoCheckTouch
+              ? probeBox.IntersectsOrTouches(collisionBox, checkOrigin)
+              : probeBox.Intersects(collisionBox, checkOrigin);
+            if (!colliding) continue;
+
+            intoCuboid.Set(collisionBox).Translate(checkPos);
+            return true;
           }
         }
       }
     }
     return false;
+  }
+
+  private bool IsPorous(IBlockAccessor blockAccessor, Block block, BlockPos position, TagSet porousTags,
+    TagSet semiporousTags)
+  {
+    if (HasAnyTag(block, porousTags, semiporousTags)) return true;
+    return block is BlockMultiblock multiblock
+           && HasAnyTag(ControlBlockOf(blockAccessor, multiblock, position), porousTags, semiporousTags);
+  }
+
+  private static bool HasAnyTag(Block block, TagSet first, TagSet second) =>
+    first.Overlaps(block.Tags) || second.Overlaps(block.Tags);
+
+  private Block ControlBlockOf(IBlockAccessor blockAccessor, BlockMultiblock multiblock, BlockPos partPosition)
+  {
+    controlPos.Set(partPosition.X, partPosition.Y, partPosition.Z).Add(multiblock.OffsetInv);
+    controlPos.SetDimension(partPosition.dimension);
+    return blockAccessor.GetBlock(controlPos);
   }
   
   public bool IsCollidingWithSemiporousBlock(
@@ -297,7 +315,7 @@ public class RSCollisionTester
       
           if (block is BlockMultiblock multiblock)
           {
-            Block multiblockpart = blockAccessor.GetBlock(multiblock.GetControlBlockPos(blockPos));
+            Block multiblockpart = ControlBlockOf(blockAccessor, multiblock, blockPos);
             if ( ! semiporousTags.Overlaps(multiblockpart.Tags)) continue;
           }
           

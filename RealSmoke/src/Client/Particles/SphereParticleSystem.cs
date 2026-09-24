@@ -69,7 +69,8 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
     private readonly ConcurrentQueue<SphereParticleSpawn> pendingSpawns = new ConcurrentQueue<SphereParticleSpawn>();
     private readonly Stack<SphereParticle> recycledParticles = new Stack<SphereParticle>();
-    private readonly BlockPos spawnPathBlockPosition = new BlockPos(0);
+    private readonly BlockPos spawnSiteBlockPosition = new BlockPos(0);
+    private readonly SphereSpawnSites spawnSites = new SphereSpawnSites();
     private SphereParticle firstAlive;
     private SphereParticle lastAlive;
     private int quantityAlive;
@@ -127,29 +128,18 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         return true;
     }
 
-    public bool TryPlaceSpawn(ref SphereParticleSpawn request, Vec3d parcelPosition, Random random)
+    public SphereSpawnSites MeasureSpawnSites(Vec3d parcelPosition, float largestRadius)
     {
-        float radius = request.Radius;
-        if (!SphereSmokeParticles.TryFindSpawnPosition(parcelPosition, request.Position, random,
-                candidate => IsSpawnPathClear(parcelPosition, candidate, radius), out Vec3d spawnPosition))
-        {
-            return false;
-        }
-
-        request.Position = spawnPosition;
-        return true;
-    }
-
-    private bool IsSpawnPathClear(Vec3d parcelPosition, Vec3d candidate, float radius)
-    {
+        spawnSites.Begin(parcelPosition, largestRadius);
         IBlockAccessor blockAccessor = particlePhysics.BlockAccess;
-        BlockPos blockPosition = spawnPathBlockPosition;
-        int minX = (int)Math.Floor(Math.Min(parcelPosition.X, candidate.X - radius));
-        int minY = (int)Math.Floor(Math.Min(parcelPosition.Y, candidate.Y - radius));
-        int minZ = (int)Math.Floor(Math.Min(parcelPosition.Z, candidate.Z - radius));
-        int maxX = (int)Math.Floor(Math.Max(parcelPosition.X, candidate.X + radius));
-        int maxY = (int)Math.Floor(Math.Max(parcelPosition.Y, candidate.Y + radius));
-        int maxZ = (int)Math.Floor(Math.Max(parcelPosition.Z, candidate.Z + radius));
+        BlockPos blockPosition = spawnSiteBlockPosition;
+        double reach = spawnSites.Reach;
+        int minX = (int)Math.Floor(parcelPosition.X - reach);
+        int minY = (int)Math.Floor(parcelPosition.Y - reach);
+        int minZ = (int)Math.Floor(parcelPosition.Z - reach);
+        int maxX = (int)Math.Floor(parcelPosition.X + reach);
+        int maxY = (int)Math.Floor(parcelPosition.Y + reach);
+        int maxZ = (int)Math.Floor(parcelPosition.Z + reach);
 
         for (int x = minX; x <= maxX; x++)
         for (int y = minY; y <= maxY; y++)
@@ -162,13 +152,12 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
             foreach (Cuboidf collisionBox in collisionBoxes)
             {
-                if (collisionBox == null) continue;
-                if (SphereParticleOcclusion.BlocksSpawnPath(collisionBox, x, y, z, parcelPosition, candidate, radius))
-                    return false;
+                if (collisionBox != null) spawnSites.AddObstacle(collisionBox, x, y, z);
             }
         }
 
-        return true;
+        spawnSites.Measure();
+        return spawnSites;
     }
 
     public void RecordDistanceCulls(int parcelCount)

@@ -18,6 +18,9 @@ public static class SphereParticleOcclusion
     public const int NoCell = -1;
     public const int FaceCellCount = 6;
     public const int EdgeCellCount = 12;
+    public const float SpawnOpeningVoxels = 4f;
+    public const float VoxelsPerBlock = 16f;
+    public const float MinimumSpawnRadius = SpawnOpeningVoxels / VoxelsPerBlock / 2f;
     public const int TrackedCellCount = FaceCellCount + EdgeCellCount;
 
     private const int FurthestTrackedCell = 1;
@@ -97,32 +100,32 @@ public static class SphereParticleOcclusion
         return false;
     }
 
-    public static bool BlocksSpawnPath(Cuboidd obstacle, Vec3d origin, Vec3d candidate, float radius)
+    public static double SpawnRoom(Cuboidd obstacle, Vec3d origin, Vec3d candidate)
     {
-        return BlocksSpawnPath(obstacle.X1, obstacle.Y1, obstacle.Z1, obstacle.X2, obstacle.Y2, obstacle.Z2,
-            origin, candidate, radius);
+        return SpawnRoom(obstacle.X1, obstacle.Y1, obstacle.Z1, obstacle.X2, obstacle.Y2, obstacle.Z2,
+            origin, candidate);
     }
 
-    public static bool BlocksSpawnPath(Cuboidf obstacle, int blockX, int blockY, int blockZ,
-        Vec3d origin, Vec3d candidate, float radius)
+    // Spheres are tested as their bounding boxes, which clear an obstacle as soon as any one axis
+    // separates them, so the room is the widest of the three axis gaps rather than a true distance.
+    public static double SpawnRoom(double x1, double y1, double z1, double x2, double y2, double z2,
+        Vec3d origin, Vec3d candidate)
     {
-        return BlocksSpawnPath(obstacle.X1 + blockX, obstacle.Y1 + blockY, obstacle.Z1 + blockZ,
-            obstacle.X2 + blockX, obstacle.Y2 + blockY, obstacle.Z2 + blockZ, origin, candidate, radius);
-    }
-
-    private static bool BlocksSpawnPath(double x1, double y1, double z1, double x2, double y2, double z2,
-        Vec3d origin, Vec3d candidate, float radius)
-    {
-        if (candidate.X + radius > x1 && candidate.X - radius < x2
-            && candidate.Y + radius > y1 && candidate.Y - radius < y2
-            && candidate.Z + radius > z1 && candidate.Z - radius < z2) return true;
-
         double entry = 0;
         double exit = 1;
-        return CrossesSlab(origin.X, candidate.X, x1, x2, ref entry, ref exit)
-               && CrossesSlab(origin.Y, candidate.Y, y1, y2, ref entry, ref exit)
-               && CrossesSlab(origin.Z, candidate.Z, z1, z2, ref entry, ref exit);
+        bool pathCrossesObstacle = CrossesSlab(origin.X, candidate.X, x1, x2, ref entry, ref exit)
+                                   && CrossesSlab(origin.Y, candidate.Y, y1, y2, ref entry, ref exit)
+                                   && CrossesSlab(origin.Z, candidate.Z, z1, z2, ref entry, ref exit);
+        if (pathCrossesObstacle) return 0;
+
+        double room = Math.Max(
+            Math.Max(AxisGap(candidate.X, x1, x2), AxisGap(candidate.Y, y1, y2)),
+            AxisGap(candidate.Z, z1, z2));
+        return room > 0 ? room : 0;
     }
+
+    private static double AxisGap(double coordinate, double lower, double upper) =>
+        Math.Max(lower - coordinate, coordinate - upper);
 
     public static bool ReachesNeighbouringCell(float radius, float offsetX, float offsetY, float offsetZ)
     {
