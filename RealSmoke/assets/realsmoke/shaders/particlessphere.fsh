@@ -8,20 +8,17 @@ in float glowLevel;
 in float noiseSeed;
 in vec3 puffSurface;
 in vec3 puffRay;
-in vec3 cameraRay;
 in vec3 puffPointInWorld;
 flat in vec3 puffCellOrigin;
 flat in int occlusionMask;
-flat in vec3 puffCentreFromCamera;
-flat in float puffRadius;
 flat in float cameraProximityFade;
-flat in float immersionAmount;
 
 uniform sampler2D depthTex;
 uniform float softDepthRange;
 uniform float noiseTime;
 uniform vec3 renderOriginInBlock;
-uniform float immersionCrowding;
+uniform sampler3D smokeNoiseVolume;
+uniform float noiseVolumePeriod;
 
 // Mirrors SphereParticleOcclusion.BitFor. A puff's collision proxy stands in for its centre alone,
 // so its surface overlaps the blocks around it and the depth buffer can only hide the part lying
@@ -39,35 +36,23 @@ const float Extinction = 3.5;
 const float FadeStartsAtDegrees = 50.0;
 const float FullyTransparentAtDegrees = 60.0;
 
-// How much of the light crossing one block of smoke is lost while the camera is inside a puff.
-// The silhouette's extinction is measured across a chord of the unit sphere rather than in blocks,
-// so the two cannot share a figure.
-const float ImmersionExtinctionPerBlock = 1.9;
-
-// A puff seen from within is never wholly clear, however thin its noise happens to be at the eye.
-const float ImmersionThinnestDensity = 0.4;
-
-// The fog covers the whole screen for every puff the camera is inside, so where the silhouette can
-// afford octaves of noise this can afford one. Nothing is lost: a puff's interior varies over the
-// puff's own width, not over the fine detail that gives its edge a shape.
-
-const float ImmersionNoiseScale = 1.6;
-const float ImmersionDriftRate = 0.25;
-
-// As in getBrightnessFromShadowMap in fogandlight.fsh, whose result this reaches with one tap.
-const float FarShadowDepthBias = 0.0009;
-const float NearShadowDepthBias = 0.0005;
-const float ShadowCascadeShare = 0.5;
-
 #include fogandlight.fsh
 #include underwatereffects.fsh
-#include noise3d.ash
 #include oit.fsh
+
+
+// SmokeNoiseVolume bakes the field once into a tiling texture, so a read here costs one filtered
+// fetch instead of hashing eight lattice corners. Level 0 is named explicitly because the callers
+// run after a discard, where the derivatives an implicit level needs are undefined.
+float smokeGradientNoise(vec3 position)
+{
+	return textureLod(smokeNoiseVolume, position / noiseVolumePeriod, 0.0).r;
+}
 
 
 float noise01(vec3 position)
 {
-	return 0.5 + 0.5 * gnoise(position);
+	return 0.5 + 0.5 * smokeGradientNoise(position);
 }
 
 
@@ -197,13 +182,13 @@ vec3 seedOffset
 	-time * 0.23
 	);
 
-	float warpA = gnoise(
+	float warpA = smokeGradientNoise(
 	position * 1.13 +
 	seedOffset * 0.17 +
 	firstDrift
 	);
 
-	float warpB = gnoise(
+	float warpB = smokeGradientNoise(
 	position * 0.91 +
 	seedOffset * 0.31 +
 	vec3(19.7, 41.3, 7.1) +
@@ -258,172 +243,6 @@ void emit(vec4 shadedColor)
 	),
 	glowLevel
 	);
-}
-
-
-// The immersion cover carries one shadow coordinate for the whole screen, taken at the puff's
-// centre, so the engine's filter would blur a single point with itself nine times per cascade for
-// every pixel of every immersed puff. One tap reaches the same constant.
-float shadowBrightnessAtPuffCentre()
-{
-	float brightness = 1.0;
-
-#if SHADOWQUALITY > 0
-	float litFar = shadowCoordsFar.w > 0.0
-	? texture(shadowMapFar, vec3(shadowCoordsFar.xy, shadowCoordsFar.z - FarShadowDepthBias))
-	: 0.0;
-
-	brightness -= shadowIntensity * (1.0 - litFar) * shadowCoordsFar.w * ShadowCascadeShare;
-#endif
-
-#if SHADOWQUALITY > 1
-	float litNear = shadowCoordsNear.w > 0.0
-	? texture(shadowMapNear, vec3(shadowCoordsNear.xy, shadowCoordsNear.z - NearShadowDepthBias))
-	: 0.0;
-
-	brightness -= shadowIntensity * (1.0 - litNear) * shadowCoordsNear.w * ShadowCascadeShare;
-#endif
-
-#if SHADOWQUALITY > 0
-	brightness = clamp(brightness + blockBrightness, 0.0, 1.0);
-#endif
-
-	return brightness;
-}
-
-
-// The cover sits on the near plane, where the murkiness test measures the water in front of a depth
-// of zero and can only ever find none, so the underwater branch is left to the silhouette.
-void emitImmersionFog(vec4 shadedColor)
-{
-	shadedColor.rgb *= shadowBrightnessAtPuffCentre();
-
-	OIT(
-	clamp(
-	applyFog(shadedColor, fogAmount),
-	vec4(0.0),
-	vec4(1.0)
-	),
-	glowLevel
-	);
-}
-
-
-// The two distances along the ray at which it crosses the puff's sphere. Both can be negative,
-// which is what places the camera inside or past the puff rather than short of it.
-vec2 crossingsOfPuff(vec3 originFromCentre, vec3 direction)
-{
-	float alongRay =
-	dot(originFromCentre, direction);
-
-	float discriminant =
-	alongRay * alongRay -
-	(
-	dot(originFromCentre, originFromCentre) -
-	puffRadius * puffRadius
-	);
-
-	if (discriminant <= 0.0)
-	{
-		return vec2(0.0);
-	}
-
-	float halfChord =
-	sqrt(discriminant);
-
-	return vec2(
-	-alongRay - halfChord,
-	-alongRay + halfChord
-	);
-}
-
-
-// Seen from within, a puff has no silhouette to draw; what the eye is looking through is the
-// smoke between it and whatever the pixel would otherwise have shown. That length is the part of
-// the view ray lying inside the puff and in front of the scene, and Beer's law turns it into
-// opacity, so the fog thins over a nearby wall and deepens down an open corridor.
-void drawImmersionFog()
-{
-	// The ray leaves the camera with a view depth of exactly one block, so its length converts the
-	// depth buffer's reading into a distance along the ray.
-	float depthToRayLength =
-	length(cameraRay);
-
-	vec3 direction =
-	cameraRay / depthToRayLength;
-
-	// The ray leaves the eye, which the vertex stage has already measured the centre against, so
-	// the origin in this frame is simply the centre negated.
-	vec3 originFromCentre =
-	-puffCentreFromCamera;
-
-	vec2 crossings =
-	crossingsOfPuff(originFromCentre, direction);
-
-	float entry =
-	max(crossings.x, 0.0);
-
-	float exitPoint =
-	min(
-	crossings.y,
-	sceneDepthInBlocks() * depthToRayLength
-	);
-
-	float pathLength =
-	max(exitPoint - entry, 0.0);
-
-	if (pathLength <= 0.0)
-	{
-		discard;
-	}
-
-	vec3 midpoint =
-	(
-	originFromCentre +
-	direction * (entry + exitPoint) * 0.5
-	) /
-	puffRadius;
-
-	vec3 drift = vec3(
-	noiseTime * ImmersionDriftRate,
-	-noiseTime * ImmersionDriftRate * 0.7,
-	noiseTime * ImmersionDriftRate * 0.4
-	);
-
-	float density = mix(
-	ImmersionThinnestDensity,
-	1.0,
-	noise01(
-	midpoint * ImmersionNoiseScale +
-	seedOffsetForPuff() +
-	drift
-	)
-	);
-
-	// The puffs the frame's fog budget cut still stood between the eye and the world, so the ones
-	// that remain carry their extinction. Under Beer's law that is exact for identical layers.
-	float opticalDepth =
-	ImmersionExtinctionPerBlock *
-	immersionCrowding *
-	density *
-	pathLength;
-
-	vec4 shadedColor =
-	color;
-
-	shadedColor.a *=
-	(
-	1.0 -
-	exp(-opticalDepth)
-	) *
-	immersionAmount;
-
-	if (shadedColor.a <= 0.001)
-	{
-		discard;
-	}
-
-	emitImmersionFog(shadedColor);
 }
 
 
@@ -648,12 +467,5 @@ void main()
 		discard;
 	}
 
-	if (immersionAmount > 0.0)
-	{
-		drawImmersionFog();
-	}
-	else
-	{
-		drawPuffSurface();
-	}
+	drawPuffSurface();
 }

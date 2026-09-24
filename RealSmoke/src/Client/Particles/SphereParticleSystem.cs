@@ -46,8 +46,13 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private const float SimulationStepSeconds = 0.01f;
     private const float MaximumCatchUpSeconds = 1f;
     private const float SoftDepthRangeBlocks = 0.6f;
-    private const int DepthTextureUnit = 0;
-    private const int LiquidDepthTextureUnit = 1;
+    // Stands in for infinity, whose arithmetic GLSL leaves undefined.
+    private const float NeverHiddenBlocks = 1e6f;
+    // Use() numbers the program's 2D samplers from zero in declaration order and binds the shadow
+    // maps and liquid depth to those numbers, so ours sit at the top of the sixteen units every
+    // GL 3.3 driver provides. Sharing one with them binds a different texture, or target, under it.
+    public const int DepthTextureUnit = 14;
+    public const int NoiseVolumeTextureUnit = 15;
     private const float MillisecondsPerSecond = 1000f;
     private const int MaximumQueuedSpawns = 2048;
 
@@ -62,9 +67,14 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private IShaderProgram sphereShader;
     private ParticlePhysics particlePhysics;
     private MeshRef sphereModel;
+    private SmokeNoiseTexture noiseTexture;
+    private readonly SmokeImmersionFog immersionFog = new SmokeImmersionFog();
+    private readonly SphereParticleImmersion.FadedPuffs fadedPuffs = new SphereParticleImmersion.FadedPuffs();
+    private SmokeImmersionRenderer immersionRenderer;
 
     private MeshData[] updateBuffers;
     private float[] drawnInstanceFloats;
+    private byte[] drawnInstanceBytes;
     private Vec3d[] bufferCameraPositions;
     private float[] bufferTickTimes;
     private float[][] bufferVelocities;
@@ -110,6 +120,8 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         api.Settings.AddWatcher<int>(SphereParticleBudget.ParticleLevelSetting, _ => ApplyParticleLevel());
 
         BuildMeshes();
+        noiseTexture = new SmokeNoiseTexture();
+        immersionRenderer = new SmokeImmersionRenderer(api, fadedPuffs, noiseTexture);
 
         api.Event.ReloadShader += LoadShader;
         LoadShader();
@@ -173,19 +185,23 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
     public bool LoadShader()
     {
+        sphereShader = CompileShader(capi, ShaderName);
+        return sphereShader != null;
+    }
+
+    // Using a program that never linked makes every frame raise a GL error far from the cause,
+    // which buries the compile error the log already carries. Drawing nothing at all points
+    // straight at it instead.
+    public static IShaderProgram CompileShader(ICoreClientAPI capi, string shaderName)
+    {
         IShaderProgram program = capi.Shader.NewShaderProgram();
         program.AssetDomain = AssetDomain;
         program.VertexShader = capi.Shader.NewShader(EnumShaderType.VertexShader);
         program.FragmentShader = capi.Shader.NewShader(EnumShaderType.FragmentShader);
 
-        capi.Shader.RegisterFileShaderProgram(ShaderName, program);
+        capi.Shader.RegisterFileShaderProgram(shaderName, program);
 
-        // Using a program that never linked makes every frame raise a GL error far from the cause,
-        // which buries the compile error the log already carries. Drawing no smoke at all points
-        // straight at it instead.
-        bool compiled = program.Compile();
-        sphereShader = compiled ? program : null;
-        return compiled;
+        return program.Compile() ? program : null;
     }
 
     public void OnRenderFrame(float dt, EnumRenderStage stage)
@@ -194,6 +210,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         if (sphereShader == null || sphereModel == null || cameraPos == null) return;
 
         HandOffLatestSimulation(dt, cameraPos);
+        MeasureSmokeAtEye(dt);
         if (quantityDrawn == 0) return;
 
         FrameBufferRef primary = capi.Render.FrameBuffers[(int)EnumFrameBuffer.Primary];
@@ -223,6 +240,10 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         sphereShader.UniformMatrix("modelViewMatrix", capi.Render.CurrentModelviewMatrix);
         sphereShader.Uniform("frameSize", new Vec2f(primary.Width, primary.Height));
         sphereShader.Uniform("softDepthRange", SoftDepthRangeBlocks);
+        sphereShader.Uniform("invisibleWithinRadii", SphereParticleImmersion.InvisibleWithinRadii);
+        sphereShader.Uniform("fullyVisibleBeyondRadii", SphereParticleImmersion.FullyVisibleBeyondRadii);
+        sphereShader.Uniform("puffsHiddenBeyondBlocks",
+            Math.Min(SmokeImmersionFog.PuffsHiddenBeyondBlocks(immersionFog.Level), NeverHiddenBlocks));
         sphereShader.Uniform("noiseTime", (float)(capi.ElapsedMilliseconds / MillisecondsPerSecond));
         // Instance positions are measured from the camera, which sits at no particular place inside
         // its block, so the shader cannot find a block boundary by rounding one. Every instance
@@ -231,8 +252,8 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
             SphereParticleOcclusion.OffsetWithinBlock(cameraPos.X),
             SphereParticleOcclusion.OffsetWithinBlock(cameraPos.Y),
             SphereParticleOcclusion.OffsetWithinBlock(cameraPos.Z)));
-        BindImmersionBudget();
         BindSceneDepth(primary);
+        noiseTexture.Bind(sphereShader, NoiseVolumeTextureUnit);
 
         capi.Render.RenderMeshInstanced(sphereModel, quantityDrawn);
 
@@ -242,23 +263,16 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         capi.Render.GlDisableCullFace();
     }
 
-    // Every puff the camera is inside covers the whole screen in particlessphere.fsh, so a frame
-    // spent in a plume is only affordable if a few of them stand in for the rest.
-    private void BindImmersionBudget()
+    private void MeasureSmokeAtEye(float dt)
     {
-        SphereParticleImmersion.Crowd crowd = SphereParticleImmersion.Measure(
-            drawnInstanceFloats,
-            quantityDrawn,
-            SphereParticleImmersion.CameraPosition(capi.Render.CurrentModelviewMatrix));
+        float thicknessAtEye = SphereParticleImmersion.Measure(drawnInstanceFloats, drawnInstanceBytes, quantityDrawn,
+            SphereParticleImmersion.CameraPosition(capi.Render.CameraMatrixOriginf), fadedPuffs);
 
-        sphereShader.Uniform("immersionCutoffRatio", crowd.CutoffRatio);
-        sphereShader.Uniform("immersionCrowding", crowd.Crowding);
+        immersionFog.Advance(thicknessAtEye, dt);
     }
 
     // fogandlight.fsh only defaults zNear and zFar, and the player can retune the far plane at
     // runtime, so the fade would be measured in the wrong units unless the real planes are sent.
-    // The underwater uniforms come along because the same include samples liquidDepth unasked, and
-    // an unbound sampler would otherwise read whatever texture happens to be on its unit.
     private void BindSceneDepth(FrameBufferRef primary)
     {
         float[] projection = capi.Render.CurrentProjectionMatrix;
@@ -266,17 +280,14 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         sphereShader.Uniform("zFar", SphereParticleDepth.FarPlane(projection));
 
         sphereShader.BindTexture2D("depthTex", primary.DepthTextureId, DepthTextureUnit);
-
-        FrameBufferRef liquidDepth = capi.Render.FrameBuffers[(int)EnumFrameBuffer.LiquidDepth];
-        sphereShader.BindTexture2D("liquidDepth", liquidDepth.DepthTextureId, LiquidDepthTextureUnit);
-        sphereShader.Uniform("cameraUnderwater", capi.Render.ShaderUniforms.CameraUnderwater);
-        sphereShader.Uniform("waterMurkColor", capi.Render.ShaderUniforms.WaterMurkColor);
     }
 
     public override void Dispose()
     {
         isShuttingDown = true;
         sphereModel?.Dispose();
+        immersionRenderer?.Dispose();
+        noiseTexture?.Dispose();
         base.Dispose();
     }
 
@@ -523,6 +534,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         bufferCameraPos.Sub(cameraShiftX, cameraShiftY, cameraShiftZ);
 
         drawnInstanceFloats = buffer.CustomFloats.Values;
+        drawnInstanceBytes = buffer.CustomBytes.Values;
         for (int particle = 0; particle < quantityDrawn; particle++)
         {
             int slot = particle * SphereParticle.FloatsPerInstance;

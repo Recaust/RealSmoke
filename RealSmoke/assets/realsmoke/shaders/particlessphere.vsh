@@ -19,7 +19,12 @@ uniform float fogDensityIn;
 uniform mat4 projectionMatrix;
 uniform mat4 modelViewMatrix;
 uniform vec3 renderOriginInBlock;
-uniform float immersionCutoffRatio;
+// Measured in puff radii from the puff's centre; set from SphereParticleImmersion, which explains
+// the span and measures the smoke the fade removes so SmokeImmersionRenderer can draw it instead.
+uniform float invisibleWithinRadii;
+uniform float fullyVisibleBeyondRadii;
+// Blocks from the eye beyond which the smoke SmokeImmersionRenderer draws around it hides a puff.
+uniform float puffsHiddenBeyondBlocks;
 
 out vec4 color;
 out vec4 rgbaFog;
@@ -27,14 +32,10 @@ out float fogAmount;
 out float noiseSeed;
 out vec3 puffSurface;
 out vec3 puffRay;
-out vec3 cameraRay;
 out vec3 puffPointInWorld;
 flat out vec3 puffCellOrigin;
 flat out int occlusionMask;
-flat out vec3 puffCentreFromCamera;
-flat out float puffRadius;
 flat out float cameraProximityFade;
-flat out float immersionAmount;
 
 #include vertexflagbits.ash
 #include shadowcoords.vsh
@@ -51,32 +52,11 @@ const int FlagBitsSmokeMustNotRead = WindBitsMask | GlowLevelBitMask;
 // ratio is measured against a radius that can always be divided by.
 const float SmallestDivisibleRadius = 0.0001;
 
-// Measured in puff radii from the puff's centre. Nothing the fragment shader draws as a silhouette
-// describes the puff once the camera is inside it: the front and back surfaces swap, the near plane
-// slices triangles, and the chord is no longer the one being looked through. The puff is faded out
-// before that happens rather than corrected for afterwards. A span this broad is far less
-// noticeable while the camera moves than a tight one, at the cost of thinning puffs that are merely
-// close.
-const float InvisibleWithinRadii = 0.85;
-const float FullyVisibleBeyondRadii = 1.25;
-
-// Where the silhouette ends the immersion fog begins, so the two never draw the same puff at once
-// and no radius leaves it undrawn.
-const float FullyImmersedWithinRadii = 0.45;
+// Puffs thin out over the last stretch before the immersion smoke hides them, so none pops.
+const float HiddenFadeStartsAtShare = 0.7;
 
 // Far enough behind the near plane that every vertex of a puff drawing nothing is clipped away.
 const float BehindNearPlane = -2.0;
-
-// An immersed puff is a screen effect rather than a surface, so its geometry is flattened onto the
-// near plane. The mesh's vertices, projected along the view axis, span a polygon inscribed in a
-// disk of this radius; for the icosahedron that polygon is a hexagon whose own inradius is 0.79 of
-// the disk, and subdividing only rounds it outwards. The screen's corners sit at a radius of
-// sqrt(2), so 2.0 * 0.79 covers every pixel with room to spare.
-const float ImmersionCoverRadius = 2.0;
-
-// OpenGL's near plane in normalized device coordinates. Drawing the fog there keeps it in front of
-// whatever the depth test is holding, so a wall an arm's length away cannot cut it away.
-const float NearestDepth = -1.0;
 
 // Instance positions are relative to the player, not to the camera: CameraMatrixOrigin puts the
 // player at the origin and carries the camera's own displacement from it (the third person
@@ -106,19 +86,6 @@ mat3 tumbleBasis(vec3 axis, float angle)
 	return frame * spin;
 }
 
-// A direction only, leaving the camera towards the given pixel; the caller supplies the origin.
-// The returned ray has a view depth of exactly one block, which lets the fragment shader turn a
-// depth sample into a distance along the ray.
-vec3 rayThroughPixel(vec2 devicePosition)
-{
-	vec3 viewRay = vec3(
-		devicePosition.x / projectionMatrix[0][0],
-		devicePosition.y / projectionMatrix[1][1],
-		-1.0);
-
-	return transpose(mat3(modelViewMatrix)) * viewRay;
-}
-
 void drawPuffSurface(int puffFlags, vec3 camera)
 {
 	mat3 tumble = tumbleBasis(spinAxisAndAngle.xyz, spinAxisAndAngle.w);
@@ -131,7 +98,6 @@ void drawPuffSurface(int puffFlags, vec3 camera)
 	// the unit sphere and the noise field is fixed.
 	puffSurface = normalize(vertexPosition);
 	puffRay = transpose(tumble) * normalize(worldPos.xyz - camera);
-	cameraRay = worldPos.xyz - camera;
 	puffPointInWorld = worldPos.xyz;
 
 	vec4 cameraPos = modelViewMatrix * worldPos;
@@ -141,47 +107,12 @@ void drawPuffSurface(int puffFlags, vec3 camera)
 	calcShadowMapCoords(modelViewMatrix, worldPos);
 }
 
-void drawImmersionCover(int puffFlags)
-{
-	vec2 devicePosition = normalize(vertexPosition).xy * ImmersionCoverRadius;
-
-	puffSurface = vec3(0.0);
-	puffRay = vec3(0.0);
-	cameraRay = rayThroughPixel(devicePosition);
-
-	// The camera is inside the puff, so the screen cover has no surface sitting in any one cell.
-	// Reporting the puff's own cell leaves the clip with nothing to act on.
-	puffPointInWorld = particlePosition;
-
-	gl_Position = vec4(devicePosition, NearestDepth, 1.0);
-
-	// The fog has no surface of its own to be lit or shadowed at, so it takes the lighting of the
-	// puff it fills.
-	vec4 centre = vec4(particlePosition, 1.0);
-	color = baseColor * applyLight(rgbaAmbientIn, rgbaLightIn, puffFlags, modelViewMatrix * centre) * rgbaBlockIn;
-	calcShadowMapCoords(modelViewMatrix, centre);
-}
-
-// Each immersed puff fills the whole screen with fog, so the frame can only afford a few of them.
-// SphereParticleImmersion measures where that budget runs out and sends the ratio it runs out at;
-// puffs past it draw nothing and leave their share of the extinction to the ones that remain.
-float immersionWithinBudget(float cameraDistanceRatio)
-{
-	if (cameraDistanceRatio >= immersionCutoffRatio)
-	{
-		return 0.0;
-	}
-
-	return 1.0 - smoothstep(FullyImmersedWithinRadii, InvisibleWithinRadii, cameraDistanceRatio);
-}
-
-// A puff past the fog budget is also too close to draw a silhouette, so it has nothing to show at
-// all. Clipping it away costs a vertex; leaving it to be discarded costs a screen full of fragments.
+// A puff the eye is inside is left to the world fog SphereParticleSystem applies. Clipping it away
+// costs a vertex; leaving it to be discarded costs a screen full of fragments.
 void drawNothing()
 {
 	puffSurface = vec3(0.0);
 	puffRay = vec3(0.0);
-	cameraRay = vec3(0.0);
 	puffPointInWorld = vec3(0.0);
 	color = vec4(0.0);
 
@@ -196,23 +127,20 @@ void main()
 
 	// Every vertex of an instance shares the centre and the radius, so how the puff is drawn is
 	// settled once for the whole instance rather than interpolated across it.
-	puffRadius = max(scaleAndSeed.x * 0.5, SmallestDivisibleRadius);
+	float puffRadius = max(scaleAndSeed.x * 0.5, SmallestDivisibleRadius);
 
 	occlusionMask = int(scaleAndSeed.z);
 	puffCellOrigin = floor(particlePosition + renderOriginInBlock);
 
 	vec3 camera = cameraPosition();
-	puffCentreFromCamera = particlePosition - camera;
+	float cameraDistance = length(particlePosition - camera);
+	float nearestSurfaceDistance = max(cameraDistance - puffRadius, 0.0);
+	float hiddenByImmersion = smoothstep(puffsHiddenBeyondBlocks * HiddenFadeStartsAtShare,
+		puffsHiddenBeyondBlocks, nearestSurfaceDistance);
 
-	float cameraDistanceRatio = length(puffCentreFromCamera) / puffRadius;
-	cameraProximityFade = smoothstep(InvisibleWithinRadii, FullyVisibleBeyondRadii, cameraDistanceRatio);
-	immersionAmount = immersionWithinBudget(cameraDistanceRatio);
-
-	if (immersionAmount > 0.0)
-	{
-		drawImmersionCover(puffFlags);
-	}
-	else if (cameraProximityFade > 0.0)
+	cameraProximityFade = smoothstep(invisibleWithinRadii, fullyVisibleBeyondRadii, cameraDistance / puffRadius)
+		* (1.0 - hiddenByImmersion);
+	if (cameraProximityFade > 0.0)
 	{
 		drawPuffSurface(puffFlags, camera);
 	}

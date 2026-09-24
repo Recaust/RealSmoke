@@ -3,36 +3,67 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke;
 
-// A puff the camera is inside fills the whole screen with fog in particlessphere.fsh, and a plume
-// puts the camera inside a dozen at once. Only the nearest few are allowed to draw, and the
-// extinction of those is raised to carry the ones that were cut: under Beer's law one layer at n
-// times the optical depth is exactly n identical layers stacked, so the smoke keeps its thickness
-// while the screen is filled a bounded number of times.
+// A puff near the eye fades out and draws nothing. Inside it the silhouette no longer describes it,
+// and just outside it covers the whole screen: a puff 1.25 radii away fills it, one 3 radii away
+// about a tenth of it, and a plume stacks dozens of them, each a full-screen pass of blended
+// writes. The smoke the fade removes is measured here instead, and SmokeImmersionRenderer draws it
+// as one pass. particlessphere.vsh receives both radii as uniforms.
 public static class SphereParticleImmersion
 {
-    public const int MaximumFogLayers = 3;
-    public const float WidestCrowding = 8f;
+    public const float InvisibleWithinRadii = 2f;
+    public const float FullyVisibleBeyondRadii = 3f;
 
-    // Mirrors InvisibleWithinRadii in particlessphere.vsh.
-    public const float InvisibleWithinRadii = 0.85f;
+    // SphereParticle.UpdateBuffers writes four bytes of light, then blue, green, red and alpha.
+    public const int ColourByteOffset = 4;
 
     private const float SmallestDivisibleRadius = 0.0001f;
+    private const float EyeInsideWithinRadii = 1f;
+    private const float FullByte = 255f;
     private const int ViewMatrixLength = 16;
     private const int RightColumn = 0;
     private const int UpColumn = 4;
     private const int ForwardColumn = 8;
     private const int TranslationColumn = 12;
 
-    public readonly struct Crowd
+    public const int FadedPuffCapacity = 32;
+    public const int FloatsPerFadedPuff = 4;
+
+    // Spheres hold centre and radius; tints hold red, green, blue and how much of the puff the
+    // immersion pass draws in place of its faded silhouette.
+    public sealed class FadedPuffs
     {
-        public Crowd(float cutoffRatio, float crowding)
+        public readonly float[] Spheres = new float[FadedPuffCapacity * FloatsPerFadedPuff];
+        public readonly float[] Tints = new float[FadedPuffCapacity * FloatsPerFadedPuff];
+        public int Count { get; internal set; }
+
+        internal void Offer(float[] instanceFloats, int slot, byte[] instanceBytes, int colour, float hiddenShare)
         {
-            CutoffRatio = cutoffRatio;
-            Crowding = crowding;
+            if (!(hiddenShare > 0f)) return;
+
+            int target = Count < FadedPuffCapacity ? Count : FaintestPuff();
+            int offset = target * FloatsPerFadedPuff;
+            if (target == Count) Count++;
+            else if (!(hiddenShare > Tints[offset + 3])) return;
+
+            Spheres[offset] = instanceFloats[slot];
+            Spheres[offset + 1] = instanceFloats[slot + 1];
+            Spheres[offset + 2] = instanceFloats[slot + 2];
+            Spheres[offset + 3] = Math.Max(instanceFloats[slot + 3] * 0.5f, SmallestDivisibleRadius);
+            Tints[offset] = instanceBytes[colour + 2] / FullByte;
+            Tints[offset + 1] = instanceBytes[colour + 1] / FullByte;
+            Tints[offset + 2] = instanceBytes[colour] / FullByte;
+            Tints[offset + 3] = hiddenShare;
         }
 
-        public float CutoffRatio { get; }
-        public float Crowding { get; }
+        private int FaintestPuff()
+        {
+            int faintest = 0;
+            for (int puff = 1; puff < Count; puff++)
+            {
+                if (Tints[puff * FloatsPerFadedPuff + 3] < Tints[faintest * FloatsPerFadedPuff + 3]) faintest = puff;
+            }
+            return faintest;
+        }
     }
 
     // Instance positions are measured from the player, whose displacement from the camera lives
@@ -52,27 +83,38 @@ public static class SphereParticleImmersion
             -ProjectedOnColumn(viewMatrix, ForwardColumn, alongRight, alongUp, alongForward));
     }
 
-    public static Crowd Measure(float[] instanceFloats, int instanceCount, Vec3f camera)
+    // Returns how deep the eye sits inside puffs, and gathers every puff the fade has removed any of
+    // so that the immersion pass can draw it where it is.
+    public static float Measure(float[] instanceFloats, byte[] instanceBytes, int instanceCount, Vec3f camera,
+        FadedPuffs faded)
     {
-        Span<float> nearestRatios = stackalloc float[MaximumFogLayers + 1];
-        nearestRatios.Fill(float.MaxValue);
-
-        int immersedCount = 0;
-        int measurable = MeasurableInstances(instanceFloats, instanceCount);
+        faded.Count = 0;
+        float thicknessAtEye = 0f;
+        int measurable = MeasurableInstances(instanceFloats, instanceBytes, instanceCount);
 
         for (int instance = 0; instance < measurable; instance++)
         {
-            float ratio = DistanceInRadii(instanceFloats, instance * SphereParticle.FloatsPerInstance, camera);
+            int slot = instance * SphereParticle.FloatsPerInstance;
+            float ratio = DistanceInRadii(instanceFloats, slot, camera);
+            if (!(ratio < FullyVisibleBeyondRadii)) continue;
 
-            if (!(ratio < InvisibleWithinRadii)) continue;
+            int colour = instance * SphereParticle.BytesPerInstance + ColourByteOffset;
+            float opacity = instanceBytes[colour + 3] / FullByte;
+            if (!(opacity > 0f)) continue;
 
-            immersedCount++;
-            KeepIfNearer(nearestRatios, ratio);
+            if (ratio < EyeInsideWithinRadii) thicknessAtEye += (EyeInsideWithinRadii - ratio) * opacity;
+            faded.Offer(instanceFloats, slot, instanceBytes, colour, SilhouetteHidden(ratio) * opacity);
         }
 
-        return new Crowd(
-            CutoffAbove(nearestRatios, immersedCount),
-            Math.Clamp(immersedCount / (float)MaximumFogLayers, 1f, WidestCrowding));
+        return thicknessAtEye;
+    }
+
+    private static float SilhouetteHidden(float ratio)
+    {
+        float fade = Math.Clamp(
+            (ratio - InvisibleWithinRadii) / (FullyVisibleBeyondRadii - InvisibleWithinRadii), 0f, 1f);
+
+        return 1f - fade * fade * (3f - 2f * fade);
     }
 
     private static float ProjectedOnColumn(float[] viewMatrix, int column, float x, float y, float z)
@@ -80,11 +122,13 @@ public static class SphereParticleImmersion
         return viewMatrix[column] * x + viewMatrix[column + 1] * y + viewMatrix[column + 2] * z;
     }
 
-    private static int MeasurableInstances(float[] instanceFloats, int instanceCount)
+    private static int MeasurableInstances(float[] instanceFloats, byte[] instanceBytes, int instanceCount)
     {
-        if (instanceFloats == null) return 0;
+        if (instanceFloats == null || instanceBytes == null) return 0;
 
-        return Math.Min(instanceCount, instanceFloats.Length / SphereParticle.FloatsPerInstance);
+        return Math.Min(instanceCount, Math.Min(
+            instanceFloats.Length / SphereParticle.FloatsPerInstance,
+            instanceBytes.Length / SphereParticle.BytesPerInstance));
     }
 
     // A nonsensical centre yields a NaN ratio, which every comparison here rejects.
@@ -98,27 +142,5 @@ public static class SphereParticleImmersion
 
         return MathF.Sqrt(
             fromCameraX * fromCameraX + fromCameraY * fromCameraY + fromCameraZ * fromCameraZ) / radius;
-    }
-
-    private static void KeepIfNearer(Span<float> nearestRatios, float ratio)
-    {
-        for (int place = 0; place < nearestRatios.Length; place++)
-        {
-            if (ratio >= nearestRatios[place]) continue;
-
-            for (int shifted = nearestRatios.Length - 1; shifted > place; shifted--)
-            {
-                nearestRatios[shifted] = nearestRatios[shifted - 1];
-            }
-
-            nearestRatios[place] = ratio;
-            return;
-        }
-    }
-
-    // The puff one place past the budget must not draw, so its ratio admits every nearer puff only.
-    private static float CutoffAbove(Span<float> nearestRatios, int immersedCount)
-    {
-        return immersedCount > MaximumFogLayers ? nearestRatios[MaximumFogLayers] : InvisibleWithinRadii;
     }
 }

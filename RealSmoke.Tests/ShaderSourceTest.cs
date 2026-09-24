@@ -42,22 +42,45 @@ public class ShaderSourceTest
             + $"\"{Tail(source, excessBytes)}\" from its end. {FirstOffender(source)}");
     }
 
-    [Fact]
-    public void Every_locally_declared_shader_uniform_is_bound_by_the_renderer()
-    {
-        string renderer = File.ReadAllText(Path.Combine(RepositoryRoot(),
-            "RealSmoke/src/Client/Particles/SphereParticleSystem.cs"));
-        string shaderDirectory = Path.Combine(RepositoryRoot(), ShaderDirectory);
+    private const string ParticleSources = "RealSmoke/src/Client/Particles/";
+    private const string NoiseTextureBinder = ParticleSources + "SmokeNoiseTexture.cs";
 
-        foreach (string shader in Directory.GetFiles(shaderDirectory, "particlessphere.*sh"))
+    // A uniform the C# never sets holds zero, and one it sets under a misspelled name throws, so each
+    // shader's declarations are checked against the files that bind them.
+    public static IEnumerable<object[]> ShadersAndTheirBinders()
+    {
+        yield return new object[] { "particlessphere", new[] { ParticleSources + "SphereParticleSystem.cs", NoiseTextureBinder } };
+        yield return new object[] { "smokeimmersion", new[] { ParticleSources + "SmokeImmersionRenderer.cs", NoiseTextureBinder } };
+    }
+
+    [Theory]
+    [MemberData(nameof(ShadersAndTheirBinders))]
+    public void Every_locally_declared_shader_uniform_is_bound_by_the_renderer(string shaderName, string[] binders)
+    {
+        StringBuilder binderSource = new StringBuilder();
+        foreach (string binder in binders) binderSource.Append(File.ReadAllText(Path.Combine(RepositoryRoot(), binder)));
+        string[] stages = Directory.GetFiles(Path.Combine(RepositoryRoot(), ShaderDirectory), shaderName + ".*sh");
+
+        Assert.NotEmpty(stages);
+        foreach (string stage in stages)
         {
-            string source = File.ReadAllText(shader);
-            foreach (Match declaration in Regex.Matches(source, @"\buniform\s+\w+\s+(\w+)\s*;"))
+            foreach (Match declaration in Regex.Matches(File.ReadAllText(stage), @"\buniform\s+\w+(?:\[\w+\])?\s+(\w+)\s*;"))
             {
                 string uniform = declaration.Groups[1].Value;
-                Assert.Contains("\"" + uniform + "\"", renderer);
+                Assert.True(binderSource.ToString().Contains("\"" + uniform + "\""),
+                    $"{Path.GetFileName(stage)} declares {uniform}, which none of {string.Join(", ", binders)} binds");
             }
         }
+    }
+
+    [Fact]
+    public void The_immersion_pass_has_room_for_every_faded_puff_the_client_gathers()
+    {
+        string source = File.ReadAllText(Path.Combine(RepositoryRoot(), ShaderDirectory, "smokeimmersion.fsh"));
+        Match capacity = Regex.Match(source, @"\bconst\s+int\s+MaxFadedPuffs\s*=\s*(\d+)\s*;");
+
+        Assert.True(capacity.Success, "smokeimmersion.fsh no longer declares MaxFadedPuffs");
+        Assert.Equal(SphereParticleImmersion.FadedPuffCapacity, int.Parse(capacity.Groups[1].Value));
     }
 
     private static string Tail(string source, int excessBytes)
