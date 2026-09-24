@@ -20,15 +20,65 @@ public class SmokeParcelWireTest
     {
         SmokeParcelReplicationSource source = new SmokeParcelReplicationSource(
             51234.37, 118.62, -20481.11, 0.013, 0.42, -0.027, 23.5f, 18000, 0.62f, 0.08f, 0.21f, true, 14, 110, 121, true);
-        SmokeParcelReplicationRecord current = SmokeParcelReplicationRecord.Create(
-            new SmokeParcelHandle(1837, 12), SmokeParcelReplicationState.From(source));
         DeltaEraRecord previous = DeltaEraRecord.From(1837, 12, source, lifetime: 37.3f);
 
-        long currentBytes = EncodedLength(current);
+        long currentBytes = SmokeParcelRecordCodec.RecordLength;
         long previousBytes = EncodedLength(previous);
         output.WriteLine($"record bytes: current {currentBytes}, delta-era {previousBytes}");
 
         Assert.True(currentBytes < previousBytes);
+    }
+
+    [Fact]
+    public void Every_field_survives_the_record_round_trip()
+    {
+        SmokeParcelHandle handle = new SmokeParcelHandle(1837, 12);
+        SmokeParcelReplicationSource source = new SmokeParcelReplicationSource(
+            51234.37, 118.62, -20481.11, 0.013, 0.42, -0.027, 23.5f, 18000, 0.62f, 0.08f, 0.21f, true, 14, 110, 121, true);
+
+        SmokeParcelReplica replica = RoundTrip(handle, source);
+
+        Assert.Equal(handle, replica.Handle);
+        Assert.Equal(source.PositionX, replica.PositionX);
+        Assert.Equal(source.PositionY, replica.PositionY);
+        Assert.Equal(source.PositionZ, replica.PositionZ);
+        Assert.Equal((float)source.VelocityX, replica.VelocityX);
+        Assert.Equal((float)source.VelocityY, replica.VelocityY);
+        Assert.Equal((float)source.VelocityZ, replica.VelocityZ);
+        Assert.Equal(source.Amount, replica.Amount);
+        Assert.Equal(source.Energy, replica.Energy);
+        Assert.Equal(source.CarbonContent, replica.CarbonContent);
+        Assert.Equal(source.MoistureContent, replica.MoistureContent);
+        Assert.Equal(source.UnburntContent, replica.UnburntContent);
+        Assert.Equal(source.IsOutside, replica.IsOutside);
+        Assert.Equal(source.EnvironmentTemperature, replica.EnvironmentTemperature);
+        Assert.Equal(source.SourceBlockHeight, replica.SourceBlockHeight);
+        Assert.Equal(source.HighestBlockHeightReached, replica.HighestBlockHeightReached);
+        Assert.Equal(source.IsSemiporous, replica.IsSemiporous);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Each_flag_travels_independently(bool isOutside, bool isSemiporous)
+    {
+        SmokeParcelReplica replica = RoundTrip(default, new SmokeParcelReplicationSource(
+            0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, isOutside, isSemiporous: isSemiporous));
+
+        Assert.Equal(isOutside, replica.IsOutside);
+        Assert.Equal(isSemiporous, replica.IsSemiporous);
+    }
+
+    [Fact]
+    public void Non_finite_values_pass_through_unchanged_as_they_did_under_protobuf()
+    {
+        SmokeParcelReplica replica = RoundTrip(default, new SmokeParcelReplicationSource(
+            double.NaN, double.PositiveInfinity, 0, double.NegativeInfinity, 0, 0, float.NaN, 1, 0, 0, 0, false));
+
+        Assert.True(double.IsNaN(replica.PositionX));
+        Assert.True(double.IsPositiveInfinity(replica.PositionY));
+        Assert.True(double.IsNegativeInfinity(replica.VelocityX));
+        Assert.True(float.IsNaN(replica.Amount));
     }
 
     [Fact]
@@ -37,11 +87,11 @@ public class SmokeParcelWireTest
         SmokeParcelReplicationSource source = new SmokeParcelReplicationSource(
             0, 0, 0, 0.0123456789, -3.3333333, 1e-9, 1, 1, 0, 0, 0, false);
 
-        SmokeParcelReplicationState state = RoundTrip(SmokeParcelReplicationState.From(source));
+        SmokeParcelReplica replica = RoundTrip(default, source);
 
-        Assert.Equal(source.VelocityX, state.VelocityX, 1e-7);
-        Assert.Equal(source.VelocityY, state.VelocityY, 1e-6);
-        Assert.Equal(source.VelocityZ, state.VelocityZ, 1e-12);
+        Assert.Equal(source.VelocityX, replica.VelocityX, 1e-7);
+        Assert.Equal(source.VelocityY, replica.VelocityY, 1e-6);
+        Assert.Equal(source.VelocityZ, replica.VelocityZ, 1e-12);
     }
 
     private static long EncodedLength<T>(T message)
@@ -51,12 +101,9 @@ public class SmokeParcelWireTest
         return wire.Length;
     }
 
-    private static SmokeParcelReplicationState RoundTrip(SmokeParcelReplicationState state)
+    private static SmokeParcelReplica RoundTrip(SmokeParcelHandle handle, SmokeParcelReplicationSource source)
     {
-        using MemoryStream wire = new MemoryStream();
-        Serializer.Serialize(wire, state);
-        wire.Position = 0;
-        return Serializer.Deserialize<SmokeParcelReplicationState>(wire);
+        return SmokeParcelRecordCodec.Read(PackedRecords.Pack((handle, source)));
     }
 
     [Theory]
@@ -66,19 +113,19 @@ public class SmokeParcelWireTest
     [InlineData(129)]
     public void Serialized_snapshot_round_trips_every_record_at_packet_boundaries(int recordCount)
     {
+        (SmokeParcelHandle, SmokeParcelReplicationSource)[] records = new (SmokeParcelHandle, SmokeParcelReplicationSource)[recordCount];
+        for (int index = 0; index < recordCount; index++)
+        {
+            records[index] = (new SmokeParcelHandle((uint)index, 1), new SmokeParcelReplicationSource(
+                -index, 2, 3, 4, 5, 6, 7, 8, 0.2f, 0.3f, 0.4f, true, 10, 11, 12, true));
+        }
         SmokeParcelReplicationBatch outgoing = new SmokeParcelReplicationBatch
         {
             Revision = 1,
             PartCount = 1,
-            EffectiveDistance = 200
+            EffectiveDistance = 200,
+            PackedRecords = PackedRecords.Pack(records)
         };
-        for (int index = 0; index < recordCount; index++)
-        {
-            outgoing.Records.Add(SmokeParcelReplicationRecord.Create(
-                new SmokeParcelHandle((uint)index, 1),
-                SmokeParcelReplicationState.From(new SmokeParcelReplicationSource(
-                    -index, 2, 3, 4, 5, 6, 7, 8, 0.2f, 0.3f, 0.4f, true, 10, 11, 12, true))));
-        }
 
         using MemoryStream wire = new MemoryStream();
         Serializer.Serialize(wire, outgoing);
@@ -86,14 +133,15 @@ public class SmokeParcelWireTest
         SmokeParcelReplicationBatch received = Serializer.Deserialize<SmokeParcelReplicationBatch>(wire);
         SmokeParcelReplicaStore replicas = new SmokeParcelReplicaStore();
 
-        Assert.Equal(recordCount, received.Records.Count);
+        List<SmokeParcelReplica> receivedRecords = PackedRecords.Unpack(received);
+        Assert.Equal(recordCount, receivedRecords.Count);
         Assert.True(replicas.TryApply(received));
         List<SmokeParcelReplica> copied = new List<SmokeParcelReplica>();
         replicas.Copy(copied);
         Assert.Equal(recordCount, copied.Count);
         if (recordCount == 0) return;
 
-        SmokeParcelHandle last = received.Records[recordCount - 1].Handle;
+        SmokeParcelHandle last = receivedRecords[recordCount - 1].Handle;
         Assert.True(replicas.TryGet(last, out SmokeParcelReplica replica));
         Assert.Equal(-(recordCount - 1), replica.PositionX);
         Assert.Equal(11, replica.SourceBlockHeight);

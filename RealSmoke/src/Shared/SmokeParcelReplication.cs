@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using ProtoBuf;
 
@@ -16,23 +17,8 @@ public sealed class SmokeParcelReplicationBatch
     [ProtoMember(1)] public uint Revision { get; set; }
     [ProtoMember(4)] public int PartIndex { get; set; }
     [ProtoMember(5)] public int PartCount { get; set; }
-    [ProtoMember(6)] public List<SmokeParcelReplicationRecord> Records { get; set; } = new List<SmokeParcelReplicationRecord>();
     [ProtoMember(7)] public float EffectiveDistance { get; set; }
-}
-
-[ProtoContract]
-public sealed class SmokeParcelReplicationRecord
-{
-    [ProtoMember(1)] public uint SlotId { get; set; }
-    [ProtoMember(2)] public uint Generation { get; set; }
-    [ProtoMember(4)] public SmokeParcelReplicationState State { get; set; }
-
-    public static SmokeParcelReplicationRecord Create(SmokeParcelHandle handle, SmokeParcelReplicationState state)
-    {
-        return new SmokeParcelReplicationRecord { SlotId = handle.SlotId, Generation = handle.Generation, State = state };
-    }
-
-    public SmokeParcelHandle Handle => new SmokeParcelHandle(SlotId, Generation);
+    [ProtoMember(SmokeParcelRecordCodec.PackedRecordsFieldNumber)] public byte[] PackedRecords { get; set; }
 }
 
 [ProtoContract]
@@ -69,38 +55,108 @@ public sealed class SmokeParcelDebugState
     }
 }
 
-[ProtoContract]
-public sealed class SmokeParcelReplicationState
+/// <summary>
+/// Fixed-layout little-endian parcel records, carried as one protobuf bytes field so that neither
+/// side builds an object per record. Velocity travels as float, as it did under protobuf.
+/// </summary>
+public static class SmokeParcelRecordCodec
 {
-    [ProtoMember(1)] public double PositionX { get; set; }
-    [ProtoMember(2)] public double PositionY { get; set; }
-    [ProtoMember(3)] public double PositionZ { get; set; }
-    [ProtoMember(18)] public float VelocityX { get; set; }
-    [ProtoMember(19)] public float VelocityY { get; set; }
-    [ProtoMember(20)] public float VelocityZ { get; set; }
-    [ProtoMember(7)] public float Amount { get; set; }
-    [ProtoMember(8)] public float Energy { get; set; }
-    [ProtoMember(9)] public float CarbonContent { get; set; }
-    [ProtoMember(10)] public float MoistureContent { get; set; }
-    [ProtoMember(11)] public float UnburntContent { get; set; }
-    [ProtoMember(13)] public bool IsOutside { get; set; }
-    [ProtoMember(14)] public float EnvironmentTemperature { get; set; }
-    [ProtoMember(15)] public float SourceBlockHeight { get; set; }
-    [ProtoMember(16)] public int HighestBlockHeightReached { get; set; }
-    [ProtoMember(17)] public bool IsSemiporous { get; set; }
+    public const int PackedRecordsFieldNumber = 8;
+    public const int RecordLength =
+        2 * sizeof(uint) + 3 * sizeof(double) + VelocityComponentCount * sizeof(float)
+        + ScalarFloatCount * sizeof(float) + sizeof(int) + sizeof(byte);
 
-    public static SmokeParcelReplicationState From(in SmokeParcelReplicationSource source)
+    private const int VelocityComponentCount = 3;
+    private const int ScalarFloatCount = 7;
+    private const byte IsOutsideFlag = 1;
+    private const byte IsSemiporousFlag = 2;
+
+    public static bool IsWholeRecords(byte[] packed) => packed == null || packed.Length % RecordLength == 0;
+
+    public static void Write(Span<byte> record, SmokeParcelHandle handle, in SmokeParcelReplicationSource source)
     {
-        return new SmokeParcelReplicationState
-        {
-            PositionX = source.PositionX, PositionY = source.PositionY, PositionZ = source.PositionZ,
-            VelocityX = (float)source.VelocityX, VelocityY = (float)source.VelocityY, VelocityZ = (float)source.VelocityZ,
-            Amount = source.Amount, Energy = source.Energy, CarbonContent = source.CarbonContent,
-            MoistureContent = source.MoistureContent, UnburntContent = source.UnburntContent,
-            IsOutside = source.IsOutside, EnvironmentTemperature = source.EnvironmentTemperature,
-            SourceBlockHeight = source.SourceBlockHeight, HighestBlockHeightReached = source.HighestBlockHeightReached,
-            IsSemiporous = source.IsSemiporous
-        };
+        int offset = 0;
+        WriteUInt32(record, ref offset, handle.SlotId);
+        WriteUInt32(record, ref offset, handle.Generation);
+        WriteDouble(record, ref offset, source.PositionX);
+        WriteDouble(record, ref offset, source.PositionY);
+        WriteDouble(record, ref offset, source.PositionZ);
+        WriteSingle(record, ref offset, (float)source.VelocityX);
+        WriteSingle(record, ref offset, (float)source.VelocityY);
+        WriteSingle(record, ref offset, (float)source.VelocityZ);
+        WriteSingle(record, ref offset, source.Amount);
+        WriteSingle(record, ref offset, source.Energy);
+        WriteSingle(record, ref offset, source.CarbonContent);
+        WriteSingle(record, ref offset, source.MoistureContent);
+        WriteSingle(record, ref offset, source.UnburntContent);
+        WriteSingle(record, ref offset, source.EnvironmentTemperature);
+        WriteSingle(record, ref offset, source.SourceBlockHeight);
+        BinaryPrimitives.WriteInt32LittleEndian(record.Slice(offset), source.HighestBlockHeightReached);
+        offset += sizeof(int);
+        record[offset] = (byte)((source.IsOutside ? IsOutsideFlag : 0) | (source.IsSemiporous ? IsSemiporousFlag : 0));
+    }
+
+    public static SmokeParcelReplica Read(ReadOnlySpan<byte> record)
+    {
+        int offset = 0;
+        SmokeParcelHandle handle = new SmokeParcelHandle(ReadUInt32(record, ref offset), ReadUInt32(record, ref offset));
+        double positionX = ReadDouble(record, ref offset);
+        double positionY = ReadDouble(record, ref offset);
+        double positionZ = ReadDouble(record, ref offset);
+        float velocityX = ReadSingle(record, ref offset);
+        float velocityY = ReadSingle(record, ref offset);
+        float velocityZ = ReadSingle(record, ref offset);
+        float amount = ReadSingle(record, ref offset);
+        float energy = ReadSingle(record, ref offset);
+        float carbonContent = ReadSingle(record, ref offset);
+        float moistureContent = ReadSingle(record, ref offset);
+        float unburntContent = ReadSingle(record, ref offset);
+        float environmentTemperature = ReadSingle(record, ref offset);
+        float sourceBlockHeight = ReadSingle(record, ref offset);
+        int highestBlockHeightReached = BinaryPrimitives.ReadInt32LittleEndian(record.Slice(offset));
+        byte flags = record[offset + sizeof(int)];
+        return new SmokeParcelReplica(positionX, positionY, positionZ, velocityX, velocityY, velocityZ,
+            amount, energy, carbonContent, moistureContent, unburntContent, (flags & IsOutsideFlag) != 0,
+            environmentTemperature, sourceBlockHeight, highestBlockHeightReached, (flags & IsSemiporousFlag) != 0, handle);
+    }
+
+    private static void WriteUInt32(Span<byte> record, ref int offset, uint value)
+    {
+        BinaryPrimitives.WriteUInt32LittleEndian(record.Slice(offset), value);
+        offset += sizeof(uint);
+    }
+
+    private static void WriteDouble(Span<byte> record, ref int offset, double value)
+    {
+        BinaryPrimitives.WriteDoubleLittleEndian(record.Slice(offset), value);
+        offset += sizeof(double);
+    }
+
+    private static void WriteSingle(Span<byte> record, ref int offset, float value)
+    {
+        BinaryPrimitives.WriteSingleLittleEndian(record.Slice(offset), value);
+        offset += sizeof(float);
+    }
+
+    private static uint ReadUInt32(ReadOnlySpan<byte> record, ref int offset)
+    {
+        uint value = BinaryPrimitives.ReadUInt32LittleEndian(record.Slice(offset));
+        offset += sizeof(uint);
+        return value;
+    }
+
+    private static double ReadDouble(ReadOnlySpan<byte> record, ref int offset)
+    {
+        double value = BinaryPrimitives.ReadDoubleLittleEndian(record.Slice(offset));
+        offset += sizeof(double);
+        return value;
+    }
+
+    private static float ReadSingle(ReadOnlySpan<byte> record, ref int offset)
+    {
+        float value = BinaryPrimitives.ReadSingleLittleEndian(record.Slice(offset));
+        offset += sizeof(float);
+        return value;
     }
 }
 
@@ -276,7 +332,7 @@ public sealed class SmokeParcelReplicaStore
         replicas.Clear();
         for (int partIndex = 0; partIndex < pendingPartCount; partIndex++)
         {
-            ApplyRecords(pendingParts[partIndex].Records);
+            ApplyRecords(pendingParts[partIndex].PackedRecords);
         }
 
         Revision = pendingRevision;
@@ -300,23 +356,17 @@ public sealed class SmokeParcelReplicaStore
 
     private static bool IsWellFormed(SmokeParcelReplicationBatch batch)
     {
-        return batch != null && batch.PartCount > 0 && batch.PartIndex >= 0 && batch.PartIndex < batch.PartCount;
+        return batch != null && batch.PartCount > 0 && batch.PartIndex >= 0 && batch.PartIndex < batch.PartCount
+            && SmokeParcelRecordCodec.IsWholeRecords(batch.PackedRecords);
     }
 
-    private void ApplyRecords(List<SmokeParcelReplicationRecord> records)
+    private void ApplyRecords(byte[] packedRecords)
     {
-        if (records == null) return;
-        foreach (SmokeParcelReplicationRecord record in records)
+        if (packedRecords == null) return;
+        for (int offset = 0; offset < packedRecords.Length; offset += SmokeParcelRecordCodec.RecordLength)
         {
-            if (record.State != null) replicas[record.Handle] = ToReplica(record.Handle, record.State);
+            SmokeParcelReplica replica = SmokeParcelRecordCodec.Read(packedRecords.AsSpan(offset, SmokeParcelRecordCodec.RecordLength));
+            replicas[replica.Handle] = replica;
         }
-    }
-
-    private static SmokeParcelReplica ToReplica(SmokeParcelHandle handle, SmokeParcelReplicationState state)
-    {
-        return new SmokeParcelReplica(state.PositionX, state.PositionY, state.PositionZ, state.VelocityX, state.VelocityY,
-            state.VelocityZ, state.Amount, state.Energy, state.CarbonContent, state.MoistureContent, state.UnburntContent,
-            state.IsOutside, state.EnvironmentTemperature,
-            state.SourceBlockHeight, state.HighestBlockHeightReached, state.IsSemiporous, handle);
     }
 }

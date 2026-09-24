@@ -157,10 +157,10 @@ public class SmokeParcelReplicaStoreTest
     {
         SmokeParcelReplicaStore replicas = new SmokeParcelReplicaStore();
         SmokeParcelHandle handle = new SmokeParcelHandle(4, 2);
-        SmokeParcelReplicationState state = SmokeParcelReplicationState.From(
-            new SmokeParcelReplicationSource(1, 2, 3, 0, 0, 0, 20, 9000, 1, 0, 0, true, 18, 4, 12, true));
+        SmokeParcelReplicationSource source =
+            new SmokeParcelReplicationSource(1, 2, 3, 0, 0, 0, 20, 9000, 1, 0, 0, true, 18, 4, 12, true);
 
-        Assert.True(replicas.TryApply(Batch(1, 0, 1, SmokeParcelReplicationRecord.Create(handle, state))));
+        Assert.True(replicas.TryApply(Batch(1, 0, 1, (handle, source))));
 
         Assert.True(replicas.TryGet(handle, out SmokeParcelReplica replica));
         Assert.Equal(handle, replica.Handle);
@@ -168,6 +168,40 @@ public class SmokeParcelReplicaStoreTest
         Assert.Equal(4, replica.SourceBlockHeight);
         Assert.Equal(12, replica.HighestBlockHeightReached);
         Assert.True(replica.IsSemiporous);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void A_truncated_or_overlong_record_buffer_is_rejected(int byteError)
+    {
+        SmokeParcelReplicaStore replicas = new SmokeParcelReplicaStore();
+        SmokeParcelHandle handle = new SmokeParcelHandle(1, 0);
+        Assert.True(replicas.TryApply(Batch(1, 0, 1, Record(handle, 1, 0))));
+        SmokeParcelReplicationBatch malformed = Batch(2, 0, 1, Record(new SmokeParcelHandle(9, 0), 1, 0));
+        malformed.PackedRecords = new byte[malformed.PackedRecords.Length + byteError];
+
+        Assert.False(replicas.TryApply(malformed));
+        Assert.Equal(1u, replicas.Revision);
+        Assert.True(replicas.TryGet(handle, out _));
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(200)]
+    public void A_warmed_revision_decodes_without_allocating(int recordCount)
+    {
+        const int WarmedRecordCount = 200;
+        SmokeParcelReplicaStore replicas = new SmokeParcelReplicaStore();
+        replicas.TryApply(ManyRecordBatch(1, WarmedRecordCount));
+        SmokeParcelReplicationBatch measured = ManyRecordBatch(2, recordCount);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        bool applied = replicas.TryApply(measured);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(applied);
+        Assert.Equal(0, allocated);
     }
 
     [Fact]
@@ -222,21 +256,28 @@ public class SmokeParcelReplicaStoreTest
     }
 
     private static SmokeParcelReplicationBatch Batch(
-        uint revision, int partIndex, int partCount, params SmokeParcelReplicationRecord[] records)
+        uint revision, int partIndex, int partCount, params (SmokeParcelHandle, SmokeParcelReplicationSource)[] records)
     {
         return new SmokeParcelReplicationBatch
         {
             Revision = revision,
             PartIndex = partIndex,
             PartCount = partCount,
-            Records = new List<SmokeParcelReplicationRecord>(records)
+            PackedRecords = PackedRecords.Pack(records)
         };
     }
 
-    private static SmokeParcelReplicationRecord Record(SmokeParcelHandle handle, double positionX, double velocityX)
+    private static (SmokeParcelHandle, SmokeParcelReplicationSource) Record(
+        SmokeParcelHandle handle, double positionX, double velocityX)
     {
-        return SmokeParcelReplicationRecord.Create(handle, SmokeParcelReplicationState.From(
-            new SmokeParcelReplicationSource(positionX, 2, 3, velocityX, 5, 6, 8, 900, 0.4f, 0.2f, 0.1f, true)));
+        return (handle, new SmokeParcelReplicationSource(positionX, 2, 3, velocityX, 5, 6, 8, 900, 0.4f, 0.2f, 0.1f, true));
+    }
+
+    private static SmokeParcelReplicationBatch ManyRecordBatch(uint revision, int recordCount)
+    {
+        (SmokeParcelHandle, SmokeParcelReplicationSource)[] records = new (SmokeParcelHandle, SmokeParcelReplicationSource)[recordCount];
+        for (int index = 0; index < recordCount; index++) records[index] = Record(new SmokeParcelHandle((uint)index, 1), index, 0);
+        return Batch(revision, 0, 1, records);
     }
 
     private static SmokeParcelReplicationSource Source(double positionX)

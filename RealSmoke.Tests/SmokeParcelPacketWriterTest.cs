@@ -24,13 +24,14 @@ public class SmokeParcelPacketWriterTest
         Assert.Equal(0, received.PartIndex);
         Assert.Equal(1, received.PartCount);
         Assert.Equal(EffectiveDistance, received.EffectiveDistance);
-        Assert.Equal(handles, received.Records.ConvertAll(record => record.Handle));
+        List<SmokeParcelReplica> records = PackedRecords.Unpack(received);
+        Assert.Equal(handles, records.ConvertAll(record => record.Handle));
         for (int index = 0; index < handles.Count; index++)
         {
-            SmokeParcelReplicationState expected = SmokeParcelReplicationState.From(sources[index]);
-            SmokeParcelReplicationState actual = received.Records[index].State;
+            SmokeParcelReplicationSource expected = sources[index];
+            SmokeParcelReplica actual = records[index];
             Assert.Equal(expected.PositionX, actual.PositionX);
-            Assert.Equal(expected.VelocityY, actual.VelocityY);
+            Assert.Equal((float)expected.VelocityY, actual.VelocityY);
             Assert.Equal(expected.Amount, actual.Amount);
             Assert.Equal(expected.HighestBlockHeightReached, actual.HighestBlockHeightReached);
             Assert.Equal(expected.IsSemiporous, actual.IsSemiporous);
@@ -64,18 +65,17 @@ public class SmokeParcelPacketWriterTest
         sources[0] = Source(42);
         writer.SyncToPhysicsStep(1);
         writer.Write(2, EffectiveDistance, handles, sources, packets);
-        Assert.NotEqual(42, Decode(packets[0]).Records[0].State.PositionX);
+        Assert.NotEqual(42, PackedRecords.Unpack(Decode(packets[0]))[0].PositionX);
 
         writer.SyncToPhysicsStep(2);
         writer.Write(3, EffectiveDistance, handles, sources, packets);
-        Assert.Equal(42, Decode(packets[0]).Records[0].State.PositionX);
+        Assert.Equal(42, PackedRecords.Unpack(Decode(packets[0]))[0].PositionX);
     }
 
     [Fact]
     public void Parts_stay_within_the_byte_budget_and_carry_every_record_once()
     {
-        int recordBytes = SingleRecordPacketLength() - HeaderLength();
-        SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter(partRecordByteBudget: recordBytes * 3);
+        SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter(partRecordByteBudget: SmokeParcelRecordCodec.RecordLength * 3);
         (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(10);
         List<byte[]> packets = new List<byte[]>();
 
@@ -88,8 +88,9 @@ public class SmokeParcelPacketWriterTest
             SmokeParcelReplicationBatch part = Decode(packets[partIndex]);
             Assert.Equal(partIndex, part.PartIndex);
             Assert.Equal(packets.Count, part.PartCount);
-            Assert.InRange(part.Records.Count, 1, 3);
-            received.AddRange(part.Records.ConvertAll(record => record.Handle));
+            List<SmokeParcelReplica> records = PackedRecords.Unpack(part);
+            Assert.InRange(records.Count, 1, 3);
+            received.AddRange(records.ConvertAll(record => record.Handle));
             Assert.Equal(partIndex == packets.Count - 1, replicas.TryApply(part));
         }
 
@@ -107,7 +108,27 @@ public class SmokeParcelPacketWriterTest
         writer.Write(1, EffectiveDistance, handles, sources, packets);
 
         Assert.Equal(2, packets.Count);
-        Assert.All(packets, packet => Assert.Single(Decode(packet).Records));
+        Assert.All(packets, packet => Assert.Single(PackedRecords.Unpack(Decode(packet))));
+    }
+
+    [Fact]
+    public void Encoding_allocates_only_the_packet_it_returns()
+    {
+        const int SmallRevision = 100;
+        const int LargeRevision = 2 * SmallRevision;
+        const int ArrayRoundingBytes = 16;
+        SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter();
+        (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(LargeRevision);
+        List<byte[]> packets = new List<byte[]>();
+        writer.SyncToPhysicsStep(0);
+        writer.Write(1, EffectiveDistance, handles, sources, packets);
+
+        (long smallAllocated, int smallPacketBytes) = MeasureFreshStep(writer, 1, handles.GetRange(0, SmallRevision),
+            sources.GetRange(0, SmallRevision), packets);
+        (long largeAllocated, int largePacketBytes) = MeasureFreshStep(writer, 2, handles, sources, packets);
+
+        Assert.Single(packets);
+        Assert.InRange(largeAllocated - smallAllocated - (largePacketBytes - smallPacketBytes), -ArrayRoundingBytes, ArrayRoundingBytes);
     }
 
     [Fact]
@@ -144,21 +165,14 @@ public class SmokeParcelPacketWriterTest
         Assert.Throws<ArgumentException>(() => writer.Write(1, EffectiveDistance, handles, sources, new List<byte[]>()));
     }
 
-    private static int SingleRecordPacketLength()
+    private static (long Allocated, int PacketBytes) MeasureFreshStep(SmokeParcelPacketWriter writer, long physicsStep,
+        List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources, List<byte[]> packets)
     {
-        SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter();
-        (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(1);
-        List<byte[]> packets = new List<byte[]>();
-        writer.Write(1, EffectiveDistance, handles, sources, packets);
-        return packets[0].Length;
-    }
-
-    private static int HeaderLength()
-    {
-        SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter();
-        List<byte[]> packets = new List<byte[]>();
-        writer.Write(1, EffectiveDistance, new List<SmokeParcelHandle>(), new List<SmokeParcelReplicationSource>(), packets);
-        return packets[0].Length;
+        writer.SyncToPhysicsStep(physicsStep);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        writer.Write(2, EffectiveDistance, handles, sources, packets);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        return (allocated, packets[0].Length);
     }
 
     private static SmokeParcelReplicationBatch Decode(byte[] packet)
