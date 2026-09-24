@@ -39,6 +39,8 @@ The rule therefore applies in three degrees:
 
 Run the C# tests with `dotnet test RealSmoke.Tests/RealSmoke.Tests.csproj` from the repository
 root, with `VINTAGE_STORY` exported as the mod build already requires. `./build.sh` runs them too.
+In Codex's filesystem sandbox, request escalation for this command immediately: VSTest opens a
+local loopback socket, which the sandbox otherwise rejects.
 
 ## What is worth a test
 

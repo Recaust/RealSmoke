@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace RealSmoke.Tests;
 
@@ -39,6 +40,24 @@ public class ShaderSourceTest
         Assert.True(excessBytes == 0,
             $"{fileName} would reach the driver {excessBytes} byte(s) short, losing "
             + $"\"{Tail(source, excessBytes)}\" from its end. {FirstOffender(source)}");
+    }
+
+    [Fact]
+    public void Every_locally_declared_shader_uniform_is_bound_by_the_renderer()
+    {
+        string renderer = File.ReadAllText(Path.Combine(RepositoryRoot(),
+            "RealSmoke/src/Client/Particles/SphereParticleSystem.cs"));
+        string shaderDirectory = Path.Combine(RepositoryRoot(), ShaderDirectory);
+
+        foreach (string shader in Directory.GetFiles(shaderDirectory, "particlessphere.*sh"))
+        {
+            string source = File.ReadAllText(shader);
+            foreach (Match declaration in Regex.Matches(source, @"\buniform\s+\w+\s+(\w+)\s*;"))
+            {
+                string uniform = declaration.Groups[1].Value;
+                Assert.Contains("\"" + uniform + "\"", renderer);
+            }
+        }
     }
 
     private static string Tail(string source, int excessBytes)

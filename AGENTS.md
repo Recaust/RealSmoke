@@ -172,6 +172,10 @@ dotnet test RealSmoke.Tests/RealSmoke.Tests.csproj
 fails with that as its error message otherwise. `--skipTests=true` turns the test run off in
 `./build.sh`.
 
+In Codex's filesystem sandbox, `dotnet test` needs escalated permission on its first invocation:
+the VSTest host opens a local loopback socket and the sandbox rejects it. Request escalation for the
+test command directly; do not first run it unsandboxed and report the expected socket failure.
+
 **The C# tests cover only what runs without a world.** Thermodynamics, content mixing, the reuse
 pool, drag, block-side selection, the vented-fuel formula and the particle descriptions are
 tested. Everything reached through `OnGameTick` — chunk lookup, block accessors, climate, the

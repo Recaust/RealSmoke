@@ -1,56 +1,78 @@
-using Vintagestory.API.Common;
-using Vintagestory.API.Server;
 using HarmonyLib;
-using System;
-using Vintagestory.API.Common.CommandAbbr;
-using Vintagestory.API.MathTools;
-
 using RealSmoke.Config;
+using RealSmoke.Smoke.Simulation;
 using Vintagestory.API.Client;
-using Vintagestory.API.Common.Entities;
-using Vintagestory.API.Util;
+using Vintagestory.API.Common;
+using Vintagestory.API.Common.CommandAbbr;
+using Vintagestory.API.Server;
 
 namespace RealSmoke;
 
 public class ModSystem : Vintagestory.API.Common.ModSystem
 {
-    private const string harmonyId = "realsmoke";
+    private const string HarmonyId = "realsmoke";
+    private const string ParcelReplicationChannelName = "realsmokeparcels";
+    private const int ConfigPollCadenceMilliseconds = 1000;
+    private const int MinimumCommandRadius = 1;
+    private const int MaximumCommandRadius = 1500;
+    private const int DefaultDespawnRadius = 500;
+    private const int DefaultDebugRadius = 64;
+
     private Harmony harmony;
     private ICoreServerAPI sapi;
+    private ICoreClientAPI capi;
+    private SmokeController smokeController;
+    private IServerNetworkChannel parcelReplicationChannel;
+    private SmokeParcelReplicationService replicationService;
+    private SmokePerformanceCaptureService performanceCapture;
+    private SmokeParcelDebugRenderer debugRenderer;
+
+    public SmokeController SmokeController => smokeController;
 
     public override void StartPre(ICoreAPI api)
     {
         base.StartPre(api);
-        
+
         ConfigManager.EnsureModConfigLoaded(api);
-        
-        api.World.Config.SetBool("RealSmokeEnabled", RealSmokeConfig.Instance.Enabled);
-        SmokeUtils.Init();
-        
-        if (!Harmony.HasAnyPatches(harmonyId))
+        ConfigManager.PublishEnabled(api);
+
+        if (!Harmony.HasAnyPatches(HarmonyId))
         {
-            harmony = new Harmony(harmonyId);
+            harmony = new Harmony(HarmonyId);
             harmony.PatchAll();
         }
     }
-    
+
     public override void Start(ICoreAPI api)
     {
         base.Start(api);
-        
-        api.RegisterEntityBehaviorClass("entitygasphysics", typeof(EntityBehaviorGasPhysics));
-        api.RegisterEntity("EntitySmoke", typeof(EntitySmoke));
-        
+
         api.RegisterEntityBehaviorClass("entityasphyxiate", typeof(EntityBehaviorAsphyxiate));
-        
+
         api.RegisterBlockEntityBehaviorClass("BlockEntityBehaviorRealSmokeEmitter", typeof(BlockEntityBehaviorRealSmokeEmitter));
         api.RegisterBlockEntityBehaviorClass("BlockEntityBehaviorRealGasPump", typeof(BlockEntityBehaviorRealGasPump));
+        api.Network.RegisterChannel(ParcelReplicationChannelName)
+            .RegisterMessageType<SmokeParcelReplicationBatch>()
+            .RegisterMessageType<SmokeParcelDebugBatch>()
+            .RegisterMessageType<SmokeConfigUpdate>();
     }
 
     public override void StartClientSide(ICoreClientAPI api)
     {
         base.StartClientSide(api);
+        capi = api;
         ClientConfigManager.TryToLoadClientConfig(api);
+        SmokeParcelDebugState debugState = new SmokeParcelDebugState();
+        SmokeParcelParticleSpawner particleSpawner = new SmokeParcelParticleSpawner(
+            api, SmokeParcelReplicationService.IntervalSeconds);
+        api.Network.GetChannel(ParcelReplicationChannelName)
+            .SetMessageHandler<SmokeParcelReplicationBatch>(particleSpawner.OnReplicationReceived)
+            .SetMessageHandler<SmokeParcelDebugBatch>(debugState.Apply)
+            .SetMessageHandler<SmokeConfigUpdate>(update => RealSmokeConfig.Instance.Enabled = update.Enabled);
+        debugRenderer = new SmokeParcelDebugRenderer(api, debugState);
+        api.Event.RegisterRenderer(debugRenderer, EnumRenderStage.Opaque, "realsmoke-parcel-debug");
+        api.Event.RegisterGameTickListener(particleSpawner.OnTick, SmokeParcelParticleSpawner.SliceMilliseconds);
+        api.Event.RegisterGameTickListener(_ => ClientConfigManager.PollClientConfig(api), ConfigPollCadenceMilliseconds);
     }
 
     public override void StartServerSide(ICoreServerAPI api)
@@ -58,139 +80,113 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         base.StartServerSide(api);
 
         sapi = api;
+        smokeController = new SmokeController(api);
+        performanceCapture = new SmokePerformanceCaptureService(api, smokeController);
+        parcelReplicationChannel = api.Network.GetChannel(ParcelReplicationChannelName);
+        replicationService = new SmokeParcelReplicationService(api, smokeController, parcelReplicationChannel);
+        api.Event.RegisterGameTickListener(_ =>
+        {
+            if (!ConfigManager.PollModConfig(api)) return;
+            smokeController.SetCapacityLimit(RealSmokeConfig.Instance.MaxSmokeEntities);
+            BroadcastEnabled();
+        }, ConfigPollCadenceMilliseconds);
 
+        RegisterCommands(api);
+    }
+
+    public override void Dispose()
+    {
+        ClientConfigManager.UnloadModClientConfig();
+        ConfigManager.UnloadModConfig();
+        SmokePerformanceInstrumentation.Clear();
+        if (debugRenderer != null) capi?.Event.UnregisterRenderer(debugRenderer, EnumRenderStage.Opaque);
+        smokeController?.Dispose();
+        harmony?.UnpatchAll(HarmonyId);
+        base.Dispose();
+    }
+
+    private void RegisterCommands(ICoreServerAPI api)
+    {
         api.ChatCommands.Create("realsmoke")
             .RequiresPrivilege(Privilege.controlserver)
             .WithDescription("Commands for RealSmoke mod.")
             .BeginSub("disable")
-            .WithDescription("Disables RealSmoke mod temporarily. Smoke will disappear quickly.")
-            .HandleWith((args) =>
+            .WithDescription("Disables RealSmoke temporarily, removing all smoke and pausing smoke emission.")
+            .HandleWith(_ =>
             {
-                RealSmokeConfig.Instance.Enabled = false;
+                SetEnabled(false);
                 return TextCommandResult.Success("RealSmoke temporarily disabled. Persistent changes can be made via the modconfig file.");
             })
             .EndSub()
             .BeginSub("enable")
             .WithDescription("Enables RealSmoke mod.")
-            .HandleWith((args) =>
+            .HandleWith(_ =>
             {
-                RealSmokeConfig.Instance.Enabled = true;
+                SetEnabled(true);
                 return TextCommandResult.Success("RealSmoke temporarily enabled. Persistent changes can be made via the modconfig file.");
             })
             .EndSub()
-            .BeginSub("clear")
-            .WithDescription("Clears legacy smoke blocks from versions 0.6.5 and below.\n" +
-                             "To remove smoke entities spawned by newer versions, use either the disable or despawn commands.\n" +
-                             "Usage: /realsmoke clear [radius] - defaults to 50 blocks around you.")
-            .WithArgs(api.ChatCommands.Parsers.OptionalInt("radius", 50))
-            .RequiresPlayer()
-            .HandleWith((args) =>
-            {
-                var player = args.Caller.Player;
-
-                int radius = args[0] as int? ?? 50;
-                if (radius < 1 || radius > 500)
-                {
-                    return TextCommandResult.Error("Radius must be between 1 and 500 blocks.");
-                }
-
-                var playerPos = player.Entity.Pos.AsBlockPos;
-                int legacy_ClearedCount = Legacy_ClearSmokeInArea(api, playerPos, radius);
-        
-                return TextCommandResult.Success($"Cleared {legacy_ClearedCount} smoke blocks within a {radius} block radius.");
-            })
-            .EndSub()
             .BeginSub("despawn")
-            .WithDescription("Despawns smoke entities. Usage: /realsmoke despawn [radius] - defaults to 500 blocks around you")
-            .WithArgs(api.ChatCommands.Parsers.OptionalInt("radius", 500))
+            .WithDescription($"Despawns smoke. Usage: /realsmoke despawn [radius] - defaults to {DefaultDespawnRadius} blocks around you.")
+            .WithArgs(api.ChatCommands.Parsers.OptionalInt("radius", DefaultDespawnRadius))
             .RequiresPlayer()
-            .HandleWith((args) =>
-            {
-                var player = args.Caller.Player;
-
-                int radius = args[0] as int? ?? 500;
-                if (radius < 1 || radius > 1500)
-                {
-                    return TextCommandResult.Error("Radius must be between 1 and 1500 blocks.");
-                }
-
-                var playerPos = player.Entity.Pos.AsBlockPos;
-                int clearedCount = ClearSmoke(api, playerPos, radius);
-        
-                return TextCommandResult.Success($"Despawned {clearedCount} smoke entities within a {radius} block radius.");
-            })
+            .HandleWith(args => DespawnSmoke(args.Caller.Player, args[0] as int? ?? DefaultDespawnRadius))
+            .EndSub()
+            .BeginSub("debug")
+            .WithDescription("Toggles authoritative parcel markers. Usage: /realsmoke debug [radius]")
+            .WithArgs(api.ChatCommands.Parsers.OptionalInt("radius", DefaultDebugRadius))
+            .RequiresPlayer()
+            .HandleWith(args => ToggleParcelDebug((IServerPlayer)args.Caller.Player, args[0] as int? ?? DefaultDebugRadius))
+            .EndSub()
+            .BeginSub("perf")
+            .WithDescription("Captures RealSmoke performance samples.")
+            .BeginSub("start")
+            .WithDescription("Starts a bounded performance capture. Usage: /realsmoke perf start <name>")
+            .WithArgs(api.ChatCommands.Parsers.Word("name"))
+            .HandleWith(args => performanceCapture.Start(args[0] as string))
+            .EndSub()
+            .BeginSub("mark")
+            .WithDescription("Marks the current capture. Usage: /realsmoke perf mark <name>")
+            .WithArgs(api.ChatCommands.Parsers.Word("name"))
+            .HandleWith(args => performanceCapture.Mark(args[0] as string))
+            .EndSub()
+            .BeginSub("stop")
+            .WithDescription("Stops the capture and writes its result files.")
+            .HandleWith(_ => performanceCapture.Stop())
+            .EndSub()
             .EndSub();
     }
 
-    public override void Dispose()
+    private static bool IsValidCommandRadius(int radius) => radius >= MinimumCommandRadius && radius <= MaximumCommandRadius;
+
+    private static TextCommandResult InvalidRadius() =>
+        TextCommandResult.Error($"Radius must be between {MinimumCommandRadius} and {MaximumCommandRadius} blocks.");
+
+    private TextCommandResult DespawnSmoke(IPlayer player, int radius)
     {
-        if (sapi != null)
-        {
-            sapi.World.LoadedEntities.Foreach(e =>
-            {
-                if (e.Value is EntityGasBase)
-                {
-                    sapi.World.DespawnEntity(e.Value, new EntityDespawnData());
-                }
-            });
-        }
+        if (!IsValidCommandRadius(radius)) return InvalidRadius();
 
-        ClientConfigManager.UnloadModClientConfig();
-        ConfigManager.UnloadModConfig();
-        harmony?.UnpatchAll(harmonyId);
-        base.Dispose();
-    }
-    
-    private int ClearSmoke(ICoreServerAPI api, BlockPos center, int radius)
-    {
-        int clearedCount = 0;
-
-        api.World
-            .GetEntitiesAround(center.ToVec3d(), radius, radius, e => e is EntitySmoke)
-            .Foreach(e =>
-        {
-            ((EntitySmoke) e).Despawn();
-            clearedCount++;
-        });
-
-        return clearedCount;
-    }
-    
-    private int Legacy_ClearSmokeInArea(ICoreServerAPI api, BlockPos center, int radius)
-    {
-        int smokeBlockId = api.World.GetBlock(new AssetLocation("realsmoke:smoke")).BlockId;
-        IBulkBlockAccessor bulk = api.World.BulkBlockAccessor;
-        int clearedCount = 0;
-
-        int minX = center.X - radius;
-        int maxX = center.X + radius;
-        int minZ = center.Z - radius;
-        int maxZ = center.Z + radius;
-        int minY = Math.Max(0, center.Y - radius);
-        int maxY = Math.Min(api.World.BlockAccessor.MapSizeY - 1, center.Y + radius);
-
-        BlockPos pos = new BlockPos(0, 0, 0);
-
-        for (int x = minX; x <= maxX; x++)
-        {
-            for (int z = minZ; z <= maxZ; z++)
-            {
-                for (int y = minY; y <= maxY; y++)
-                {
-                    pos.Set(x, y, z);
-
-                    if (api.World.BlockAccessor.GetBlockId(pos) == smokeBlockId)
-                    {
-                        bulk.SetBlock(0, pos);
-                        clearedCount++;
-                    }
-                }
-            }
-        }
-
-        bulk.Commit();
-
-        return clearedCount;
+        smokeController.DespawnSmoke(player.Entity.Pos.AsBlockPos.ToVec3d(), radius, radius);
+        return TextCommandResult.Success($"Despawned smoke within a {radius} block radius.");
     }
 
+    private TextCommandResult ToggleParcelDebug(IServerPlayer player, int radius)
+    {
+        if (!IsValidCommandRadius(radius)) return InvalidRadius();
+
+        return replicationService.ToggleDebug(player, radius)
+            ? TextCommandResult.Success($"Authoritative parcel markers enabled within {radius} blocks.")
+            : TextCommandResult.Success("Authoritative parcel markers disabled.");
+    }
+
+    private void SetEnabled(bool enabled)
+    {
+        ConfigManager.SetEnabled(sapi, enabled);
+        BroadcastEnabled();
+    }
+
+    private void BroadcastEnabled()
+    {
+        parcelReplicationChannel.BroadcastPacket(new SmokeConfigUpdate { Enabled = RealSmokeConfig.Instance.Enabled });
+    }
 }

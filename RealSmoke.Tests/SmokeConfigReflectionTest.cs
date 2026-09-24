@@ -1,0 +1,106 @@
+using System;
+using RealSmoke;
+
+namespace RealSmoke.Tests;
+
+public class SmokeConfigReflectionTest
+{
+    private sealed class Target
+    {
+        public bool Active { get; set; } = true;
+        public float Temperature = 325.5f;
+        public int Fuel = 3;
+        private bool IsBurning() => Active && Fuel > 0;
+        private void KillFire(bool useFuel) => Fuel = useFuel ? Fuel - 1 : 0;
+    }
+
+    private sealed class FirstCompiledConfig
+    {
+    }
+
+    private sealed class SecondCompiledConfig
+    {
+    }
+
+    [Fact]
+    public void Reflection_getters_read_properties_fields_and_methods_then_observe_changes()
+    {
+        Target target = new Target();
+        Func<bool> active = ReflectionHelper.CreateGetter<bool>(target, "Active");
+        Func<bool> burning = ReflectionHelper.CreateGetter<bool>(target, "IsBurning");
+        Func<float> temperature = ReflectionHelper.CreateGetter<float>(target, "Temperature");
+        Func<int> fuel = ReflectionHelper.CreateGetter<int>(target, "Fuel");
+
+        Assert.True(active());
+        Assert.True(burning());
+        Assert.Equal(325.5f, temperature());
+        Assert.Equal(3, fuel());
+
+        target.Active = false;
+        Assert.False(active());
+        Assert.False(burning());
+        ReflectionHelper.GetMethod(target, "KillFire", new[] { typeof(bool) }).Invoke(target, new object[] { false });
+        Assert.Equal(0, fuel());
+    }
+
+    [Fact]
+    public void Missing_or_wrongly_typed_members_do_not_create_getters()
+    {
+        Target target = new Target();
+
+        Assert.Null(ReflectionHelper.CreateGetter<bool>(target, "Missing"));
+        Assert.Null(ReflectionHelper.CreateGetter<float>(target, "Fuel"));
+        Assert.Null(ReflectionHelper.CreateGetter<int>(target, "Active"));
+        Assert.Null(ReflectionHelper.CreateGetter<int>(null, "Fuel"));
+        Assert.Null(ReflectionHelper.CreateGetter<int>(target, null));
+        Assert.Null(ReflectionHelper.GetMethod(target, "KillFire", Type.EmptyTypes));
+    }
+
+    [Fact]
+    public void Config_cache_reuses_one_compiled_config_for_a_block_code()
+    {
+        int compilations = 0;
+        string key = Guid.NewGuid().ToString();
+        Func<FirstCompiledConfig> compile = () =>
+        {
+            compilations++;
+            return new FirstCompiledConfig();
+        };
+
+        FirstCompiledConfig first = ConfigCache<FirstCompiledConfig>.GetOrCreate(key, compile);
+        FirstCompiledConfig second = ConfigCache<FirstCompiledConfig>.GetOrCreate(key, compile);
+
+        Assert.Same(first, second);
+        Assert.Equal(1, compilations);
+    }
+
+    [Fact]
+    public void One_block_code_can_carry_both_an_emitter_and_a_pump_config()
+    {
+        string key = Guid.NewGuid().ToString();
+
+        ConfigCache<FirstCompiledConfig>.GetOrCreate(key, () => new FirstCompiledConfig());
+
+        Assert.NotNull(ConfigCache<SecondCompiledConfig>.GetOrCreate(key, () => new SecondCompiledConfig()));
+    }
+
+    [Theory]
+    [InlineData(1300f, 383)]
+    [InlineData(600f, 150)]
+    [InlineData(0f, 150)]
+    [InlineData(-400f, 150)]
+    public void Block_temperature_maps_to_a_smoke_temperature_no_cooler_than_the_minimum(
+        float blockTemperature, int expectedSmokeTemperature)
+    {
+        Assert.Equal(expectedSmokeTemperature, SmokeEmitterConfigurator.SmokeTemperature(blockTemperature));
+    }
+
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    public void A_non_finite_block_temperature_yields_the_minimum_smoke_temperature(float blockTemperature)
+    {
+        Assert.Equal(SmokeEmitterConfigurator.SmokeTemperature(0), SmokeEmitterConfigurator.SmokeTemperature(blockTemperature));
+    }
+}

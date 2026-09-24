@@ -80,6 +80,14 @@ class GitListingTest(unittest.TestCase):
         listed = source_tree.listed_paths(self.root)
         self.assertEqual(len(listed), len(set(listed)))
 
+    def test_leaves_out_a_staged_file_deleted_from_the_worktree(self):
+        deleted = self.root / "deleted.py"
+        deleted.write_text("gone = True\n")
+        subprocess.run(["git", "add", "deleted.py"], cwd=self.root, check=True)
+        deleted.unlink()
+
+        self.assertNotIn("deleted.py", source_tree.listed_paths(self.root))
+
 
 class RequireConfiguredTest(unittest.TestCase):
     """A check that silently covers nothing is worse than no check at all."""

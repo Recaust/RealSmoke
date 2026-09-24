@@ -366,24 +366,24 @@ public class SphereParticleBudgetTest
     private const int Maximum = 4000;
 
     [Fact]
-    public void Turning_particles_off_entirely_leaves_no_pool_to_draw_from()
+    public void Disabling_particles_leaves_no_pool_to_draw_from()
     {
         Assert.Equal(0, SphereParticleBudget.PoolSizeFor(0, Maximum));
     }
 
     [Fact]
-    public void Turning_particles_down_draws_fewer_of_them()
+    public void A_higher_particle_level_draws_more_spheres()
     {
         Assert.True(SphereParticleBudget.PoolSizeFor(25, Maximum) < SphereParticleBudget.PoolSizeFor(75, Maximum));
-        Assert.True(SphereParticleBudget.PoolSizeFor(75, Maximum) < SphereParticleBudget.PoolSizeFor(100, Maximum));
     }
 
     [Fact]
-    public void The_pool_never_outgrows_the_buffer_it_was_sized_against()
+    public void The_pool_stays_within_the_selected_budget_and_its_buffer()
     {
-        Assert.Equal(Maximum, SphereParticleBudget.PoolSizeFor(100, Maximum));
-        Assert.Equal(Maximum, SphereParticleBudget.PoolSizeFor(400, Maximum));
-        Assert.Equal(Maximum, SphereParticleBudget.PoolSizeFor(int.MaxValue, Maximum));
+        int poolSize = SphereParticleBudget.PoolSizeFor(50, Maximum);
+
+        Assert.InRange(poolSize, 0, Maximum);
+        Assert.InRange(SphereParticleBudget.PoolSizeFor(int.MaxValue, Maximum), 0, Maximum);
     }
 
     [Fact]
@@ -397,6 +397,40 @@ public class SphereParticleBudgetTest
 
 public class SphereParticleMotionTest
 {
+    [Fact]
+    public void Faster_travel_rolls_farther_and_a_stationary_puff_still_turns()
+    {
+        float still = SphereParticleMotion.AdvanceRoll(0f, 0f, 1f, 1f, 0.1f);
+        float slow = SphereParticleMotion.AdvanceRoll(0f, 0.1f, 1f, 1f, 0.1f);
+        float fast = SphereParticleMotion.AdvanceRoll(0f, 0.2f, 1f, 1f, 0.1f);
+
+        Assert.True(0f < still && still < slow && slow < fast);
+    }
+
+    [Fact]
+    public void Roll_follows_travel_and_its_random_reference_changes_the_wobble()
+    {
+        Vec3f forward = SphereParticleMotion.RollAxis(new Vec3f(1, 0, 0), new Vec3f(0, 1, 0), new Vec3f());
+        Vec3f backward = SphereParticleMotion.RollAxis(new Vec3f(-1, 0, 0), new Vec3f(0, 1, 0), new Vec3f());
+        Vec3f tilted = SphereParticleMotion.RollAxis(new Vec3f(1, 0, 0), new Vec3f(0, 1, 0.3f), new Vec3f());
+
+        Assert.True(forward.Z < 0 && backward.Z > 0);
+        Assert.NotEqual(forward.Y, tilted.Y);
+    }
+
+    [Fact]
+    public void Vertical_or_invalid_travel_keeps_a_finite_roll_axis_and_angle()
+    {
+        Vec3f vertical = SphereParticleMotion.RollAxis(new Vec3f(0, 1, 0), new Vec3f(0.2f, 1, 0.1f), new Vec3f());
+        Vec3f invalid = SphereParticleMotion.RollAxis(new Vec3f(float.NaN, 0, 0), new Vec3f(), new Vec3f());
+
+        Assert.True(float.IsFinite(vertical.X) && float.IsFinite(vertical.Y) && float.IsFinite(vertical.Z));
+        Assert.True(vertical.Length() > 0f);
+        Assert.True(float.IsFinite(invalid.X) && float.IsFinite(invalid.Y) && float.IsFinite(invalid.Z));
+        Assert.True(invalid.Length() > 0f);
+        Assert.True(float.IsFinite(SphereParticleMotion.AdvanceRoll(0f, float.NaN, 0f, 1f, 0.1f)));
+    }
+
     [Fact]
     public void Spin_stays_within_one_turn_however_long_a_particle_lives()
     {

@@ -73,4 +73,7 @@ def listed_paths(root):
     listing = subprocess.run(
         GIT_LISTING, cwd=root, capture_output=True, text=True, check=True
     )
-    return list(dict.fromkeys(listing.stdout.splitlines()))
+    return [
+        path for path in dict.fromkeys(listing.stdout.splitlines())
+        if (root / path).exists()
+    ]

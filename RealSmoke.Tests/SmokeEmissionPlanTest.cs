@@ -1,0 +1,67 @@
+using RealSmoke.Smoke.Simulation;
+
+namespace RealSmoke.Tests;
+
+public class SmokeEmissionPlanTest
+{
+    [Fact]
+    public void Transfers_into_nearby_parcel_before_creating_remainder()
+    {
+        SmokeEmissionPlan plan = SmokeEmissionPlan.Calculate(70, 10, false, 64, 1);
+
+        Assert.Equal(54, plan.TransferAmount);
+        Assert.Equal(16, plan.GetCreatedAmount(0));
+        Assert.Equal(0, plan.RemainingAmount);
+    }
+
+    [Fact]
+    public void Nearby_parcel_can_accept_the_full_offer()
+    {
+        SmokeEmissionPlan plan = SmokeEmissionPlan.Calculate(4, 10, false, 64, 1);
+
+        Assert.Equal(4, plan.TransferAmount);
+        Assert.Equal(0, plan.CreatedParcelCount);
+        Assert.Equal(0, plan.RemainingAmount);
+    }
+
+    [Fact]
+    public void Single_vent_rejects_transfer_above_quarter_cap()
+    {
+        SmokeEmissionPlan plan = SmokeEmissionPlan.Calculate(10, 17, false, 64, 0);
+
+        Assert.Equal(0, plan.AcceptedAmount);
+        Assert.Equal(10, plan.RemainingAmount);
+    }
+
+    [Fact]
+    public void Multi_vent_splits_created_parcels_by_requested_amount()
+    {
+        SmokeEmissionPlan plan = SmokeEmissionPlan.Calculate(25, null, true, 8, 4);
+
+        Assert.Equal(3, plan.CreatedParcelCount);
+        for (int parcelIndex = 0; parcelIndex < plan.CreatedParcelCount; parcelIndex++)
+        {
+            Assert.Equal(8, plan.GetCreatedAmount(parcelIndex));
+        }
+        Assert.Equal(1, plan.RemainingAmount);
+    }
+
+    [Fact]
+    public void Capacity_exhaustion_leaves_only_unaccepted_smoke()
+    {
+        SmokeEmissionPlan plan = SmokeEmissionPlan.Calculate(20, null, true, 8, 1);
+
+        Assert.Equal(8, plan.AcceptedAmount);
+        Assert.Equal(12, plan.RemainingAmount);
+    }
+
+    [Fact]
+    public void Subminimum_remainder_is_reported_but_not_ventable()
+    {
+        SmokeEmissionPlan plan = SmokeEmissionPlan.Calculate(10, null, true, 8, 2);
+
+        Assert.Equal(8, plan.AcceptedAmount);
+        Assert.Equal(2, plan.RemainingAmount);
+        Assert.True(plan.RemainingAmount < SmokeUtils.MinimumVentAmount);
+    }
+}

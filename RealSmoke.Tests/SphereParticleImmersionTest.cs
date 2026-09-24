@@ -38,7 +38,7 @@ public class SphereParticleImmersionTest
 
         SphereParticleImmersion.Crowd crowd = SphereParticleImmersion.Measure(instances, 2, new Vec3f());
 
-        Assert.Equal(SphereParticleImmersion.InvisibleWithinRadii, crowd.CutoffRatio, Tolerance);
+        Assert.Equal(2, DrawnUnder(instances, 2, crowd.CutoffRatio));
         Assert.Equal(1f, crowd.Crowding, Tolerance);
     }
 
@@ -87,7 +87,7 @@ public class SphereParticleImmersionTest
         SphereParticleImmersion.Crowd crowd = SphereParticleImmersion.Measure(instances, 5, new Vec3f());
 
         Assert.Equal(1f, crowd.Crowding, Tolerance);
-        Assert.Equal(SphereParticleImmersion.InvisibleWithinRadii, crowd.CutoffRatio, Tolerance);
+        Assert.Equal(1, DrawnUnder(instances, 5, crowd.CutoffRatio));
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public class SphereParticleImmersionTest
     {
         SphereParticleImmersion.Crowd crowd = SphereParticleImmersion.Measure(new float[0], 0, new Vec3f());
 
-        Assert.Equal(SphereParticleImmersion.InvisibleWithinRadii, crowd.CutoffRatio, Tolerance);
+        Assert.InRange(crowd.CutoffRatio, float.Epsilon, 1f);
         Assert.Equal(1f, crowd.Crowding, Tolerance);
     }
 

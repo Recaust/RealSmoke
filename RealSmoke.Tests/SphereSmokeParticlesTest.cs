@@ -1,6 +1,7 @@
 using System;
 using Vintagestory.API.MathTools;
 using RealSmoke;
+using RealSmoke.Smoke.Simulation;
 
 namespace RealSmoke.Tests;
 
@@ -100,9 +101,13 @@ public class SphereEvolutionTest
     }
 
     [Fact]
-    public void A_sphere_never_grows_past_the_size_that_would_swallow_neighbouring_blocks()
+    public void A_sphere_stops_growing_at_extreme_size_requests()
     {
-        Assert.True(SphereParticleMotion.RadiusAt(5f, 50f, 1f) <= SphereParticleMotion.MaximumRadius);
+        float oversized = SphereParticleMotion.RadiusAt(5f, 50f, 1f);
+        float evenLarger = SphereParticleMotion.RadiusAt(500f, 500f, 1f);
+
+        Assert.True(float.IsFinite(oversized) && oversized > 0f);
+        Assert.Equal(oversized, evenLarger);
     }
 }
 
@@ -376,6 +381,72 @@ public class SphereSmokeCountTest
         Assert.Equal(0, SphereSmokeParticles.SphereCount(-5f, 3f));
         Assert.Equal(0, SphereSmokeParticles.SphereCount(float.NaN, 3f));
         Assert.Equal(0, SphereSmokeParticles.SphereCount(8f, float.NaN));
+    }
+}
+
+public class SmokeSphereSpawnTest
+{
+    private static SmokeParcelReplica Replica(float amount = 32, int highest = 10, bool semiporous = false)
+    {
+        return new SmokeParcelReplica(4, 5, 6, 0, 0, 0, amount, 15000, 1, 0, 0, true,
+            20, 5, highest, semiporous);
+    }
+
+    [Fact]
+    public void Spawn_requests_scatter_and_vary_within_one_parcel()
+    {
+        Random random = new Random(7);
+        SphereParticleSpawn first = SphereSmokeParticles.CreateSpawn(Replica(), random);
+        SphereParticleSpawn second = SphereSmokeParticles.CreateSpawn(Replica(), random);
+
+        Assert.NotEqual(first.Position.X, second.Position.X);
+        Assert.NotEqual(first.Radius, second.Radius);
+        Assert.NotEqual(first.LifeLength, second.LifeLength);
+        Assert.NotEqual(first.PeakOpacity, second.PeakOpacity);
+        Assert.NotEqual(first.RollMultiplier, second.RollMultiplier);
+        Assert.NotEqual(first.RollReferenceAxis.X, second.RollReferenceAxis.X);
+    }
+
+    [Fact]
+    public void Spawn_size_responds_to_amount_and_height_while_semiporous_growth_is_limited()
+    {
+        SphereParticleSpawn thin = SphereSmokeParticles.CreateSpawn(Replica(amount: 4), new Random(7));
+        SphereParticleSpawn thick = SphereSmokeParticles.CreateSpawn(Replica(amount: 64), new Random(7));
+        SphereParticleSpawn high = SphereSmokeParticles.CreateSpawn(Replica(highest: 30), new Random(7));
+        SphereParticleSpawn porous = SphereSmokeParticles.CreateSpawn(Replica(highest: 30, semiporous: true), new Random(7));
+
+        Assert.True(thick.Radius > thin.Radius);
+        Assert.True(high.GrowthRate > thick.GrowthRate);
+        Assert.True(porous.GrowthRate < high.GrowthRate);
+        Assert.True(porous.Buoyancy < high.Buoyancy);
+        Assert.False(SphereSmokeParticles.ShouldSpawnEmbers(isSemiporous: true));
+        Assert.True(SphereSmokeParticles.ShouldSpawnEmbers(isSemiporous: false));
+    }
+
+    [Fact]
+    public void A_new_parcel_spawns_promptly_then_at_the_old_visual_cadence()
+    {
+        float elapsed = SphereSmokeParticles.InitialSpawnElapsed;
+        Assert.True(SphereSmokeParticles.ShouldSpawn(ref elapsed, 0.2f));
+        Assert.False(SphereSmokeParticles.ShouldSpawn(ref elapsed, 0.2f));
+        Assert.False(SphereSmokeParticles.ShouldSpawn(ref elapsed, 0.2f));
+        Assert.False(SphereSmokeParticles.ShouldSpawn(ref elapsed, 0.2f));
+        Assert.True(SphereSmokeParticles.ShouldSpawn(ref elapsed, 0.2f));
+    }
+
+    [Fact]
+    public void Spawn_description_does_not_allocate_a_temporary_motion_vector()
+    {
+        SmokeParcelReplica replica = Replica();
+        Random random = new Random(7);
+        SphereSmokeParticles.CreateSpawn(replica, random);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        SphereParticleSpawn spawn = SphereSmokeParticles.CreateSpawn(replica, random);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(spawn.Position != null && spawn.Velocity != null && spawn.RollReferenceAxis != null);
+        Assert.InRange(allocated, 0, 112);
     }
 }
 

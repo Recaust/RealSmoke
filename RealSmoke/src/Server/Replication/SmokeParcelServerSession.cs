@@ -1,0 +1,54 @@
+using System.Collections.Generic;
+
+namespace RealSmoke.Smoke.Simulation;
+
+public sealed class SmokeParcelServerSession
+{
+    private readonly HashSet<SmokeParcelHandle> sentParcels = new HashSet<SmokeParcelHandle>();
+    private bool hasSentRevision;
+    private int sentEffectiveDistance;
+
+    public uint Revision { get; private set; }
+
+    public void RetainInterest(
+        double centerX,
+        double centerY,
+        double centerZ,
+        double effectiveDistance,
+        List<SmokeParcelHandle> parcels,
+        List<SmokeParcelReplicationSource> states)
+    {
+        for (int parcelIndex = parcels.Count - 1; parcelIndex >= 0; parcelIndex--)
+        {
+            SmokeParcelReplicationSource state = states[parcelIndex];
+            double xDistance = state.PositionX - centerX;
+            double yDistance = state.PositionY - centerY;
+            double zDistance = state.PositionZ - centerZ;
+            double distanceSquared = xDistance * xDistance + yDistance * yDistance + zDistance * zDistance;
+            if (SmokeParcelInterest.Contains(distanceSquared, effectiveDistance, sentParcels.Contains(parcels[parcelIndex])))
+            {
+                continue;
+            }
+
+            parcels.RemoveAt(parcelIndex);
+            states.RemoveAt(parcelIndex);
+        }
+    }
+
+    public bool BeginRevision(List<SmokeParcelHandle> parcels, int effectiveDistance)
+    {
+        bool clientAlreadyEmpty = hasSentRevision && sentParcels.Count == 0 && sentEffectiveDistance == effectiveDistance;
+        if (clientAlreadyEmpty && parcels.Count == 0) return false;
+
+        sentParcels.Clear();
+        for (int parcelIndex = 0; parcelIndex < parcels.Count; parcelIndex++)
+        {
+            sentParcels.Add(parcels[parcelIndex]);
+        }
+
+        Revision++;
+        hasSentRevision = true;
+        sentEffectiveDistance = effectiveDistance;
+        return true;
+    }
+}

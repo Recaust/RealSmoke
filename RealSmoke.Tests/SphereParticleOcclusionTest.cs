@@ -46,7 +46,7 @@ public class SphereParticleOcclusionCellTest
             Assert.True(seen.Add(bit), $"cell {cell[0]},{cell[1]},{cell[2]} reuses bit {bit}");
         }
 
-        Assert.Equal(SphereParticleOcclusion.TrackedCellCount, tracked);
+        Assert.Equal(18, tracked);
     }
 
     [Fact]

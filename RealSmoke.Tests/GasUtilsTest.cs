@@ -1,3 +1,4 @@
+using System;
 using RealSmoke;
 using Vintagestory.API.MathTools;
 
@@ -79,7 +80,7 @@ public class DragTest
     {
         Vec3d motion = new Vec3d(0.4, 0, 0);
 
-        GasUtils.ApplyDrag(ref motion, dragCoefficient: 0.5, deltaTime: 0.1);
+        ApplyDrag(ref motion, dragCoefficient: 0.5, deltaTime: 0.1);
 
         Assert.InRange(motion.X, 0, 0.4);
     }
@@ -89,7 +90,7 @@ public class DragTest
     {
         Vec3d motion = new Vec3d(0.4, -0.2, 0.1);
 
-        GasUtils.ApplyDrag(ref motion, dragCoefficient: 0.9, deltaTime: 1000);
+        ApplyDrag(ref motion, dragCoefficient: 0.9, deltaTime: 1000);
 
         Assert.True(motion.X >= 0, "drag reversed the X direction");
         Assert.True(motion.Y <= 0, "drag reversed the Y direction");
@@ -101,7 +102,7 @@ public class DragTest
     {
         Vec3d motion = new Vec3d(0.4, 0, 0);
 
-        GasUtils.ApplyDrag(ref motion, dragCoefficient: 1, deltaTime: 1000);
+        ApplyDrag(ref motion, dragCoefficient: 1, deltaTime: 1000);
 
         Assert.Equal(0, motion.Length(), Tolerance);
     }
@@ -111,7 +112,7 @@ public class DragTest
     {
         Vec3d motion = new Vec3d(0.3, 0.4, 0);
 
-        GasUtils.ApplyDrag(ref motion, dragCoefficient: 0.5, deltaTime: 0.1);
+        ApplyDrag(ref motion, dragCoefficient: 0.5, deltaTime: 0.1);
 
         Assert.Equal(0.3 / 0.4, motion.X / motion.Y, Tolerance);
     }
@@ -121,7 +122,7 @@ public class DragTest
     {
         Vec3d motion = new Vec3d(0, 0, 0);
 
-        GasUtils.ApplyDrag(ref motion, dragCoefficient: 0.5, deltaTime: 0.1);
+        ApplyDrag(ref motion, dragCoefficient: 0.5, deltaTime: 0.1);
 
         Assert.False(double.IsNaN(motion.X) || double.IsNaN(motion.Y) || double.IsNaN(motion.Z));
         Assert.Equal(0, motion.Length(), Tolerance);
@@ -132,8 +133,48 @@ public class DragTest
     {
         Vec3d motion = new Vec3d(0.4, 0, 0);
 
-        GasUtils.ApplyDrag(ref motion, dragCoefficient: 0, deltaTime: 0.1);
+        ApplyDrag(ref motion, dragCoefficient: 0, deltaTime: 0.1);
 
         Assert.Equal(0.4, motion.X, Tolerance);
+    }
+
+    [Fact]
+    public void The_component_overload_allocates_no_garbage()
+    {
+        double x = 0.4;
+        double y = 0;
+        double z = 0;
+        GasUtils.ApplyDrag(ref x, ref y, ref z, dragCoefficient: 0.5, deltaTime: 0.1);
+
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        GasUtils.ApplyDrag(ref x, ref y, ref z, dragCoefficient: 0.5, deltaTime: 0.1);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        Assert.Equal(0, allocated);
+    }
+
+    [Theory]
+    [InlineData("east", "north", "east")]
+    [InlineData(null, "north", "north")]
+    [InlineData(null, "s", "south")]
+    public void Facing_prefers_the_side_variant_and_falls_back_to_the_orientation_initial(
+        string side, string orientation, string expected)
+    {
+        Assert.Equal(expected, GasUtils.FacingFromVariants(side, orientation)?.Code);
+    }
+
+    [Fact]
+    public void A_block_with_neither_variant_has_no_facing()
+    {
+        Assert.Null(GasUtils.FacingFromVariants(null, null));
+    }
+
+    private static void ApplyDrag(ref Vec3d motion, double dragCoefficient, double deltaTime)
+    {
+        double x = motion.X;
+        double y = motion.Y;
+        double z = motion.Z;
+        GasUtils.ApplyDrag(ref x, ref y, ref z, dragCoefficient, deltaTime);
+        motion = new Vec3d(x, y, z);
     }
 }

@@ -358,10 +358,11 @@ is indistinguishable from dead code.
 
 **Status:** reference
 
-The scarce resource is live entity count, followed by per-tick work on the server. Design choices
-should be read against that: merging, dissipation, pooling, the global cap, the player-proximity
-skip and the cached chimney search all exist to spend fewer entity-ticks, and none of them should
-be removed without a replacement for the budget they enforce.
+The scarce resource is live parcel count, followed by per-step world access and client bandwidth.
+The packed store and one-block spatial index bound work to existing parcels; environment readings are
+shared by parcels in the same block for one step, structural mutations share one maintenance pass, and
+per-client replication sends only changed interest state. Merging, dissipation and the global cap remain
+the hard bounds and should not be removed without a replacement.
 
 Rendering is the client's problem and is deliberately decoupled, so particle count can be tuned
 without touching the simulation.
@@ -370,19 +371,19 @@ without touching the simulation.
 
 **Status:** reference
 
-Simulation is server-side. The client sees entities and draws particles for them. Configuration
-is loaded on the server and mirrored into world config so the client can read the server's
-values; the one genuinely client-owned setting is smoke thickness, which is a preference rather
-than a rule.
+Simulation is server-side. The client receives revisioned parcel deltas and draws particles from a
+visual replica store; it does not receive smoke entities. The server transmits the effective interest
+distance, which the client also uses for render culling and nearest-first queue admission. Smoke
+thickness remains the one client-owned preference.
 
 ### 3.5 What is tested, and what cannot be
 
 **Status:** implemented
 
-`RealSmoke.Tests/` exists and runs as part of the build. It covers the logic that survives
-outside a running world: the thermodynamics on `EntityGasBase`, the content mixing on
-`EntitySmoke`, the reuse pool, the drag curve, which side of a block gas enters through, the
-vented-fuel formula, and the shape of the particle descriptions.
+`RealSmoke.Tests/` exists and runs as part of the build. It covers the logic that survives outside a
+running world: packed parcel operations, spatial queries and deferred maintenance, per-step environment
+caching, replication revisions/deltas/interest, allocation gates, gas-side selection, vented-fuel
+arithmetic and particle descriptions.
 
 Most of the mod is still not covered, and the reason is structural rather than neglectful.
 Anything reached through `OnGameTick` needs a world: chunk lookup, block accessors, climate,
