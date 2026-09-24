@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using RealSmoke.Smoke.Simulation;
 
 namespace RealSmoke.Tests;
@@ -5,7 +8,7 @@ namespace RealSmoke.Tests;
 public class SmokeEnvironmentSampleTest
 {
     [Fact]
-    public void Cache_reuses_a_block_only_within_one_step()
+    public void Cache_reuses_a_block_within_one_step()
     {
         int engineSamples = 0;
         SmokeEnvironmentCache cache = new SmokeEnvironmentCache((x, y, z) =>
@@ -24,13 +27,103 @@ public class SmokeEnvironmentSampleTest
         Assert.Equal(1, cache.Hits);
         Assert.Equal(2, cache.Misses);
         Assert.Equal(2, engineSamples);
+    }
 
+    [Fact]
+    public void A_block_is_resampled_exactly_once_per_lifetime()
+    {
+        int engineSamples = 0;
+        SmokeEnvironmentCache cache = new SmokeEnvironmentCache((x, y, z) =>
+        {
+            engineSamples++;
+            return new SmokeEnvironmentSample(0, 0, 0, false);
+        });
+        List<int> resampleSteps = new List<int>();
+
+        for (int step = 0; step < 3 * SmokeEnvironmentCache.LifetimeSteps; step++)
+        {
+            int samplesBefore = engineSamples;
+            cache.BeginStep();
+            cache.Sample(7, 64, -3);
+            if (engineSamples > samplesBefore) resampleSteps.Add(step);
+        }
+
+        Assert.Equal(0, resampleSteps[0]);
+        Assert.InRange(resampleSteps[1], 1, SmokeEnvironmentCache.LifetimeSteps);
+        for (int i = 2; i < resampleSteps.Count; i++)
+        {
+            Assert.Equal(SmokeEnvironmentCache.LifetimeSteps, resampleSteps[i] - resampleSteps[i - 1]);
+        }
+    }
+
+    [Fact]
+    public void Neighbouring_blocks_expire_on_different_steps()
+    {
+        const int GridWidth = 10;
+        SmokeEnvironmentCache cache = new SmokeEnvironmentCache((x, y, z) => new SmokeEnvironmentSample(0, 0, 0, false));
+        int[] missesByStep = new int[SmokeEnvironmentCache.LifetimeSteps];
+
+        for (int step = 0; step <= SmokeEnvironmentCache.LifetimeSteps; step++)
+        {
+            cache.BeginStep();
+            SampleGrid(cache, GridWidth);
+            if (step > 0) missesByStep[step - 1] = cache.Misses;
+        }
+
+        int blockCount = GridWidth * GridWidth * GridWidth;
+        int evenShare = blockCount / SmokeEnvironmentCache.LifetimeSteps;
+        Assert.Equal(blockCount, missesByStep.Sum());
+        Assert.All(missesByStep, misses => Assert.InRange(misses, evenShare / 2, evenShare * 2));
+    }
+
+    [Fact]
+    public void A_block_that_is_no_longer_read_is_evicted_within_one_lifetime()
+    {
+        SmokeEnvironmentCache cache = new SmokeEnvironmentCache((x, y, z) => new SmokeEnvironmentSample(0, 0, 0, false));
         cache.BeginStep();
-        cache.Sample(1.1, 2.2, 3.3);
+        cache.Sample(1, 1, 1);
+        cache.Sample(2, 2, 2);
 
-        Assert.Equal(0, cache.Hits);
-        Assert.Equal(1, cache.Misses);
-        Assert.Equal(3, engineSamples);
+        for (int step = 0; step < SmokeEnvironmentCache.LifetimeSteps; step++)
+        {
+            cache.BeginStep();
+            cache.Sample(2, 2, 2);
+        }
+
+        Assert.Equal(1, cache.CachedBlockCount);
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(12)]
+    public void A_warmed_lifetime_of_steps_allocates_nothing(int gridWidth)
+    {
+        SmokeEnvironmentCache cache = new SmokeEnvironmentCache((x, y, z) => new SmokeEnvironmentSample(0, 0, 0, false));
+        for (int step = 0; step < 2 * SmokeEnvironmentCache.LifetimeSteps; step++)
+        {
+            cache.BeginStep();
+            SampleGrid(cache, gridWidth);
+        }
+
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int step = 0; step < SmokeEnvironmentCache.LifetimeSteps; step++)
+        {
+            cache.BeginStep();
+            SampleGrid(cache, gridWidth);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        Assert.Equal(0, allocated);
+    }
+
+    private static void SampleGrid(SmokeEnvironmentCache cache, int gridWidth)
+    {
+        for (int x = 0; x < gridWidth; x++)
+        for (int y = 0; y < gridWidth; y++)
+        for (int z = 0; z < gridWidth; z++)
+        {
+            cache.Sample(x + 0.5, y + 0.5, z + 0.5);
+        }
     }
 
     [Fact]

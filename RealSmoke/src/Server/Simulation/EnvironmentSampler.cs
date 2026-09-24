@@ -58,6 +58,9 @@ public sealed class EnvironmentSampler
 
     private readonly IBlockAccessor blockAccessor;
     private readonly BlockPos blockPositionScratch = new BlockPos(0);
+    private readonly BlockPos rainfallProbeScratch = new BlockPos(0);
+    private readonly Vec3d windProbeScratch = new Vec3d();
+    private readonly RainfallSearch rainfallSearch;
     private readonly SmokeEnvironmentCache cache;
     private readonly SmokeWindCache windCache;
 
@@ -65,6 +68,7 @@ public sealed class EnvironmentSampler
     {
         this.blockAccessor = blockAccessor ?? throw new ArgumentNullException(nameof(blockAccessor));
         cache = new SmokeEnvironmentCache(SampleBlock);
+        rainfallSearch = new RainfallSearch(IsPassableForRainfall, blockAccessor.GetRainMapHeightAt);
         windCache = new SmokeWindCache(SampleWind);
     }
 
@@ -89,12 +93,12 @@ public sealed class EnvironmentSampler
 
         ClimateCondition climate = blockAccessor.GetClimateAt(blockPosition);
         float temperature = climate == null ? float.NaN : climate.Temperature;
-        int distanceToRainfall = blockAccessor.GetDistanceToRainFall(
-            blockPosition,
+        int distanceToRainfall = rainfallSearch.DistanceToRainfall(
+            x, y, z,
             RainfallSearchHorizontalDistance,
             RainfallSearchVerticalDistance);
-        int dissipationRainfallDistance = blockAccessor.GetDistanceToRainFall(
-            blockPosition,
+        int dissipationRainfallDistance = rainfallSearch.DistanceToRainfall(
+            x, y, z,
             DissipationRainfallSearchHorizontalDistance,
             DissipationRainfallSearchVerticalDistance);
         (double windX, double windZ) = distanceToRainfall < SmokeEnvironmentSample.WindExposureDistance
@@ -106,8 +110,20 @@ public sealed class EnvironmentSampler
 
     private (double X, double Z) SampleWind(int x, int y, int z)
     {
-        Vec3d windSpeed = blockAccessor.GetWindSpeedAt(blockPositionScratch.Set(x, y, z));
+        Vec3d windSpeed = blockAccessor.GetWindSpeedAt(windProbeScratch.Set(x, y, z));
         return windSpeed == null ? (0, 0) : (windSpeed.X, windSpeed.Z);
+    }
+
+    private bool IsPassableForRainfall(int x, int y, int z, int enteredFaceIndex)
+    {
+        BlockPos probe = rainfallProbeScratch.Set(x, y, z);
+        Block block = blockAccessor.GetBlock(probe);
+        BlockFacing entered = BlockFacing.ALLFACES[enteredFaceIndex];
+        BlockFacing opposite = entered.Opposite;
+        return !block.SideSolid[entered.Index]
+            && !block.SideSolid[opposite.Index]
+            && block.GetRetention(probe, entered, EnumRetentionType.Sound) == 0
+            && block.GetRetention(probe, opposite, EnumRetentionType.Sound) == 0;
     }
 
 }
@@ -143,23 +159,39 @@ public sealed class SmokeWindCache
     }
 }
 
+/// <summary>
+/// Rainfall distance and temperature change with blocks and weather, not with the physics step, so
+/// a sample is kept for up to one lifetime. Blocks are split into cohorts by a coordinate hash and
+/// one cohort expires per step, which spreads the engine reads evenly instead of in one spike.
+/// </summary>
 public sealed class SmokeEnvironmentCache
 {
+    private const int SampleLifetimeMilliseconds = 1000;
+    internal const int LifetimeSteps = SampleLifetimeMilliseconds / SmokeController.PhysicsStepMilliseconds;
+    private const int CohortHashPrimeX = 73856093;
+    private const int CohortHashPrimeY = 19349663;
+    private const int CohortHashPrimeZ = 83492791;
+
     private readonly System.Func<int, int, int, SmokeEnvironmentSample> sampleBlock;
     private readonly Dictionary<(int X, int Y, int Z), SmokeEnvironmentSample> samples =
         new Dictionary<(int X, int Y, int Z), SmokeEnvironmentSample>();
+    private readonly List<(int X, int Y, int Z)>[] blocksByCohort = new List<(int X, int Y, int Z)>[LifetimeSteps];
+    private long stepIndex = -1;
 
     public SmokeEnvironmentCache(System.Func<int, int, int, SmokeEnvironmentSample> sampleBlock)
     {
         this.sampleBlock = sampleBlock ?? throw new ArgumentNullException(nameof(sampleBlock));
+        for (int cohort = 0; cohort < LifetimeSteps; cohort++) blocksByCohort[cohort] = new List<(int X, int Y, int Z)>();
     }
 
     public int Hits { get; private set; }
     public int Misses { get; private set; }
+    public int CachedBlockCount => samples.Count;
 
     public void BeginStep()
     {
-        samples.Clear();
+        stepIndex++;
+        ExpireCohort(blocksByCohort[stepIndex % LifetimeSteps]);
         Hits = 0;
         Misses = 0;
     }
@@ -178,6 +210,19 @@ public sealed class SmokeEnvironmentCache
         Misses++;
         sample = sampleBlock(block.X, block.Y, block.Z);
         samples.Add(block, sample);
+        blocksByCohort[CohortOf(block)].Add(block);
         return sample;
+    }
+
+    private void ExpireCohort(List<(int X, int Y, int Z)> cohortBlocks)
+    {
+        foreach ((int X, int Y, int Z) block in cohortBlocks) samples.Remove(block);
+        cohortBlocks.Clear();
+    }
+
+    private static int CohortOf((int X, int Y, int Z) block)
+    {
+        uint hash = unchecked((uint)(block.X * CohortHashPrimeX ^ block.Y * CohortHashPrimeY ^ block.Z * CohortHashPrimeZ));
+        return (int)(hash % LifetimeSteps);
     }
 }
