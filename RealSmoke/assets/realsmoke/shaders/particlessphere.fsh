@@ -2,6 +2,7 @@
 #extension GL_ARB_explicit_attrib_location: enable
 
 in vec4 color;
+flat in vec4 highlightColor;
 in vec4 rgbaFog;
 in float fogAmount;
 in float glowLevel;
@@ -32,6 +33,31 @@ const int FurthestTrackedCell = 1;
 const float SeedFieldSpacing = 37.0;
 const float ShapeDriftRate = 4.0;
 const float Extinction = 3.5;
+
+// Steam condenses and tar thins where a plume mixes with the air around it, so the pale matter is
+// laid into the puff's wispy, low-density edges and the soot keeps to its dense core.
+const float PaleFromWispiness = 0.55;
+const float PaleFromRim = 0.35;
+const float PaleFromEdgeDetail = 0.3;
+const float PaleAbsentAbove = 1.1;
+const float PaleEverywhereBelow = -0.1;
+const float PaleEdgeSoftness = 0.12;
+const float NoPaleShare = 0.004;
+const float AllPaleShare = 0.996;
+
+// Tar and steam scatter, so they catch the light on top.
+const float PaleTopHighlight = 0.22;
+
+// Soot billows in crisp, dense lobes with dark creases between them; the pale matter is softer and
+// thinner, so a sooty puff keeps its definition and its pale wisps read as haze around it.
+const float SootEdgeSharpening = 0.45;
+const float SootStructureFrom = 0.40;
+const float SootStructureTo = 0.60;
+const float SootThinnestDensity = 0.12;
+const float PaleThinnestDensity = 0.24;
+const float PaleOpacityShare = 0.5;
+const float SootCreaseShade = 0.55;
+const float PaleCreaseShade = 0.72;
 
 const float FadeStartsAtDegrees = 50.0;
 const float FullyTransparentAtDegrees = 60.0;
@@ -205,6 +231,31 @@ vec3 seedOffset
 }
 
 
+float paleMask(float internalStructure, float normalizedRadius, float edgeDetail)
+{
+	float paleShare = highlightColor.a;
+
+	if (paleShare <= NoPaleShare)
+	{
+		return 0.0;
+	}
+
+	if (paleShare >= AllPaleShare)
+	{
+		return 1.0;
+	}
+
+	float wispiness =
+	(1.0 - internalStructure) * PaleFromWispiness +
+	normalizedRadius * PaleFromRim +
+	(edgeDetail - 0.5) * PaleFromEdgeDetail;
+
+	float threshold = mix(PaleAbsentAbove, PaleEverywhereBelow, paleShare);
+
+	return smoothstep(threshold - PaleEdgeSoftness, threshold + PaleEdgeSoftness, wispiness);
+}
+
+
 void emit(vec4 shadedColor)
 {
 	vec4 outColor;
@@ -337,7 +388,7 @@ void drawPuffSurface()
 	shapePosition * 2.40 +
 	vec3(7.3, 29.1, 53.7)
 	)
-	);
+	) * mix(SootEdgeSharpening, 1.0, highlightColor.a);
 
 	float shapeMask =
 	1.0 -
@@ -376,13 +427,24 @@ void drawPuffSurface()
 	internalNoise + centralCohesion
 	);
 
+	float pale = paleMask(internalStructure, normalizedRadius, edgeDetail);
+
+	float sootStructure = smoothstep(
+	SootStructureFrom,
+	SootStructureTo,
+	internalNoise + centralCohesion
+	);
+
+	float structure = mix(sootStructure, internalStructure, pale);
+
 	float density =
 	shapeMask *
 	mix(
-	0.24,
+	mix(SootThinnestDensity, PaleThinnestDensity, pale),
 	1.0,
-	internalStructure
-	);
+	structure
+	) *
+	mix(1.0, PaleOpacityShare, pale);
 
 	// Analytical approximation of the viewing chord through a sphere. It
 	// approaches zero toward the silhouette without performing ray marching.
@@ -426,8 +488,8 @@ void drawPuffSurface()
 
 	float densityShade = mix(
 	1.07,
-	0.72,
-	internalStructure
+	mix(SootCreaseShade, PaleCreaseShade, pale),
+	structure
 	);
 
 	float lighting = clamp(
@@ -442,11 +504,16 @@ void drawPuffSurface()
 	1.0
 	);
 
-	vec4 shadedColor =
-	color;
+	vec4 shadedColor = vec4(
+	mix(color.rgb, highlightColor.rgb, pale),
+	color.a
+	);
+
+	float paleLighting = lighting *
+	(1.0 + PaleTopHighlight * smoothstep(0.0, 0.8, projectedPosition.y));
 
 	shadedColor.rgb *= mix(
-	lighting,
+	mix(lighting, paleLighting, pale),
 	1.0,
 	glowFraction
 	);

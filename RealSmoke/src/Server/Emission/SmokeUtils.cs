@@ -19,9 +19,15 @@ public static class SmokeUtils
     private const int MultiVentHoldBackMinimumVents = 4;
     private const int SingleVentBacklogTicks = 6;
     private const int MultiVentBacklogTicks = 24;
-    private const int ContentTemperatureWeight = 3;
-    private const float FullCarbonWeightedTemperature = 1750;
-    private const float MoisturePerWeightedDegreeBelowFullCarbon = 0.0002f;
+    // Smouldering fuel gives off mostly water; a flaming fire is sootiest; a fierce one burns clean.
+    private const float WettestMoisture = 0.8f;
+    private const float FuelDriedTemperature = 700;
+    private const float SootOnsetTemperature = 250;
+    private const float SootiestTemperature = 800;
+    private const float SootiestCarbon = 0.9f;
+    private const float CleanBurnTemperature = 1400;
+    private const float CleanBurnCarbon = 0.25f;
+    private const float FullestCombustion = 0.8f;
     private const double MultiVentScatter = 0.9;
     private const double HalfBlock = 0.5;
     private const double VentHeightBelowTarget = 0.35;
@@ -42,12 +48,16 @@ public static class SmokeUtils
 
     public static SmokeContent ContentAtTemperature(int smokeTemperature)
     {
-        long weightedTemperature = (long)smokeTemperature * ContentTemperatureWeight;
-        float carbon = GameMath.Clamp(weightedTemperature / FullCarbonWeightedTemperature, 0, 1);
-        float moisture = GameMath.Clamp(
-            (FullCarbonWeightedTemperature - weightedTemperature) * MoisturePerWeightedDegreeBelowFullCarbon, 0, 1);
-        return new SmokeContent(carbon, moisture, CalculateUnburntContent(carbon, moisture));
+        float moisture = WettestMoisture * (1 - Progress(smokeTemperature, 0, FuelDriedTemperature));
+        float carbon = smokeTemperature <= SootiestTemperature
+            ? SootiestCarbon * Progress(smokeTemperature, SootOnsetTemperature, SootiestTemperature)
+            : GameMath.Lerp(SootiestCarbon, CleanBurnCarbon,
+                Progress(smokeTemperature, SootiestTemperature, CleanBurnTemperature));
+        float combustion = FullestCombustion * Progress(smokeTemperature, SootiestTemperature, CleanBurnTemperature);
+        return new SmokeContent(carbon, moisture, CalculateUnburntContent(carbon, moisture) * (1 - combustion));
     }
+
+    private static float Progress(float value, float from, float to) => GameMath.Clamp((value - from) / (to - from), 0, 1);
 
     public static bool IsSmallEmitter(int baseSmokeProduction) => baseSmokeProduction <= SmallEmitterMaximumProduction;
 

@@ -11,6 +11,7 @@ layout (location = 5) in vec3 scaleAndSeed;			// Per instance: x = diameter, y =
 layout (location = 6) in vec4 spinAxisAndAngle;		// Per instance: xyz = tumble axis, w = tumble angle
 layout (location = 7) in vec4 rgbaLightIn;			// Per instance
 layout (location = 8) in vec4 rgbaBlockIn;			// Per instance
+layout (location = 9) in vec4 rgbaHighlightIn;		// Per instance: rgb = pale tar and steam colour, a = its share of the puff
 
 uniform vec4 rgbaFogIn;
 uniform vec3 rgbaAmbientIn;
@@ -27,6 +28,7 @@ uniform float fullyVisibleBeyondRadii;
 uniform float puffsHiddenBeyondBlocks;
 
 out vec4 color;
+flat out vec4 highlightColor;
 out vec4 rgbaFog;
 out float fogAmount;
 out float noiseSeed;
@@ -103,7 +105,9 @@ void drawPuffSurface(int puffFlags, vec3 camera)
 	vec4 cameraPos = modelViewMatrix * worldPos;
 	gl_Position = projectionMatrix * cameraPos;
 
-	color = baseColor * applyLight(rgbaAmbientIn, rgbaLightIn, puffFlags, cameraPos) * rgbaBlockIn;
+	vec4 light = baseColor * applyLight(rgbaAmbientIn, rgbaLightIn, puffFlags, cameraPos);
+	color = light * rgbaBlockIn;
+	highlightColor = vec4(light.rgb * rgbaHighlightIn.rgb, rgbaHighlightIn.a);
 	calcShadowMapCoords(modelViewMatrix, worldPos);
 }
 
@@ -115,6 +119,7 @@ void drawNothing()
 	puffRay = vec3(0.0);
 	puffPointInWorld = vec3(0.0);
 	color = vec4(0.0);
+	highlightColor = vec4(0.0);
 
 	gl_Position = vec4(0.0, 0.0, BehindNearPlane, 1.0);
 }

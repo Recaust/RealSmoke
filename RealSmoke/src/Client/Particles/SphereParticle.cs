@@ -8,14 +8,16 @@ namespace RealSmoke;
 public class SphereParticle : ParticleBase
 {
     public const int FloatsPerInstance = 10;
-    public const int BytesPerInstance = 8;
+    public const int BytesPerInstance = 12;
 
     public static readonly int[] FloatInterleaveSizes = [3, 3, 4];
     public static readonly int[] FloatInterleaveOffsets = [0, 12, 24];
-    public static readonly int[] ByteInterleaveSizes = [4, 4];
-    public static readonly int[] ByteInterleaveOffsets = [0, 4];
+    public static readonly int[] ByteInterleaveSizes = [4, 4, 4];
+    public static readonly int[] ByteInterleaveOffsets = [0, 4, 8];
 
     private const byte SlowTickInterval = 2;
+    private const float FullShareByte = 255f;
+    private const float RoundingOffset = 0.5f;
     private static readonly Vec3f UprightAxis = new Vec3f(0, 1, 0);
 
     public readonly Vec3f SpinAxis = new Vec3f(0, 1, 0);
@@ -25,7 +27,14 @@ public class SphereParticle : ParticleBase
     public float Radius = SphereParticleMesh.UnitRadius;
     public float StartRadius = SphereParticleMesh.UnitRadius;
     public float GrowthRate;
-    public float PeakOpacity = SphereParticleMotion.MaximumOpacity;
+    public float PersistentDepth;
+    public float SteamDepth;
+    public float SteamEvaporationSeconds;
+    public float TarShare;
+    public byte HighlightRed;
+    public byte HighlightGreen;
+    public byte HighlightBlue;
+    public byte HighlightShare;
     public float Buoyancy;
     public float NoiseSeed;
     public int OcclusionMask;
@@ -44,7 +53,11 @@ public class SphereParticle : ParticleBase
         StartRadius = radius;
         GrowthRate = 0;
         Buoyancy = 0;
-        PeakOpacity = SphereParticleMotion.MaximumOpacity;
+        PersistentDepth = 0;
+        SteamDepth = 0;
+        SteamEvaporationSeconds = 0;
+        TarShare = 0;
+        HighlightRed = HighlightGreen = HighlightBlue = HighlightShare = 0;
         LifeLength = lifeLength;
         SecondsAlive = 0;
         SpinAngle = 0;
@@ -76,8 +89,9 @@ public class SphereParticle : ParticleBase
         }
 
         float ageFraction = SphereParticleMotion.AgeFraction(SecondsAlive, LifeLength);
-        Radius = SphereParticleMotion.RadiusAt(StartRadius, GrowthRate, ageFraction);
-        ColorAlpha = (byte)SphereParticleMotion.OpacityAt(PeakOpacity, ageFraction);
+        Radius = SphereParticleMotion.RadiusAt(StartRadius, GrowthRate, SecondsAlive);
+        float depth = SphereParticleMotion.OpticalDepth(PersistentDepth, RemainingSteamDepth(), StartRadius, Radius);
+        ColorAlpha = (byte)SphereParticleMotion.OpacityAt(depth, ageFraction);
 
         Velocity.Y += Buoyancy * dt;
 
@@ -126,6 +140,10 @@ public class SphereParticle : ParticleBase
         instanceBytes[rgbaPosition++] = ColorGreen;
         instanceBytes[rgbaPosition++] = ColorRed;
         instanceBytes[rgbaPosition++] = ColorAlpha;
+        instanceBytes[rgbaPosition++] = HighlightBlue;
+        instanceBytes[rgbaPosition++] = HighlightGreen;
+        instanceBytes[rgbaPosition++] = HighlightRed;
+        instanceBytes[rgbaPosition++] = HighlightShare;
 
         buffer.Flags[flagPosition++] = VertexFlags;
     }
@@ -133,6 +151,7 @@ public class SphereParticle : ParticleBase
     private void SlowTick(ParticlePhysics physicsSim)
     {
         tickCount = 0;
+        UpdateHighlight();
 
         int blockX = (int)Math.Floor(Position.X);
         int blockY = (int)Math.Floor(Position.Y);
@@ -225,6 +244,25 @@ public class SphereParticle : ParticleBase
         }
 
         OcclusionMask = mask;
+    }
+
+    // The body colour is the soot; the highlight is the pale tar and steam the shader lays into the
+    // puff's wisps. Steam evaporates far faster than soot, so the highlight shrinks and turns from
+    // white towards tar, slowly enough to follow on the slow tick rather than every tick.
+    private void UpdateHighlight()
+    {
+        float remainingSteamDepth = RemainingSteamDepth();
+        float steamShareOfPale = SphereParticleMotion.SteamShareOfPale(PersistentDepth, TarShare, remainingSteamDepth);
+        HighlightRed = SphereParticleMotion.MixChannel(SphereSmokeParticles.TarRed, SphereSmokeParticles.SteamChannel, steamShareOfPale);
+        HighlightGreen = SphereParticleMotion.MixChannel(SphereSmokeParticles.TarGreen, SphereSmokeParticles.SteamChannel, steamShareOfPale);
+        HighlightBlue = SphereParticleMotion.MixChannel(SphereSmokeParticles.TarBlue, SphereSmokeParticles.SteamChannel, steamShareOfPale);
+        HighlightShare = (byte)(SphereParticleMotion.PaleShare(PersistentDepth, TarShare, remainingSteamDepth) * FullShareByte
+                                + RoundingOffset);
+    }
+
+    private float RemainingSteamDepth()
+    {
+        return SteamDepth * SphereParticleMotion.SteamRemaining(SecondsAlive, SteamEvaporationSeconds);
     }
 
     private void WriteSpinAxis(float[] instanceFloats, ref int posPosition)

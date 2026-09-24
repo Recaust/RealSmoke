@@ -33,6 +33,12 @@ const float RiseBlocksPerSecond = 0.4;
 const float SparseNoise = 0.3;
 const float DenseNoise = 0.7;
 const float SmallestDistance = 0.0001;
+// Shares of the sphere radius between which the puff's own silhouette ends in particlessphere.fsh,
+// so a puff handed over to this pass keeps its outline instead of swelling into a perfect circle.
+const float PuffEdgeStartsAt = 0.45;
+const float PuffEdgeEndsAt = 0.95;
+const float EdgeNoiseReach = 0.4;
+const float LobesAcrossPuff = 1.3;
 
 float opticalDepthThrough(vec4 sphere, float drawnShare, vec3 eye, vec3 ray, float sceneDistance);
 
@@ -72,11 +78,14 @@ float noise01(vec3 position)
 }
 
 
-float densityAt(vec3 fromPlayer)
+// Sampled at the puff's own scale, so its outline breaks into lobes. The anchor is the puff's world
+// position at the world noise scale, so it stays seamless when noiseOrigin wraps by one period.
+float puffNoise(vec4 sphere, vec3 point)
 {
-	vec3 risen = noiseOrigin + fromPlayer - vec3(0.0, noiseTime * RiseBlocksPerSecond, 0.0);
+	vec3 local = (point - sphere.xyz) / sphere.w;
+	vec3 anchor = (noiseOrigin + sphere.xyz - vec3(0.0, noiseTime * RiseBlocksPerSecond, 0.0)) * noiseScale;
 
-	return mix(ThinnestShare, 1.0, smoothstep(SparseNoise, DenseNoise, noise01(risen * noiseScale)));
+	return noise01(local * LobesAcrossPuff + anchor);
 }
 
 
@@ -86,8 +95,12 @@ float opticalDepthThrough(vec4 sphere, float drawnShare, vec3 eye, vec3 ray, flo
 {
 	vec3 toCentre = sphere.xyz - eye;
 	float alongRay = dot(toCentre, ray);
-	float halfChordSquared = sphere.w * sphere.w - (dot(toCentre, toCentre) - alongRay * alongRay);
+	float impactSquared = max(dot(toCentre, toCentre) - alongRay * alongRay, 0.0);
+	float halfChordSquared = sphere.w * sphere.w - impactSquared;
 	if (halfChordSquared <= 0.0) return 0.0;
+
+	float impactShare = sqrt(impactSquared) / sphere.w;
+	if (impactShare >= PuffEdgeEndsAt + EdgeNoiseReach * 0.5) return 0.0;
 
 	float halfChord = sqrt(halfChordSquared);
 	float entry = max(alongRay - halfChord, 0.0);
@@ -95,7 +108,9 @@ float opticalDepthThrough(vec4 sphere, float drawnShare, vec3 eye, vec3 ray, flo
 	if (exit <= entry) return 0.0;
 
 	float chordInDiameters = (exit - entry) / (2.0 * sphere.w);
-	float density = densityAt(eye + ray * (0.5 * (entry + exit)));
+	float lobeNoise = puffNoise(sphere, eye + ray * (0.5 * (entry + exit)));
+	float silhouette = 1.0 - smoothstep(PuffEdgeStartsAt, PuffEdgeEndsAt, impactShare + (lobeNoise - 0.5) * EdgeNoiseReach);
+	float density = mix(ThinnestShare, 1.0, smoothstep(SparseNoise, DenseNoise, lobeNoise));
 
-	return ExtinctionPerDiameter * density * chordInDiameters * drawnShare;
+	return ExtinctionPerDiameter * density * chordInDiameters * drawnShare * silhouette;
 }

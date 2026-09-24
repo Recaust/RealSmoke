@@ -10,8 +10,10 @@ public sealed class SmokeNoiseTexture : IDisposable
 {
     private const string SamplerUniform = "smokeNoiseVolume";
     private const string PeriodUniform = "noiseVolumePeriod";
+    private const string TimeUniform = "noiseTime";
 
     private readonly int textureId;
+    private float unpausedSeconds;
 
     public SmokeNoiseTexture()
     {
@@ -33,9 +35,12 @@ public sealed class SmokeNoiseTexture : IDisposable
         GL.BindTexture(TextureTarget.Texture3D, 0);
     }
 
+    public void Advance(float frameSeconds) => unpausedSeconds += frameSeconds;
+
     public void Bind(IShaderProgram shader, int textureUnit)
     {
         shader.Uniform(PeriodUniform, (float)SmokeNoiseVolume.CellsPerSide);
+        shader.Uniform(TimeUniform, unpausedSeconds);
         GL.Uniform1(GL.GetUniformLocation(shader.ProgramId, SamplerUniform), textureUnit);
         GL.ActiveTexture(TextureUnit.Texture0 + textureUnit);
         GL.BindTexture(TextureTarget.Texture3D, textureId);

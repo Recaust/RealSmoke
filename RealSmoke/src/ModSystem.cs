@@ -16,7 +16,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
     private const int MinimumCommandRadius = 1;
     private const int MaximumCommandRadius = 1500;
     private const int DefaultDespawnRadius = 500;
-    private const int DefaultDebugRadius = 64;
+    private const int DefaultDebugRadius = 32;
 
     private Harmony harmony;
     private ICoreServerAPI sapi;

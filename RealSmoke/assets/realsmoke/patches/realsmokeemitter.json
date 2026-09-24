@@ -27,8 +27,6 @@
         "smokeProduction": 3,
         "isSmoking": "IsBurning",
         "temperature": 300,
-        "carbonContent": 0.5,
-        "moistureContent": 0.2,
         "ventAbove": 1,
         "canVentSideways": false,
         "canVentFront": true
@@ -130,8 +128,6 @@
         "isSmoking": "IsBurning",
         "extinguishFunction": "KillFire",
         "temperature": 950,
-        "carbonContent": 0.35,
-        "moistureContent": 0.6,
         "ventAbove": 1,
         "multiVent": true,
         "canVentSideways": false
@@ -166,8 +162,6 @@
         "smokeProduction": 6,
         "isSmoking": "Lit",
         "temperature": 500,
-        "carbonContent": 0.6,
-        "moistureContent": 0.2,
         "ventAbove": 2,
         "multiVent": true,
         "canVentSideways": false

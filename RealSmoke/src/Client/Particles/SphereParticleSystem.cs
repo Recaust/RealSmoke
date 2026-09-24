@@ -23,7 +23,10 @@ public struct SphereParticleSpawn
     public float RollMultiplier;
     public float Radius;
     public float GrowthRate;
-    public float PeakOpacity;
+    public float PersistentDepth;
+    public float SteamDepth;
+    public float SteamEvaporationSeconds;
+    public float TarShare;
     public float Buoyancy;
     public float Bounciness;
     public float LifeLength;
@@ -53,7 +56,6 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     // GL 3.3 driver provides. Sharing one with them binds a different texture, or target, under it.
     public const int DepthTextureUnit = 14;
     public const int NoiseVolumeTextureUnit = 15;
-    private const float MillisecondsPerSecond = 1000f;
     private const int MaximumQueuedSpawns = 2048;
 
     private const int InspectionRingSize = 24;
@@ -62,6 +64,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private const float InspectionSphereRadius = 0.4f;
     private const float InspectionRollMultiplier = 1.5f;
     private const float InspectionLifeSeconds = 60f;
+    private const float InspectionDepth = 3f;
 
     private ICoreClientAPI capi;
     private IShaderProgram sphereShader;
@@ -209,6 +212,8 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         Vec3d cameraPos = capi.World.Player?.Entity?.CameraPos;
         if (sphereShader == null || sphereModel == null || cameraPos == null) return;
 
+        if (capi.IsGamePaused) dt = 0;
+        noiseTexture.Advance(dt);
         HandOffLatestSimulation(dt, cameraPos);
         MeasureSmokeAtEye(dt);
         if (quantityDrawn == 0) return;
@@ -244,7 +249,6 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         sphereShader.Uniform("fullyVisibleBeyondRadii", SphereParticleImmersion.FullyVisibleBeyondRadii);
         sphereShader.Uniform("puffsHiddenBeyondBlocks",
             Math.Min(SmokeImmersionFog.PuffsHiddenBeyondBlocks(immersionFog.Level), NeverHiddenBlocks));
-        sphereShader.Uniform("noiseTime", (float)(capi.ElapsedMilliseconds / MillisecondsPerSecond));
         // Instance positions are measured from the camera, which sits at no particular place inside
         // its block, so the shader cannot find a block boundary by rounding one. Every instance
         // shares the same origin, so the fraction it lost travels as a uniform rather than per puff.
@@ -324,7 +328,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
                 RollAxisZ = (float)random.NextDouble() - 0.5f,
                 RollMultiplier = InspectionRollMultiplier,
                 Radius = InspectionSphereRadius,
-                PeakOpacity = SphereParticleMotion.MaximumOpacity,
+                PersistentDepth = InspectionDepth,
                 LifeLength = InspectionLifeSeconds,
                 ColorRed = 200,
                 ColorGreen = 200,
@@ -445,7 +449,10 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
             particle.RollReferenceAxis.Set(request.RollAxisX, request.RollAxisY, request.RollAxisZ);
             particle.RollMultiplier = request.RollMultiplier;
             particle.GrowthRate = request.GrowthRate;
-            particle.PeakOpacity = request.PeakOpacity;
+            particle.PersistentDepth = request.PersistentDepth;
+            particle.SteamDepth = request.SteamDepth;
+            particle.SteamEvaporationSeconds = request.SteamEvaporationSeconds;
+            particle.TarShare = request.TarShare;
             particle.Buoyancy = request.Buoyancy;
             particle.Bounciness = request.Bounciness;
             particle.ColorRed = request.ColorRed;

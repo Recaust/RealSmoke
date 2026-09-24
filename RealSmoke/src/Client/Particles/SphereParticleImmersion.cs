@@ -10,11 +10,13 @@ namespace RealSmoke;
 // as one pass. particlessphere.vsh receives both radii as uniforms.
 public static class SphereParticleImmersion
 {
-    public const float InvisibleWithinRadii = 2f;
-    public const float FullyVisibleBeyondRadii = 3f;
+    public const float InvisibleWithinRadii = 1.25f;
+    public const float FullyVisibleBeyondRadii = 2f;
 
-    // SphereParticle.UpdateBuffers writes four bytes of light, then blue, green, red and alpha.
+    // SphereParticle.UpdateBuffers writes four bytes of light, then blue, green, red and alpha, then
+    // the pale highlight's blue, green and red with its share of the puff in place of alpha.
     public const int ColourByteOffset = 4;
+    public const int HighlightByteOffset = 8;
 
     private const float SmallestDivisibleRadius = 0.0001f;
     private const float EyeInsideWithinRadii = 1f;
@@ -49,10 +51,17 @@ public static class SphereParticleImmersion
             Spheres[offset + 1] = instanceFloats[slot + 1];
             Spheres[offset + 2] = instanceFloats[slot + 2];
             Spheres[offset + 3] = Math.Max(instanceFloats[slot + 3] * 0.5f, SmallestDivisibleRadius);
-            Tints[offset] = instanceBytes[colour + 2] / FullByte;
-            Tints[offset + 1] = instanceBytes[colour + 1] / FullByte;
-            Tints[offset + 2] = instanceBytes[colour] / FullByte;
+            int highlight = colour + HighlightByteOffset - ColourByteOffset;
+            float highlightShare = instanceBytes[highlight + 3] / FullByte;
+            Tints[offset] = BlendedChannel(instanceBytes[colour + 2], instanceBytes[highlight + 2], highlightShare);
+            Tints[offset + 1] = BlendedChannel(instanceBytes[colour + 1], instanceBytes[highlight + 1], highlightShare);
+            Tints[offset + 2] = BlendedChannel(instanceBytes[colour], instanceBytes[highlight], highlightShare);
             Tints[offset + 3] = hiddenShare;
+        }
+
+        private static float BlendedChannel(byte body, byte highlight, float highlightShare)
+        {
+            return (body + (highlight - body) * highlightShare) / FullByte;
         }
 
         private int FaintestPuff()

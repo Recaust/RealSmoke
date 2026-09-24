@@ -62,15 +62,52 @@ public class SmokeEmitterRulesTest
     }
 
     [Fact]
-    public void Hotter_fires_make_sootier_drier_smoke()
+    public void Smouldering_smoke_is_mostly_water_and_carries_little_soot()
     {
-        SmokeContent cool = SmokeUtils.ContentAtTemperature(150);
-        SmokeContent hot = SmokeUtils.ContentAtTemperature(500);
+        SmokeContent smouldering = SmokeUtils.ContentAtTemperature(150);
 
-        Assert.True(hot.Carbon > cool.Carbon);
-        Assert.True(hot.Moisture < cool.Moisture);
-        Assert.Equal(SmokeUtils.CalculateUnburntContent(hot.Carbon, hot.Moisture), hot.Unburnt);
+        Assert.True(smouldering.Moisture > smouldering.Carbon);
+        Assert.True(smouldering.Moisture > smouldering.Unburnt);
     }
+
+    [Fact]
+    public void A_flaming_fire_is_sootier_than_either_a_smouldering_or_a_fierce_one()
+    {
+        float flaming = SmokeUtils.ContentAtTemperature(800).Carbon;
+
+        Assert.True(flaming > SmokeUtils.ContentAtTemperature(200).Carbon);
+        Assert.True(flaming > SmokeUtils.ContentAtTemperature(1400).Carbon);
+    }
+
+    [Fact]
+    public void A_hotter_fire_never_makes_wetter_smoke()
+    {
+        float previous = SmokeUtils.ContentAtTemperature(0).Moisture;
+        for (int temperature = 50; temperature <= 1500; temperature += 50)
+        {
+            float now = SmokeUtils.ContentAtTemperature(temperature).Moisture;
+            Assert.True(now <= previous, $"wetter at {temperature}");
+            previous = now;
+        }
+    }
+
+    [Fact]
+    public void A_fierce_fire_burns_cleaner_leaving_more_clear_gas_than_a_flaming_one()
+    {
+        Assert.True(Visible(SmokeUtils.ContentAtTemperature(1400)) < Visible(SmokeUtils.ContentAtTemperature(800)));
+    }
+
+    [Fact]
+    public void The_fires_the_mod_configures_span_pale_to_sooty_smoke()
+    {
+        SmokeContent oven = SmokeUtils.ContentAtTemperature(300);
+        SmokeContent campfire = SmokeUtils.ContentAtTemperature(1000);
+
+        Assert.True(oven.Moisture > campfire.Moisture);
+        Assert.True(campfire.Carbon > oven.Carbon);
+    }
+
+    private static float Visible(SmokeContent content) => content.Carbon + content.Moisture + content.Unburnt;
 
     [Theory]
     [InlineData(int.MinValue / 4)]

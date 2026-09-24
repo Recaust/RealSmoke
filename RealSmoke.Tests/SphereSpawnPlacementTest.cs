@@ -73,6 +73,24 @@ public class SphereSpawnPlacementTest
     }
 
     [Fact]
+    public void A_puff_shrunk_to_fit_carries_the_same_matter_packed_into_less_room()
+    {
+        const float PersistentDepth = 1f;
+        const float SteamDepth = 0.5f;
+        SphereSpawnSites sites = Measured(new Vec3d(0.5, 0.5, 0.5), CloseWalls);
+        SphereParticleSpawn request = new SphereParticleSpawn
+        {
+            Radius = RequestedRadius, PersistentDepth = PersistentDepth, SteamDepth = SteamDepth
+        };
+
+        Assert.True(sites.TryPlace(ref request, new Random(1)));
+        float requestedArea = RequestedRadius * RequestedRadius;
+        float shrunkArea = request.Radius * request.Radius;
+        Assert.Equal(PersistentDepth * requestedArea, request.PersistentDepth * shrunkArea, 0.0001f);
+        Assert.Equal(SteamDepth * requestedArea, request.SteamDepth * shrunkArea, 0.0001f);
+    }
+
+    [Fact]
     public void A_puff_placed_at_full_size_keeps_growing()
     {
         SphereSpawnSites sites = Measured(new Vec3d(0.5, 0.5, 0.5));

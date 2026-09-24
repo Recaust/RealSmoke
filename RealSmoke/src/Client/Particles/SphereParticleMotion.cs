@@ -15,6 +15,10 @@ public static class SphereParticleMotion
     public const float CollisionSize = 0.02f;
 
     private const float IdleRollSpeed = 0.05f;
+    private const float FadeInShare = 0.1f;
+    private const float FadeOutShare = 0.1f;
+    private const float MaximumOpticalDepth = 1e6f;
+    private const float RoundingOffset = 0.5f;
     private static readonly Vec3f UpAxis = new Vec3f(0, 1, 0);
     private static readonly Vec3f SideAxis = new Vec3f(1, 0, 0);
 
@@ -31,38 +35,95 @@ public static class SphereParticleMotion
         return Math.Clamp(secondsAlive / lifeLength, 0f, 1f);
     }
 
-    public static float OpacityAt(float peakOpacity, float ageFraction)
+    // Beer's law, 1 - exp(-depth), with exp truncated to its first three Taylor terms: within a few
+    // percent of it, and cheap enough to run for every live puff on every tick.
+    public static float OpacityAt(float opticalDepth, float ageFraction)
     {
-        if (!float.IsFinite(peakOpacity) || !float.IsFinite(ageFraction))
-        {
-            return 0f;
-        }
+        float depth = NonNegativeFinite(opticalDepth);
+        float saturation = float.IsPositiveInfinity(opticalDepth)
+            ? 1f
+            : 1f - 1f / (1f + depth + depth * depth / 2f);
 
-        double progress = Math.Clamp(ageFraction, 0f, 1f);
-        double wave = Math.Pow(Math.Sin(Math.PI * progress - 0.05), 2) * progress;
-
-        if (wave < 0)
-        {
-            wave = 0;
-        }
-
-        return Math.Clamp(
-            (float)(wave * peakOpacity),
-            0f,
-            Math.Min(peakOpacity, MaximumOpacity)
-        );
+        return Math.Clamp(MaximumOpacity * saturation * Envelope(ageFraction), 0f, MaximumOpacity);
     }
 
-    public static float RadiusAt(float startRadius, float growthRate, float ageFraction)
+    public static float RadiusAt(float startRadius, float growthRate, float secondsAlive)
     {
         if (!float.IsFinite(startRadius)) startRadius = SmallestVisibleRadius;
-        if (!float.IsFinite(growthRate)) growthRate = 0f;
 
-        float clampedAge = Math.Clamp(ageFraction, 0f, 1f);
         float grown = Math.Max(startRadius, SmallestVisibleRadius)
-                      + Math.Max(growthRate, 0f) * clampedAge * clampedAge;
+                      + NonNegativeFinite(growthRate) * NonNegativeFinite(secondsAlive);
 
         return Math.Clamp(grown, SmallestVisibleRadius, MaximumRadius);
+    }
+
+    // The matter in a puff is fixed, so the depth through it scales with the inverse of its
+    // cross-section: spread over twice the width, it is a quarter as dense to look through.
+    public static float ConservedDepth(float depth, float fromRadius, float toRadius)
+    {
+        float radiusRatio = UsableRadius(fromRadius) / UsableRadius(toRadius);
+        return Math.Min(NonNegativeFinite(depth) * radiusRatio * radiusRatio, MaximumOpticalDepth);
+    }
+
+    public static float OpticalDepth(float persistentDepth, float remainingSteamDepth, float startRadius, float radius)
+    {
+        return ConservedDepth(NonNegativeFinite(persistentDepth) + NonNegativeFinite(remainingSteamDepth),
+            startRadius, radius);
+    }
+
+    // A rational decay rather than an exponential, because it runs per puff per tick; over a puff's
+    // few seconds the two are indistinguishable on screen.
+    public static float SteamRemaining(float secondsAlive, float evaporationSeconds)
+    {
+        if (float.IsPositiveInfinity(evaporationSeconds)) return 1f;
+        if (!(evaporationSeconds > 0f)) return 0f;
+
+        return 1f / (1f + NonNegativeFinite(secondsAlive) / evaporationSeconds);
+    }
+
+    // Soot absorbs and reads dark; tar and steam scatter and read pale. This is how much of the
+    // puff's depth is the pale kind, which the shader lays into its wispy regions.
+    public static float PaleShare(float persistentDepth, float tarShare, float remainingSteamDepth)
+    {
+        float persistent = NonNegativeFinite(persistentDepth);
+        float steam = NonNegativeFinite(remainingSteamDepth);
+        float total = persistent + steam;
+
+        return total > 0f && float.IsFinite(total) ? Math.Clamp((persistent * UnitShare(tarShare) + steam) / total, 0f, 1f) : 0f;
+    }
+
+    public static float SteamShareOfPale(float persistentDepth, float tarShare, float remainingSteamDepth)
+    {
+        float steam = NonNegativeFinite(remainingSteamDepth);
+        float pale = NonNegativeFinite(persistentDepth) * UnitShare(tarShare) + steam;
+
+        return pale > 0f && float.IsFinite(pale) ? steam / pale : 0f;
+    }
+
+    public static byte MixChannel(byte persistent, byte steam, float steamShare)
+    {
+        float share = float.IsFinite(steamShare) ? Math.Clamp(steamShare, 0f, 1f) : 0f;
+        return (byte)(persistent + (steam - persistent) * share + RoundingOffset);
+    }
+
+    public static float UnitShare(float share) => float.IsFinite(share) ? Math.Clamp(share, 0f, 1f) : 0f;
+
+    public static float NonNegativeFinite(float value)
+    {
+        return float.IsFinite(value) && value > 0f ? value : 0f;
+    }
+
+    private static float Envelope(float ageFraction)
+    {
+        if (!float.IsFinite(ageFraction)) return 0f;
+
+        float age = Math.Clamp(ageFraction, 0f, 1f);
+        return Math.Min(Math.Min(age / FadeInShare, (1f - age) / FadeOutShare), 1f);
+    }
+
+    private static float UsableRadius(float radius)
+    {
+        return float.IsFinite(radius) ? Math.Clamp(radius, SmallestVisibleRadius, MaximumRadius) : SmallestVisibleRadius;
     }
 
     public static float AdvanceSpin(float spinAngle, float spinRate, float dt)

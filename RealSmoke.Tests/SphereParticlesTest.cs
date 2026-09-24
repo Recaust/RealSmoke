@@ -312,6 +312,26 @@ public class SphereInstanceBufferTest
     }
 
     [Fact]
+    public void A_particles_pale_highlight_and_its_share_reach_the_buffer_after_its_body_colour()
+    {
+        SphereParticle particle = NewParticle();
+        particle.HighlightRed = 11;
+        particle.HighlightGreen = 22;
+        particle.HighlightBlue = 33;
+        particle.HighlightShare = 44;
+        MeshData buffer = SphereParticleMesh.CreateInstanceBuffer(PoolSize);
+        int floatCursor = 0, byteCursor = 0, flagCursor = 0;
+
+        particle.UpdateBuffers(buffer, new Vec3d(), ref floatCursor, ref byteCursor, ref flagCursor);
+
+        byte[] written = buffer.CustomBytes.Values;
+        Assert.Equal(33, written[SphereParticleImmersion.HighlightByteOffset]);
+        Assert.Equal(22, written[SphereParticleImmersion.HighlightByteOffset + 1]);
+        Assert.Equal(11, written[SphereParticleImmersion.HighlightByteOffset + 2]);
+        Assert.Equal(44, written[SphereParticleImmersion.HighlightByteOffset + 3]);
+    }
+
+    [Fact]
     public void A_sphere_whose_radius_went_nonsensical_still_writes_a_diameter_the_shader_can_divide_by()
     {
         SphereParticle particle = NewParticle();

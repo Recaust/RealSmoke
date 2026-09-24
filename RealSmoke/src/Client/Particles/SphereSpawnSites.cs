@@ -51,14 +51,20 @@ public sealed class SphereSpawnSites
     }
 
     // A shrunk puff already touches the geometry around it, and growing would push it through
-    // walls the occlusion mask cannot clip.
+    // walls the occlusion mask cannot clip. It still carries all its matter, packed tighter.
     public bool TryPlace(ref SphereParticleSpawn request, Random random)
     {
         float requestedRadius = request.Radius;
         if (!TryTake(requestedRadius, random, out request.PositionX, out request.PositionY, out request.PositionZ,
                 out request.Radius)) return false;
 
-        if (request.Radius < requestedRadius) request.GrowthRate = 0f;
+        if (request.Radius < requestedRadius)
+        {
+            request.GrowthRate = 0f;
+            request.PersistentDepth = SphereParticleMotion.ConservedDepth(request.PersistentDepth, requestedRadius, request.Radius);
+            request.SteamDepth = SphereParticleMotion.ConservedDepth(request.SteamDepth, requestedRadius, request.Radius);
+        }
+
         return true;
     }
 

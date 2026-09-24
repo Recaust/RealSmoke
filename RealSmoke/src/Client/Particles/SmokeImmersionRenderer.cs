@@ -14,7 +14,6 @@ public sealed class SmokeImmersionRenderer : IRenderer
     // Decals draw in the same stage at 0.5; smoke in front of a decal hides it.
     private const double AfterDecals = 1.0;
     private const int MatrixLength = 16;
-    private const float MillisecondsPerSecond = 1000f;
 
     // One noise feature spans roughly 1 / NoiseScale blocks.
     private const float NoiseScale = 0.35f;
@@ -109,7 +108,6 @@ public sealed class SmokeImmersionRenderer : IRenderer
         shader.Uniform("fadedPuffCount", fadedPuffs.Count);
         shader.Uniforms4("fadedSpheres", fadedPuffs.Count, fadedPuffs.Spheres);
         shader.Uniforms4("fadedTints", fadedPuffs.Count, fadedPuffs.Tints);
-        shader.Uniform("noiseTime", capi.ElapsedMilliseconds / MillisecondsPerSecond);
     }
 
     private static MeshData ScreenQuad()

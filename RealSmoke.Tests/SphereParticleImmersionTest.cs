@@ -85,6 +85,22 @@ public class SphereParticleImmersionTest
     }
 
     [Fact]
+    public void A_faded_puff_tints_the_immersion_pass_with_its_body_and_highlight_blended_by_share()
+    {
+        float besideTheEye = SphereParticleImmersion.InvisibleWithinRadii * Radius;
+        byte[] bytes = Colours((0, 0, 0, 255));
+        int highlight = SphereParticleImmersion.HighlightByteOffset;
+        bytes[highlight] = bytes[highlight + 1] = bytes[highlight + 2] = 255;
+        bytes[highlight + 3] = 128;
+        SphereParticleImmersion.FadedPuffs faded = new SphereParticleImmersion.FadedPuffs();
+
+        SphereParticleImmersion.Measure(Instances((besideTheEye, 1f, 0f)), bytes, 1, new Vec3f(), faded);
+
+        Assert.Equal(128 / 255f, faded.Tints[0], 0.01f);
+        Assert.Equal(128 / 255f, faded.Tints[2], 0.01f);
+    }
+
+    [Fact]
     public void The_further_a_puffs_silhouette_has_faded_the_more_of_it_the_immersion_pass_draws()
     {
         float fadeStart = SphereParticleImmersion.FullyVisibleBeyondRadii * Radius;
