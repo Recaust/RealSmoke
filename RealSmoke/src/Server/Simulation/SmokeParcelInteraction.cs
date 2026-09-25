@@ -1,3 +1,5 @@
+using System;
+
 namespace RealSmoke.Smoke.Simulation;
 
 public static class SmokeParcelInteraction
@@ -15,11 +17,11 @@ public static class SmokeParcelInteraction
         SmokeParcelState first,
         SmokeParcelState second,
         float maximumParcelAmount,
-        bool obstructed)
+        Func<SmokeParcelState, SmokeParcelState, bool> isObstructed)
     {
-        return !obstructed
-            && CanMerge(first, maximumParcelAmount / 2)
+        return CanMerge(first, maximumParcelAmount / 2)
             && CanMerge(second, maximumParcelAmount / 2)
-            && first.Amount + second.Amount <= maximumParcelAmount;
+            && first.Amount + second.Amount <= maximumParcelAmount
+            && !isObstructed(first, second);
     }
 }

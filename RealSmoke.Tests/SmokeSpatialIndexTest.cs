@@ -114,4 +114,76 @@ public class SmokeSpatialIndexTest
 
         Assert.Equal(expected, actual);
     }
+
+    [Fact]
+    public void Over_one_slow_interval_every_nearby_pair_is_visited_exactly_once()
+    {
+        SmokeParcelStore store = GridOfParcelPairs(out SmokeSpatialIndex index);
+        HashSet<(uint, uint)> expected = NearbyPairsByBruteForce(store);
+        List<(uint, uint)> visited = new List<(uint, uint)>();
+
+        for (long step = 0; step < SmokeSlowWorkSchedule.CohortCount; step++)
+        {
+            index.ForEachNearbyPairDueAt(store, PairRadius, step, (first, second) => visited.Add(PairKey(first, second)));
+        }
+
+        Assert.Equal(expected.Count, visited.Count);
+        Assert.Equal(expected, new HashSet<(uint, uint)>(visited));
+    }
+
+    [Fact]
+    public void Nearby_pairs_are_shared_out_across_the_steps_of_a_slow_interval()
+    {
+        SmokeParcelStore store = GridOfParcelPairs(out SmokeSpatialIndex index);
+        int totalPairs = NearbyPairsByBruteForce(store).Count;
+
+        for (long step = 0; step < SmokeSlowWorkSchedule.CohortCount; step++)
+        {
+            int visitedThisStep = 0;
+            index.ForEachNearbyPairDueAt(store, PairRadius, step, (_, _) => visitedThisStep++);
+            Assert.InRange(visitedThisStep, 1, totalPairs / 2);
+        }
+    }
+
+    private const double PairRadius = 1;
+    private const int GridEdge = 6;
+
+    private static SmokeParcelStore GridOfParcelPairs(out SmokeSpatialIndex index)
+    {
+        SmokeParcelStore store = new SmokeParcelStore(2 * GridEdge * GridEdge);
+        for (int x = 0; x < GridEdge; x++)
+        {
+            for (int z = 0; z < GridEdge; z++)
+            {
+                store.TryCreate(new SmokeParcelState(new Vec3d(x + 0.2, 0.5, z + 0.5)), out _);
+                store.TryCreate(new SmokeParcelState(new Vec3d(x + 0.9, 0.5, z + 0.5)), out _);
+            }
+        }
+
+        index = new SmokeSpatialIndex();
+        index.Rebuild(store);
+        return store;
+    }
+
+    private static HashSet<(uint, uint)> NearbyPairsByBruteForce(SmokeParcelStore store)
+    {
+        HashSet<(uint, uint)> pairs = new HashSet<(uint, uint)>();
+        for (int first = 0; first < store.Count; first++)
+        {
+            for (int second = first + 1; second < store.Count; second++)
+            {
+                store.GetPosition(first, out double firstX, out double firstY, out double firstZ);
+                store.GetPosition(second, out double secondX, out double secondY, out double secondZ);
+                double x = firstX - secondX, y = firstY - secondY, z = firstZ - secondZ;
+                if (x * x + y * y + z * z > PairRadius * PairRadius) continue;
+
+                pairs.Add(PairKey(store.GetHandleAtDenseIndex(first), store.GetHandleAtDenseIndex(second)));
+            }
+        }
+
+        return pairs;
+    }
+
+    private static (uint, uint) PairKey(SmokeParcelHandle first, SmokeParcelHandle second) =>
+        (Math.Min(first.SlotId, second.SlotId), Math.Max(first.SlotId, second.SlotId));
 }

@@ -161,7 +161,7 @@ public sealed class SmokeParcelReplicationService
             return (0, 0, 0);
         }
 
-        packetWriter.SyncToPhysicsStep(smokeController.PhysicsStepCount);
+        packetWriter.SyncToSimulationSlice(smokeController.SliceCount);
         packetWriter.Write(session.Revision, interestRadius, parcels, sources, packets);
         long byteCount = 0;
         foreach (byte[] packet in packets)

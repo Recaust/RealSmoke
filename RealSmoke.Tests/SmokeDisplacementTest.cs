@@ -101,7 +101,7 @@ public class SmokeDisplacementTest
         public SmokeBlockField FieldAt(int x, int y, int z)
         {
             FieldLookups++;
-            fields ??= new SmokeBlockFields(CellAt, SearchReach, SearchClimbGoal);
+            fields ??= new SmokeBlockFields(CellAt, new SmokeBlockChanges(), SearchReach, SearchClimbGoal);
             return fields.FieldAt(x, y, z);
         }
 

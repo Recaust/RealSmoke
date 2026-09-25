@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 
@@ -62,24 +61,18 @@ public sealed class EnvironmentSampler
     private readonly Vec3d windProbeScratch = new Vec3d();
     private readonly RainfallSearch rainfallSearch;
     private readonly SmokeEnvironmentCache cache;
-    private readonly SmokeWindCache windCache;
 
     public EnvironmentSampler(IBlockAccessor blockAccessor)
     {
         this.blockAccessor = blockAccessor ?? throw new ArgumentNullException(nameof(blockAccessor));
         cache = new SmokeEnvironmentCache(SampleBlock);
         rainfallSearch = new RainfallSearch(IsPassableForRainfall, blockAccessor.GetRainMapHeightAt);
-        windCache = new SmokeWindCache(SampleWind);
     }
 
     public int CacheHits => cache.Hits;
     public int CacheMisses => cache.Misses;
 
-    public void BeginStep(float deltaTime)
-    {
-        cache.BeginStep();
-        windCache.Advance(deltaTime);
-    }
+    public void BeginStep() => cache.BeginStep();
 
     public SmokeEnvironmentSample Sample(double x, double y, double z)
     {
@@ -102,7 +95,7 @@ public sealed class EnvironmentSampler
             DissipationRainfallSearchHorizontalDistance,
             DissipationRainfallSearchVerticalDistance);
         (double windX, double windZ) = distanceToRainfall < SmokeEnvironmentSample.WindExposureDistance
-            ? windCache.Sample(x, y, z)
+            ? SampleWind(x, y, z)
             : (0, 0);
 
         return SmokeEnvironmentSample.FromWorldReadings(temperature, distanceToRainfall, dissipationRainfallDistance, windX, windZ);
@@ -128,37 +121,6 @@ public sealed class EnvironmentSampler
 
 }
 
-public sealed class SmokeWindCache
-{
-    private const float SampleCadenceSeconds = 1;
-    private readonly System.Func<int, int, int, (double X, double Z)> sampleBlock;
-    private readonly Dictionary<(int X, int Y, int Z), (double X, double Z)> samples =
-        new Dictionary<(int X, int Y, int Z), (double X, double Z)>();
-    private float elapsed;
-
-    public SmokeWindCache(System.Func<int, int, int, (double X, double Z)> sampleBlock)
-    {
-        this.sampleBlock = sampleBlock ?? throw new ArgumentNullException(nameof(sampleBlock));
-    }
-
-    public void Advance(float deltaTime)
-    {
-        elapsed += Math.Max(0, deltaTime);
-        if (elapsed < SampleCadenceSeconds) return;
-        elapsed %= SampleCadenceSeconds;
-        samples.Clear();
-    }
-
-    public (double X, double Z) Sample(int x, int y, int z)
-    {
-        (int X, int Y, int Z) block = (x, y, z);
-        if (samples.TryGetValue(block, out (double X, double Z) wind)) return wind;
-        wind = sampleBlock(x, y, z);
-        samples.Add(block, wind);
-        return wind;
-    }
-}
-
 /// <summary>
 /// Rainfall distance and temperature change with blocks and weather, not with the physics step, so
 /// a sample is kept for one <see cref="BlockCohortCache{T}"/> lifetime.
@@ -168,7 +130,8 @@ public sealed class SmokeEnvironmentCache
     internal const int LifetimeSteps = BlockCohortCache<SmokeEnvironmentSample>.LifetimeSteps;
 
     private readonly System.Func<int, int, int, SmokeEnvironmentSample> sampleBlock;
-    private readonly BlockCohortCache<SmokeEnvironmentSample> samples = new BlockCohortCache<SmokeEnvironmentSample>();
+    private readonly BlockCohortCache<SmokeEnvironmentSample> samples = new BlockCohortCache<SmokeEnvironmentSample>(
+        ResampledEveryLifetime);
 
     public SmokeEnvironmentCache(System.Func<int, int, int, SmokeEnvironmentSample> sampleBlock)
     {
@@ -202,4 +165,6 @@ public sealed class SmokeEnvironmentCache
         samples.Add(block.X, block.Y, block.Z, sample);
         return sample;
     }
+
+    private static bool ResampledEveryLifetime(int x, int y, int z, SmokeEnvironmentSample sample) => false;
 }

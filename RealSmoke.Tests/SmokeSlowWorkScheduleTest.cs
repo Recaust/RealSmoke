@@ -46,4 +46,47 @@ public class SmokeSlowWorkScheduleTest
 
         foreach (int due in dueByStep) Assert.Equal(100 / SmokeSlowWorkSchedule.CohortCount, due);
     }
+
+    private const uint SlotsInTest = 1000;
+
+    [Fact]
+    public void Every_parcel_moves_in_exactly_one_slice_of_each_step()
+    {
+        for (uint slot = 0; slot < SlotsInTest; slot++)
+        {
+            int dueSlices = 0;
+            for (int slice = 0; slice < SmokeStepSlices.SliceCount; slice++)
+            {
+                if (SmokeStepSlices.IsDue(slot, slice)) dueSlices++;
+            }
+
+            Assert.Equal(1, dueSlices);
+        }
+    }
+
+    [Fact]
+    public void Movement_and_slow_work_are_both_shared_evenly_across_the_slices_of_a_step()
+    {
+        for (int step = 0; step < SmokeSlowWorkSchedule.CohortCount; step++)
+        {
+            int[] movedBySlice = new int[SmokeStepSlices.SliceCount];
+            int[] slowWorkBySlice = new int[SmokeStepSlices.SliceCount];
+            for (uint slot = 0; slot < SlotsInTest; slot++)
+            {
+                for (int slice = 0; slice < SmokeStepSlices.SliceCount; slice++)
+                {
+                    if (!SmokeStepSlices.IsDue(slot, slice)) continue;
+
+                    movedBySlice[slice]++;
+                    if (SmokeSlowWorkSchedule.IsDue(slot, step)) slowWorkBySlice[slice]++;
+                }
+            }
+
+            foreach (int moved in movedBySlice) Assert.Equal(SlotsInTest / SmokeStepSlices.SliceCount, (uint)moved);
+            foreach (int slowWork in slowWorkBySlice)
+            {
+                Assert.Equal(SlotsInTest / SmokeStepSlices.SliceCount / SmokeSlowWorkSchedule.CohortCount, (uint)slowWork);
+            }
+        }
+    }
 }

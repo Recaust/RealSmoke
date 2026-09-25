@@ -11,7 +11,9 @@ public sealed class SmokeParcelAuthority
     private readonly SmokeSpatialIndex spatialIndex = new SmokeSpatialIndex();
     private readonly List<SmokeParcelHandle> queryResults = new List<SmokeParcelHandle>();
     private readonly SmokeParcelCommandBuffer commandBuffer = new SmokeParcelCommandBuffer();
-    private readonly HashSet<SmokeParcelHandle> recentlyInteractedParcels = new HashSet<SmokeParcelHandle>();
+    private readonly HashSet<SmokeParcelHandle>[] interactedParcelsByCohort =
+        new HashSet<SmokeParcelHandle>[SmokeSlowWorkSchedule.CohortCount];
+    private readonly Action<SmokeParcelHandle, SmokeParcelHandle> interactionVisitor;
     private readonly HashSet<SmokeParcelHandle> pendingSpatialChanges = new HashSet<SmokeParcelHandle>();
     private readonly Vec3d firstInteractionPosition = new Vec3d();
     private readonly Vec3d firstInteractionVelocity = new Vec3d();
@@ -20,11 +22,21 @@ public sealed class SmokeParcelAuthority
     private readonly Vec3d secondInteractionVelocity = new Vec3d();
     private readonly Vec3d secondInteractionPreviousPosition = new Vec3d();
     private bool maintenancePending;
+    private SmokeParcelSimulator interactingSimulator;
+    private readonly Func<SmokeParcelState, SmokeParcelState, bool> isPairObstructed;
+    private HashSet<SmokeParcelHandle> interactedThisStep;
 
     public SmokeParcelAuthority(int capacity)
     {
         store = new SmokeParcelStore(capacity);
         commands = new SmokeParcelCommands(store);
+        for (int cohort = 0; cohort < interactedParcelsByCohort.Length; cohort++)
+        {
+            interactedParcelsByCohort[cohort] = new HashSet<SmokeParcelHandle>();
+        }
+
+        interactionVisitor = Interact;
+        isPairObstructed = (first, second) => interactingSimulator.IsObstructed(first, second);
     }
 
     public int Count => store.Count;
@@ -83,7 +95,7 @@ public sealed class SmokeParcelAuthority
         }
 
         pendingSpatialChanges.Clear();
-        recentlyInteractedParcels.Clear();
+        foreach (HashSet<SmokeParcelHandle> interacted in interactedParcelsByCohort) interacted.Clear();
         maintenancePending = true;
         FlushMaintenance();
         return removedCount;
@@ -216,29 +228,46 @@ public sealed class SmokeParcelAuthority
         return true;
     }
 
-    public void ProcessInteractions(SmokeParcelSimulator simulator)
+    /// <summary>
+    /// Each step takes the share of nearby pairs due at it, so the whole merge pass is spread over a
+    /// slow interval; a parcel counts as recently interacted if it was in a pair at any step of it.
+    /// </summary>
+    public void ProcessInteractions(SmokeParcelSimulator simulator, long physicsStepIndex)
     {
-        if (simulator == null) throw new ArgumentNullException(nameof(simulator));
-
-        recentlyInteractedParcels.Clear();
-        spatialIndex.ForEachNearbyPair(store, 1, (first, second) =>
-        {
-            if (!store.TryGetInto(first, firstInteractionPosition, firstInteractionVelocity,
-                    firstInteractionPreviousPosition, out SmokeParcelState firstState)
-                || !store.TryGetInto(second, secondInteractionPosition, secondInteractionVelocity,
-                    secondInteractionPreviousPosition, out SmokeParcelState secondState))
-            {
-                return;
-            }
-
-            recentlyInteractedParcels.Add(first);
-            recentlyInteractedParcels.Add(second);
-
-            bool canMerge = SmokeParcelInteraction.ShouldMerge(
-                firstState, secondState, SmokeParcelLimits.MaximumAmount, simulator.IsObstructed(firstState, secondState));
-            if (canMerge) commands.TryMerge(first, second, firstState, secondState);
-        });
+        interactingSimulator = simulator ?? throw new ArgumentNullException(nameof(simulator));
+        interactedThisStep = interactedParcelsByCohort[physicsStepIndex % SmokeSlowWorkSchedule.CohortCount];
+        interactedThisStep.Clear();
+        spatialIndex.ForEachNearbyPairDueAt(store, 1, physicsStepIndex, interactionVisitor);
         maintenancePending = true;
+    }
+
+    private void Interact(SmokeParcelHandle first, SmokeParcelHandle second)
+    {
+        if (!store.TryGetInto(first, firstInteractionPosition, firstInteractionVelocity,
+                firstInteractionPreviousPosition, out SmokeParcelState firstState)
+            || !store.TryGetInto(second, secondInteractionPosition, secondInteractionVelocity,
+                secondInteractionPreviousPosition, out SmokeParcelState secondState))
+        {
+            return;
+        }
+
+        interactedThisStep.Add(first);
+        interactedThisStep.Add(second);
+
+        if (SmokeParcelInteraction.ShouldMerge(firstState, secondState, SmokeParcelLimits.MaximumAmount, isPairObstructed))
+        {
+            commands.TryMerge(first, second, firstState, secondState);
+        }
+    }
+
+    private bool WasRecentlyInteracted(SmokeParcelHandle parcel)
+    {
+        foreach (HashSet<SmokeParcelHandle> interacted in interactedParcelsByCohort)
+        {
+            if (interacted.Contains(parcel)) return true;
+        }
+
+        return false;
     }
 
     public void RebuildIndex()
@@ -248,35 +277,45 @@ public sealed class SmokeParcelAuthority
     }
 
     /// <summary>
-    /// Engine-bound through <paramref name="simulator"/>, so it has no unit test; the stages it
-    /// drives are tested individually against a store.
+    /// Moves the parcels due in <paramref name="slice"/> by a whole step, and returns how many moved.
+    /// Parcels created meanwhile are found by queries through the pending set until the step's
+    /// maintenance pass. Engine-bound through <paramref name="simulator"/>, so it has no unit test;
+    /// the stages it drives are tested individually against a store.
     /// </summary>
-    public void Advance(
+    public int AdvanceSlice(
         SmokeParcelSimulator simulator,
         float deltaTime,
         long physicsStepIndex,
+        int slice,
         List<SmokeParcelHandle> createdParcels)
     {
-        if (simulator == null)
-        {
-            throw new ArgumentNullException(nameof(simulator));
-        }
-
+        if (simulator == null) throw new ArgumentNullException(nameof(simulator));
         if (createdParcels == null) throw new ArgumentNullException(nameof(createdParcels));
 
-        simulator.BeginStep(deltaTime);
+        int advancedCount = 0;
         for (int denseIndex = 0; denseIndex < store.Count; denseIndex++)
         {
             SmokeParcelHandle parcel = store.GetHandleAtDenseIndex(denseIndex);
-            simulator.Advance(store, denseIndex, deltaTime,
-                SmokeSlowWorkSchedule.IsDue(parcel, physicsStepIndex),
-                recentlyInteractedParcels.Contains(parcel), spatialIndex, commandBuffer);
+            if (!SmokeStepSlices.IsDue(parcel.SlotId, slice)) continue;
+
+            bool slowWorkDue = SmokeSlowWorkSchedule.IsDue(parcel, physicsStepIndex);
+            simulator.Advance(store, denseIndex, deltaTime, slowWorkDue,
+                slowWorkDue && WasRecentlyInteracted(parcel), spatialIndex, commandBuffer);
+            advancedCount++;
         }
 
         createdParcels.Clear();
         commandBuffer.Drain(store, createdParcels);
-        simulator.RecordEnvironmentMetrics();
+        foreach (SmokeParcelHandle created in createdParcels) pendingSpatialChanges.Add(created);
         maintenancePending = true;
+        return advancedCount;
+    }
+
+    public void CompleteStep(SmokeParcelSimulator simulator)
+    {
+        if (simulator == null) throw new ArgumentNullException(nameof(simulator));
+
+        simulator.RecordEnvironmentMetrics();
         FlushMaintenance();
     }
 

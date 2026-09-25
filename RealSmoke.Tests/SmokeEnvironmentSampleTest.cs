@@ -127,19 +127,6 @@ public class SmokeEnvironmentSampleTest
     }
 
     [Fact]
-    public void Wind_cache_expires_on_the_one_second_cadence()
-    {
-        int engineSamples = 0;
-        SmokeWindCache cache = new SmokeWindCache((x, y, z) => (++engineSamples, -engineSamples));
-
-        Assert.Equal((1d, -1d), cache.Sample(1, 2, 3));
-        cache.Advance(0.9f);
-        Assert.Equal((1d, -1d), cache.Sample(1, 2, 3));
-        cache.Advance(0.1f);
-        Assert.Equal((2d, -2d), cache.Sample(1, 2, 3));
-    }
-
-    [Fact]
     public void Rainfall_exposure_controls_outside_state_and_wind_collection()
     {
         SmokeEnvironmentSample exposed = SmokeEnvironmentSample.FromWorldReadings(

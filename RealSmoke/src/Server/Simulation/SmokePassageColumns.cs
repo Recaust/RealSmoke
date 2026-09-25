@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Smoke.Simulation;
@@ -19,6 +20,7 @@ public sealed class SmokePassageColumns
     private const byte NeverClear = byte.MaxValue;
     private const int FarFromEveryObstruction = int.MaxValue / 2;
     private const int AxisCount = 3;
+    private const int PastLowU = 1, PastHighU = 2, PastLowV = 4, PastHighV = 8;
     // A column's center this many columns from an obstruction lies at least a clearance from its edge.
     private static readonly int DetourMarginColumns =
         (int)Math.Ceiling(SmokeDisplacement.SurfaceClearance * VoxelsPerBlock) + 1;
@@ -29,8 +31,9 @@ public sealed class SmokePassageColumns
     private readonly int planeAxisU;
     private readonly int planeAxisV;
     private readonly bool depthRunsAlongAxis;
-    private readonly bool[] closedPlaneSides;
+    private readonly int closedPlaneSides;
     private readonly byte[] clearFromDepthLevel;
+    private int depthLevelsWhereColumnsClear;
     private readonly DetourLevel[] detourLevels;
 
     private SmokePassageColumns()
@@ -44,11 +47,8 @@ public sealed class SmokePassageColumns
         depthRunsAlongAxis = normal.X + normal.Y + normal.Z > 0;
         planeAxisU = (depthAxis + 1) % AxisCount;
         planeAxisV = (depthAxis + 2) % AxisCount;
-        closedPlaneSides = new[]
-        {
-            !IsOpen(openFaces, planeAxisU, -1), !IsOpen(openFaces, planeAxisU, 1),
-            !IsOpen(openFaces, planeAxisV, -1), !IsOpen(openFaces, planeAxisV, 1)
-        };
+        closedPlaneSides = ClosedSideBit(openFaces, planeAxisU, -1, PastLowU) | ClosedSideBit(openFaces, planeAxisU, 1, PastHighU)
+            | ClosedSideBit(openFaces, planeAxisV, -1, PastLowV) | ClosedSideBit(openFaces, planeAxisV, 1, PastHighV);
         clearFromDepthLevel = new byte[ColumnCount];
         detourLevels = new DetourLevel[DepthLevelCount];
     }
@@ -75,7 +75,7 @@ public sealed class SmokePassageColumns
             + VoxelIndex(Component(planeAxisV, localX, localY, localZ), HighestVoxel);
         if (clearFromDepthLevel[column] <= depthLevel) return false;
 
-        DetourLevel level = detourLevels[depthLevel] ??= BuildDetourLevel(depthLevel);
+        DetourLevel level = detourLevels[depthLevel] ?? ShareDetourLevel(depthLevel);
         int detour = level.DetourFor(column);
         if (detour < 0) return false;
 
@@ -117,7 +117,26 @@ public sealed class SmokePassageColumns
             }
         }
 
+        foreach (byte clearFrom in clearFromDepthLevel)
+        {
+            if (clearFrom < DepthLevelCount) depthLevelsWhereColumnsClear |= 1 << clearFrom;
+        }
+
         return blocksAnyColumn;
+    }
+
+    // Every depth between two levels at which some column clears blocks the same columns, so they
+    // share one level's detours.
+    private DetourLevel ShareDetourLevel(int depthLevel)
+    {
+        int levelsUpToHere = depthLevelsWhereColumnsClear & (2 << depthLevel) - 1;
+        int levelsBeyond = depthLevelsWhereColumnsClear & ~((2 << depthLevel) - 1);
+        int firstSharingLevel = levelsUpToHere == 0 ? 0 : BitOperations.Log2((uint)levelsUpToHere);
+        int endOfSharingLevels = levelsBeyond == 0 ? DepthLevelCount : BitOperations.TrailingZeroCount(levelsBeyond);
+
+        DetourLevel level = BuildDetourLevel(depthLevel);
+        for (int sharing = firstSharingLevel; sharing < endOfSharingLevels; sharing++) detourLevels[sharing] = level;
+        return level;
     }
 
     // Detour targets are the clear columns at least a clearance from every blocked column and
@@ -139,11 +158,11 @@ public sealed class SmokePassageColumns
         int targetCount = 0;
         foreach (int columnDistance in distance) targetCount += columnDistance >= targetDistance ? 1 : 0;
 
-        int[] targetColumns = new int[targetCount];
+        byte[] targetColumns = new byte[targetCount];
         targetCount = 0;
         for (int column = 0; column < ColumnCount; column++)
         {
-            if (distance[column] >= targetDistance) targetColumns[targetCount++] = column;
+            if (distance[column] >= targetDistance) targetColumns[targetCount++] = (byte)column;
         }
 
         return new DetourLevel(targetColumns);
@@ -180,20 +199,20 @@ public sealed class SmokePassageColumns
         bool isPastLowU = u < 0, isPastHighU = u > HighestVoxel, isPastLowV = v < 0, isPastHighV = v > HighestVoxel;
         if (!isPastLowU && !isPastHighU && !isPastLowV && !isPastHighV) return distance[u * VoxelsPerBlock + v];
 
-        bool isAgainstClosedSide = isPastLowU && closedPlaneSides[0] || isPastHighU && closedPlaneSides[1]
-            || isPastLowV && closedPlaneSides[2] || isPastHighV && closedPlaneSides[3];
-        return isAgainstClosedSide ? 0 : FarFromEveryObstruction;
+        int sidesPast = (isPastLowU ? PastLowU : 0) | (isPastHighU ? PastHighU : 0) | (isPastLowV ? PastLowV : 0)
+            | (isPastHighV ? PastHighV : 0);
+        return (sidesPast & closedPlaneSides) != 0 ? 0 : FarFromEveryObstruction;
     }
 
-    private static bool IsOpen(int openFaces, int axis, int sign)
+    private static int ClosedSideBit(int openFaces, int axis, int sign, int sideBit)
     {
         for (int face = 0; face < SmokeCellFaces.FaceCount; face++)
         {
             Vec3i normal = BlockFacing.ALLFACES[face].Normali;
-            if (Component(axis, normal.X, normal.Y, normal.Z) == sign) return (openFaces & 1 << face) != 0;
+            if (Component(axis, normal.X, normal.Y, normal.Z) == sign) return (openFaces & 1 << face) != 0 ? 0 : sideBit;
         }
 
-        return false;
+        return sideBit;
     }
 
     private static int VoxelIndex(double local, int highest) =>
@@ -218,15 +237,15 @@ public sealed class SmokePassageColumns
 
     private sealed class DetourLevel
     {
-        public static readonly DetourLevel NoPassage = new DetourLevel(Array.Empty<int>());
+        public static readonly DetourLevel NoPassage = new DetourLevel(Array.Empty<byte>());
 
         private const short NotYetFound = -1;
         private const int NoDetour = -1;
 
-        private readonly int[] targetColumns;
+        private readonly byte[] targetColumns;
         private readonly short[] detourByColumn;
 
-        public DetourLevel(int[] targetColumns)
+        public DetourLevel(byte[] targetColumns)
         {
             this.targetColumns = targetColumns;
             detourByColumn = new short[targetColumns.Length == 0 ? 0 : ColumnCount];
@@ -246,7 +265,7 @@ public sealed class SmokePassageColumns
         {
             int nearest = targetColumns[0];
             int nearestSquaredDistance = int.MaxValue;
-            foreach (int target in targetColumns)
+            foreach (byte target in targetColumns)
             {
                 int acrossU = target / VoxelsPerBlock - column / VoxelsPerBlock;
                 int acrossV = target % VoxelsPerBlock - column % VoxelsPerBlock;

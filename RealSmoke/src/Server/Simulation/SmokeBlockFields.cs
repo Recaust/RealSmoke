@@ -12,10 +12,13 @@ namespace RealSmoke.Smoke.Simulation;
 /// </summary>
 public sealed class SmokeBlockField
 {
+    private readonly Cuboidf[][] neighborBoxesByFace;
     private SmokePassageColumns[] passageColumnsByFace;
 
-    internal SmokeBlockField(int x, int y, int z, SmokeCell cell, int openFaces, Cuboidf[] nearBoxes)
+    internal SmokeBlockField(int x, int y, int z, SmokeCell cell, int openFaces, Cuboidf[] nearBoxes,
+        Cuboidf[][] neighborBoxesByFace)
     {
+        this.neighborBoxesByFace = neighborBoxesByFace;
         X = x;
         Y = y;
         Z = z;
@@ -36,6 +39,8 @@ public sealed class SmokeBlockField
 
     public bool IsOpen(int face) => (OpenFaces & 1 << face) != 0;
 
+    internal Cuboidf[] NeighborBoxes(int face) => neighborBoxesByFace?[face];
+
     public SmokePassageColumns PassageColumns(int face)
     {
         if (NearBoxes == null) return SmokePassageColumns.AllClear;
@@ -46,21 +51,29 @@ public sealed class SmokeBlockField
 }
 
 /// <summary>
-/// The per-block cache of <see cref="SmokeBlockField"/>. A record is built from cached cell
-/// readings, which expire on their own cohorts, so a block placed beside smoke can take up to two
-/// cache lifetimes to be seen; that is the price of not reading the engine again per record.
+/// The per-block cache of <see cref="SmokeBlockField"/>. A record in use is kept without reading
+/// anything until a change is reported within reach of its flow search; it is then rebuilt if its
+/// own cells read differently, and otherwise kept with its tables and only its flow found again.
 /// </summary>
 public sealed class SmokeBlockFields
 {
     private readonly Func<int, int, int, SmokeCell> cellAt;
+    private readonly SmokeBlockChanges changes;
     private readonly SmokeEscapeSearch escapeSearch;
-    private readonly BlockCohortCache<SmokeBlockField> fields = new BlockCohortCache<SmokeBlockField>();
+    private readonly BlockCohortCache<SmokeBlockField> fields;
+    private readonly int horizontalChangeReach;
+    private readonly int verticalChangeReach;
     private readonly List<Cuboidf> nearBoxScratch = new List<Cuboidf>();
 
-    public SmokeBlockFields(Func<int, int, int, SmokeCell> cellAt, int horizontalReach, int climbGoal)
+    public SmokeBlockFields(Func<int, int, int, SmokeCell> cellAt, SmokeBlockChanges changes, int horizontalReach,
+        int climbGoal)
     {
         this.cellAt = cellAt ?? throw new ArgumentNullException(nameof(cellAt));
+        this.changes = changes ?? throw new ArgumentNullException(nameof(changes));
         escapeSearch = new SmokeEscapeSearch(IsFaceOpen, horizontalReach, climbGoal);
+        fields = new BlockCohortCache<SmokeBlockField>(KeepUnlessChanged);
+        horizontalChangeReach = horizontalReach + 1;
+        verticalChangeReach = climbGoal + 1;
     }
 
     public void BeginStep() => fields.BeginStep();
@@ -85,27 +98,70 @@ public sealed class SmokeBlockFields
     {
         SmokeCell cell = cellAt(x, y, z);
         nearBoxScratch.Clear();
-        if (cell.CollisionBoxes != null)
+        int openFaces = 0;
+        Cuboidf[][] neighborBoxesByFace = null;
+        for (int face = 0; face < SmokeCellFaces.FaceCount; face++)
         {
-            foreach (Cuboidf box in cell.CollisionBoxes)
+            Vec3i normal = BlockFacing.ALLFACES[face].Normali;
+            SmokeCell neighbor = NeighborOf(x, y, z, face);
+            if (!SmokeCellFaces.IsOpen(cell.SealedFaces, neighbor.SealedFaces, face)) continue;
+
+            openFaces |= 1 << face;
+            if (neighbor.CollisionBoxes == null) continue;
+
+            (neighborBoxesByFace ??= new Cuboidf[SmokeCellFaces.FaceCount][])[face] = neighbor.CollisionBoxes;
+            AddBoxesNearSharedFace(neighbor.CollisionBoxes, normal);
+        }
+
+        return new SmokeBlockField(x, y, z, cell, openFaces, NearBoxesOf(cell.CollisionBoxes), neighborBoxesByFace);
+    }
+
+    // The block's own box array is shared rather than copied whenever nothing needs adding to it.
+    private Cuboidf[] NearBoxesOf(Cuboidf[] ownBoxes)
+    {
+        bool isOwnArrayWhole = ownBoxes == null || Array.IndexOf(ownBoxes, null) < 0;
+        if (nearBoxScratch.Count == 0 && isOwnArrayWhole) return ownBoxes;
+
+        if (ownBoxes != null)
+        {
+            foreach (Cuboidf box in ownBoxes)
             {
                 if (box != null) nearBoxScratch.Add(box);
             }
         }
 
-        int openFaces = 0;
+        return nearBoxScratch.Count > 0 ? nearBoxScratch.ToArray() : null;
+    }
+
+    private bool KeepUnlessChanged(int x, int y, int z, SmokeBlockField field)
+    {
+        if (!changes.IsNear(x, y, z, horizontalChangeReach, verticalChangeReach)) return true;
+        if (!IsUnchanged(field)) return false;
+
+        field.RisingFlow = null;
+        field.SinkingFlow = null;
+        return true;
+    }
+
+    private bool IsUnchanged(SmokeBlockField field)
+    {
+        SmokeCell cell = cellAt(field.X, field.Y, field.Z);
+        if (!cell.ReadsSameAs(field.Cell)) return false;
+
         for (int face = 0; face < SmokeCellFaces.FaceCount; face++)
         {
-            Vec3i normal = BlockFacing.ALLFACES[face].Normali;
-            SmokeCell neighbor = cellAt(x + normal.X, y + normal.Y, z + normal.Z);
-            if (!SmokeCellFaces.IsOpen(cell.SealedFaces, neighbor.SealedFaces, face)) continue;
-
-            openFaces |= 1 << face;
-            AddBoxesNearSharedFace(neighbor.CollisionBoxes, normal);
+            SmokeCell neighbor = NeighborOf(field.X, field.Y, field.Z, face);
+            bool isOpen = SmokeCellFaces.IsOpen(cell.SealedFaces, neighbor.SealedFaces, face);
+            if (isOpen != field.IsOpen(face) || isOpen && neighbor.CollisionBoxes != field.NeighborBoxes(face)) return false;
         }
 
-        Cuboidf[] nearBoxes = nearBoxScratch.Count > 0 ? nearBoxScratch.ToArray() : null;
-        return new SmokeBlockField(x, y, z, cell, openFaces, nearBoxes);
+        return true;
+    }
+
+    private SmokeCell NeighborOf(int x, int y, int z, int face)
+    {
+        Vec3i normal = BlockFacing.ALLFACES[face].Normali;
+        return cellAt(x + normal.X, y + normal.Y, z + normal.Z);
     }
 
     private void AddBoxesNearSharedFace(Cuboidf[] neighborBoxes, Vec3i normal)
@@ -126,12 +182,8 @@ public sealed class SmokeBlockFields
         }
     }
 
-    private bool IsFaceOpen(int x, int y, int z, int face)
-    {
-        Vec3i normal = BlockFacing.ALLFACES[face].Normali;
-        return SmokeCellFaces.IsOpen(cellAt(x, y, z).SealedFaces,
-            cellAt(x + normal.X, y + normal.Y, z + normal.Z).SealedFaces, face);
-    }
+    private bool IsFaceOpen(int x, int y, int z, int face) =>
+        SmokeCellFaces.IsOpen(cellAt(x, y, z).SealedFaces, NeighborOf(x, y, z, face).SealedFaces, face);
 
     private static float AlongNormal(Vec3i normal, float x, float y, float z) =>
         normal.X != 0 ? x : normal.Y != 0 ? y : z;

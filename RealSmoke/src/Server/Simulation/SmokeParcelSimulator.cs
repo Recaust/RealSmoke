@@ -5,7 +5,7 @@ using Vintagestory.API.Server;
 
 namespace RealSmoke.Smoke.Simulation;
 
-public sealed class SmokeParcelSimulator
+public sealed class SmokeParcelSimulator : IDisposable
 {
     private readonly EnvironmentSampler environmentSampler;
     private readonly SmokeFlowField flowField;
@@ -26,9 +26,9 @@ public sealed class SmokeParcelSimulator
     }
 
     // Engine-bound (EnvironmentSampler, SmokeFlowField): no unit test, validated in game.
-    public void BeginStep(float deltaTime)
+    public void BeginStep()
     {
-        environmentSampler.BeginStep(deltaTime);
+        environmentSampler.BeginStep();
         flowField.BeginStep();
     }
 
@@ -73,6 +73,8 @@ public sealed class SmokeParcelSimulator
             SmokeParcelStep.ApplySpread(store, denseIndex, hasRecentInteraction, nextRandom, commandBuffer);
         }
     }
+
+    public void Dispose() => flowField.Dispose();
 
     public bool IsObstructed(SmokeParcelState first, SmokeParcelState second)
     {

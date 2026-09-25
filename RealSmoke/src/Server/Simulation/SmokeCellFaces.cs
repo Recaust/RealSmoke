@@ -17,6 +17,10 @@ public readonly struct SmokeCell
     public int SealedFaces { get; }
     public Cuboidf[] CollisionBoxes { get; }
     public bool IsSemiporous { get; }
+
+    // The engine hands back the same box array until a block changes, so identity is the comparison.
+    public bool ReadsSameAs(SmokeCell other) =>
+        SealedFaces == other.SealedFaces && CollisionBoxes == other.CollisionBoxes && IsSemiporous == other.IsSemiporous;
 }
 
 /// <summary>

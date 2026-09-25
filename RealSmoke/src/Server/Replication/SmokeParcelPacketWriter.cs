@@ -21,7 +21,7 @@ public sealed class SmokeParcelPacketWriter
     private readonly List<int> revisionRecordOffsets = new List<int>();
     private readonly MemoryStream encodedHeader = new MemoryStream();
     private readonly SmokeParcelReplicationBatch header = new SmokeParcelReplicationBatch();
-    private long cachedPhysicsStep = NoPhysicsStep;
+    private long cachedSimulationSlice = NoPhysicsStep;
 
     public SmokeParcelPacketWriter(int partRecordByteBudget = DefaultPartRecordByteBudget)
     {
@@ -31,10 +31,10 @@ public sealed class SmokeParcelPacketWriter
 
     public long EncodedRecordCount { get; private set; }
 
-    public void SyncToPhysicsStep(long physicsStep)
+    public void SyncToSimulationSlice(long simulationSlice)
     {
-        if (physicsStep == cachedPhysicsStep) return;
-        cachedPhysicsStep = physicsStep;
+        if (simulationSlice == cachedSimulationSlice) return;
+        cachedSimulationSlice = simulationSlice;
         encodedOffsetByParcel.Clear();
         encodedRecords.SetLength(0);
     }

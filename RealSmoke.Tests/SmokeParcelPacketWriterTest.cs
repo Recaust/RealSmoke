@@ -50,15 +50,15 @@ public class SmokeParcelPacketWriterTest
         SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter();
         (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(1);
         List<byte[]> packets = new List<byte[]>();
-        writer.SyncToPhysicsStep(1);
+        writer.SyncToSimulationSlice(1);
         writer.Write(1, EffectiveDistance, handles, sources, packets);
 
         sources[0] = Source(42);
-        writer.SyncToPhysicsStep(1);
+        writer.SyncToSimulationSlice(1);
         writer.Write(2, EffectiveDistance, handles, sources, packets);
         Assert.NotEqual(42, PackedRecords.Unpack(Decode(packets[0]))[0].PositionX);
 
-        writer.SyncToPhysicsStep(2);
+        writer.SyncToSimulationSlice(2);
         writer.Write(3, EffectiveDistance, handles, sources, packets);
         Assert.Equal(42, PackedRecords.Unpack(Decode(packets[0]))[0].PositionX);
     }
@@ -113,7 +113,7 @@ public class SmokeParcelPacketWriterTest
         SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter();
         (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(LargeRevision);
         List<byte[]> packets = new List<byte[]>();
-        writer.SyncToPhysicsStep(0);
+        writer.SyncToSimulationSlice(0);
         writer.Write(1, EffectiveDistance, handles, sources, packets);
 
         List<SmokeParcelHandle> smallHandles = handles.GetRange(0, SmallRevision);
@@ -171,7 +171,7 @@ public class SmokeParcelPacketWriterTest
     private static (long Allocated, int PacketBytes) MeasureFreshStep(SmokeParcelPacketWriter writer, long physicsStep,
         List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources, List<byte[]> packets)
     {
-        writer.SyncToPhysicsStep(physicsStep);
+        writer.SyncToSimulationSlice(physicsStep);
         long before = GC.GetAllocatedBytesForCurrentThread();
         writer.Write(2, EffectiveDistance, handles, sources, packets);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;

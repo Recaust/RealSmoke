@@ -45,7 +45,23 @@ public class SmokeParcelInteractionTest
         SmokeParcelState first = CreateMergeCandidate(amount: 20, timeSinceSpread: 5, isOutside: false);
         SmokeParcelState second = CreateMergeCandidate(amount: 20, timeSinceSpread: 5, isOutside: false);
 
-        Assert.Equal(expected, SmokeParcelInteraction.ShouldMerge(first, second, 64, obstructed));
+        Assert.Equal(expected, SmokeParcelInteraction.ShouldMerge(first, second, 64, (a, b) => obstructed));
+    }
+
+    [Theory]
+    [InlineData(40, 5, false)]
+    [InlineData(20, 1, false)]
+    [InlineData(20, 5, true)]
+    public void Obstruction_is_walked_only_for_a_pair_that_could_otherwise_merge(float amount, float timeSinceSpread,
+        bool expectedWalk)
+    {
+        SmokeParcelState first = CreateMergeCandidate(amount, timeSinceSpread, isOutside: false);
+        SmokeParcelState second = CreateMergeCandidate(amount: 20, timeSinceSpread: 5, isOutside: false);
+        bool wasWalked = false;
+
+        SmokeParcelInteraction.ShouldMerge(first, second, 64, (a, b) => wasWalked = true);
+
+        Assert.Equal(expectedWalk, wasWalked);
     }
 
     private static SmokeParcelState CreateMergeCandidate(float amount, float timeSinceSpread, bool isOutside)

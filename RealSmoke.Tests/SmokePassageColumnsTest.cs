@@ -149,6 +149,31 @@ public class SmokePassageColumnsTest
     }
 
     [Fact]
+    public void Depths_with_the_same_blocked_columns_share_one_detour_table()
+    {
+        SmokePassageColumns columns = SmokePassageColumns.Build(Up, new[] { WestLipOverhead }, AllFacesOpen);
+        columns.TryFindDetour(2 * Voxel, 1.5 * Voxel, 0.5, out _, out _, out _);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.True(columns.TryFindDetour(2 * Voxel, 10.5 * Voxel, 0.5, out _, out _, out _));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(0, allocated);
+    }
+
+    [Fact]
+    public void A_depth_where_more_columns_are_blocked_gets_its_own_detours()
+    {
+        Cuboidf lowEastBlock = new Cuboidf(8 * Voxel, 0, 0, 1, 8 * Voxel, 1);
+        SmokePassageColumns columns = SmokePassageColumns.Build(Up, new[] { WestLipOverhead, lowEastBlock },
+            AllFacesOpen);
+        columns.TryFindDetour(2 * Voxel, 10.5 * Voxel, 0.5, out _, out _, out _);
+
+        Assert.True(columns.TryFindDetour(12 * Voxel, 4.5 * Voxel, 0.5, out double x, out _, out _));
+        Assert.InRange(x, 4 * Voxel, 8 * Voxel);
+    }
+
+    [Fact]
     public void A_warmed_detour_allocates_nothing()
     {
         SmokePassageColumns columns = SmokePassageColumns.Build(Up, new[] { WestLipOverhead }, AllFacesOpen);

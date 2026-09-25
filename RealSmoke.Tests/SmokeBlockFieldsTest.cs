@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using RealSmoke.Smoke.Simulation;
@@ -14,12 +15,14 @@ public class SmokeBlockFieldsTest
     private const double Clearance = SmokeDisplacement.SurfaceClearance;
 
     private static readonly Cuboidf[] FullBlock = { new Cuboidf(0, 0, 0, 1, 1, 1) };
+    private static readonly Cuboidf EastLip = new Cuboidf(0, 0, 0, Voxel, 0.5f, 1);
 
     private sealed class FakeWorld
     {
         private readonly Dictionary<(int X, int Y, int Z), SmokeCell> cells = new Dictionary<(int X, int Y, int Z), SmokeCell>();
 
         public int CellReads { get; private set; }
+        public SmokeBlockChanges Changes { get; } = new SmokeBlockChanges();
 
         public FakeWorld Set(int x, int y, int z, int sealedFaces, params Cuboidf[] boxes)
         {
@@ -27,7 +30,13 @@ public class SmokeBlockFieldsTest
             return this;
         }
 
-        public SmokeBlockFields CreateFields() => new SmokeBlockFields(CellAt, HorizontalReach, ClimbGoal);
+        public SmokeBlockFields CreateFields() => new SmokeBlockFields(CellAt, Changes, HorizontalReach, ClimbGoal);
+
+        public void Change(int x, int y, int z, int sealedFaces, params Cuboidf[] boxes)
+        {
+            Set(x, y, z, sealedFaces, boxes);
+            Changes.Add(BlockBox.OfBlock(x, y, z));
+        }
 
         private SmokeCell CellAt(int x, int y, int z)
         {
@@ -109,7 +118,7 @@ public class SmokeBlockFieldsTest
     }
 
     [Fact]
-    public void A_record_is_reused_through_its_lifetime_and_rebuilt_after_it()
+    public void A_record_is_reused_through_its_lifetime()
     {
         FakeWorld world = new FakeWorld();
         SmokeBlockFields fields = world.CreateFields();
@@ -118,10 +127,106 @@ public class SmokeBlockFieldsTest
 
         Assert.Same(first, fields.FieldAt(0, 0, 0));
         Assert.Equal(readsToBuild, world.CellReads);
+    }
 
-        for (int step = 0; step <= BlockCohortCache<SmokeBlockField>.LifetimeSteps; step++) fields.BeginStep();
+    [Fact]
+    public void A_record_in_use_is_kept_past_its_lifetime_while_nothing_around_it_changes()
+    {
+        FakeWorld world = new FakeWorld().Set(1, 0, 0, 0, EastLip);
+        SmokeBlockFields fields = world.CreateFields();
+        SmokeBlockField first = fields.FieldAt(0, 0, 0);
+
+        StepThroughLifetimesWhileUsing(world, fields, 2);
+
+        Assert.Same(first, fields.FieldAt(0, 0, 0));
+    }
+
+    [Fact]
+    public void A_record_in_use_reads_no_cells_while_nothing_around_it_changes()
+    {
+        FakeWorld world = new FakeWorld().Set(1, 0, 0, 0, EastLip);
+        SmokeBlockFields fields = world.CreateFields();
+        fields.FlowOf(fields.FieldAt(0, 0, 0), 1);
+        int readsToBuild = world.CellReads;
+
+        StepThroughLifetimesWhileUsing(world, fields, 3);
+        fields.FlowOf(fields.FieldAt(0, 0, 0), 1);
+
+        Assert.Equal(readsToBuild, world.CellReads);
+    }
+
+    [Fact]
+    public void A_change_beyond_the_flow_search_leaves_a_record_and_its_flow_alone()
+    {
+        FakeWorld world = new FakeWorld();
+        SmokeBlockFields fields = world.CreateFields();
+        fields.FlowOf(fields.FieldAt(0, 0, 0), 1);
+        int readsToBuild = world.CellReads;
+
+        world.Change(HorizontalReach + 2, 0, 0, SmokeCellFaces.AllFaces, FullBlock);
+        world.Change(0, ClimbGoal + 2, 0, SmokeCellFaces.AllFaces, FullBlock);
+        StepThroughLifetimesWhileUsing(world, fields, 1);
+        fields.FlowOf(fields.FieldAt(0, 0, 0), 1);
+
+        Assert.Equal(readsToBuild, world.CellReads);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0)]
+    [InlineData(1, 0, 0)]
+    [InlineData(0, 1, 0)]
+    public void A_record_is_rebuilt_once_its_block_or_a_neighbor_changes(int changedX, int changedY, int changedZ)
+    {
+        FakeWorld world = new FakeWorld().Set(1, 0, 0, 0, EastLip);
+        SmokeBlockFields fields = world.CreateFields();
+        SmokeBlockField first = fields.FieldAt(0, 0, 0);
+
+        world.Change(changedX, changedY, changedZ, 0, new Cuboidf(0, 0, 0, 1, Voxel, 1));
+        StepThroughLifetimesWhileUsing(world, fields, 1);
 
         Assert.NotSame(first, fields.FieldAt(0, 0, 0));
+    }
+
+    [Fact]
+    public void A_record_no_longer_used_is_dropped()
+    {
+        SmokeBlockFields fields = new FakeWorld().CreateFields();
+        SmokeBlockField first = fields.FieldAt(0, 0, 0);
+
+        for (int step = 0; step < 2 * BlockCohortCache<SmokeBlockField>.LifetimeSteps; step++) fields.BeginStep();
+
+        Assert.NotSame(first, fields.FieldAt(0, 0, 0));
+    }
+
+    [Fact]
+    public void A_kept_record_finds_its_flow_again()
+    {
+        FakeWorld world = new FakeWorld();
+        SmokeBlockFields fields = world.CreateFields();
+        SmokeBlockField field = fields.FieldAt(0, 0, 0);
+        Assert.Equal(0f, fields.FlowOf(field, 1).X);
+
+        world.Change(0, 1, 0, SmokeCellFaces.SealedBit(BlockFacing.indexUP));
+        StepThroughLifetimesWhileUsing(world, fields, 1);
+
+        Assert.Same(field, fields.FieldAt(0, 0, 0));
+        SmokeFlow flow = fields.FlowOf(field, 1);
+        Assert.NotEqual(0f, Math.Abs(flow.X) + Math.Abs(flow.Z));
+    }
+
+    [Fact]
+    public void Keeping_an_unchanged_record_allocates_nothing()
+    {
+        FakeWorld world = new FakeWorld().Set(1, 0, 0, 0, EastLip);
+        SmokeBlockFields fields = world.CreateFields();
+        fields.FieldAt(0, 0, 0);
+        StepThroughLifetimesWhileUsing(world, fields, 1);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        StepThroughLifetimesWhileUsing(world, fields, 1);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(0, allocated);
     }
 
     [Fact]
@@ -133,5 +238,15 @@ public class SmokeBlockFieldsTest
         Assert.Equal(BlockFacing.indexUP, fields.FlowOf(field, 1).Face);
         Assert.Equal(BlockFacing.indexDOWN, fields.FlowOf(field, -1).Face);
         Assert.Equal(SmokeEscapeSearch.NoFlow, fields.FlowOf(field, 0).Face);
+    }
+
+    private static void StepThroughLifetimesWhileUsing(FakeWorld world, SmokeBlockFields fields, int lifetimes)
+    {
+        for (int step = 0; step < lifetimes * BlockCohortCache<SmokeBlockField>.LifetimeSteps; step++)
+        {
+            world.Changes.BeginStep();
+            fields.BeginStep();
+            fields.FieldAt(0, 0, 0);
+        }
     }
 }

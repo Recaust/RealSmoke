@@ -10,18 +10,19 @@ public sealed class SmokeController : IDisposable
 {
     internal const int PhysicsStepMilliseconds = 100;
     internal const int SlowStepMilliseconds = 500;
+    private const float StepSeconds = PhysicsStepMilliseconds / 1000f;
     private const int MaximumCatchUpSteps = 5;
-    private const float InteractionStepSeconds = SlowStepMilliseconds / 1000f;
+    private const int InteractionSlice = SmokeStepSlices.SliceCount / 2;
+    private const int LastSlice = SmokeStepSlices.SliceCount - 1;
 
     private readonly ICoreServerAPI serverApi;
-    private readonly FixedStepAccumulator physicsSchedule = new FixedStepAccumulator(
-        PhysicsStepMilliseconds / 1000.0,
-        MaximumCatchUpSteps);
+    private readonly FixedStepAccumulator sliceSchedule = new FixedStepAccumulator(
+        SmokeStepSlices.SliceMilliseconds / 1000.0,
+        MaximumCatchUpSteps * SmokeStepSlices.SliceCount);
     private readonly SmokeParcelAuthority parcelAuthority;
     private readonly SmokeParcelSimulator parcelSimulator;
     private readonly List<SmokeParcelHandle> createdParcels;
     private readonly long tickListenerId;
-    private float interactionElapsed;
 
     public SmokeController(ICoreServerAPI serverApi)
     {
@@ -29,10 +30,11 @@ public sealed class SmokeController : IDisposable
         parcelAuthority = new SmokeParcelAuthority(Math.Max(RealSmokeConfig.Instance.MaxSmokeEntities, 1));
         parcelSimulator = new SmokeParcelSimulator(serverApi);
         createdParcels = new List<SmokeParcelHandle>(Math.Max(RealSmokeConfig.Instance.MaxSmokeEntities, 1));
-        tickListenerId = serverApi.Event.RegisterGameTickListener(OnServerTick, PhysicsStepMilliseconds);
+        tickListenerId = serverApi.Event.RegisterGameTickListener(OnServerTick, SmokeStepSlices.SliceMilliseconds);
     }
 
     public long PhysicsStepCount { get; private set; }
+    public long SliceCount { get; private set; }
     public int ParcelCount => parcelAuthority.Count;
     public int CapacityLimit => parcelAuthority.CapacityLimit;
     public void SetCapacityLimit(int capacity) => parcelAuthority.SetCapacityLimit(capacity);
@@ -133,6 +135,7 @@ public sealed class SmokeController : IDisposable
     public void Dispose()
     {
         serverApi.Event.UnregisterGameTickListener(tickListenerId);
+        parcelSimulator.Dispose();
     }
 
     private void OnServerTick(float elapsedSeconds)
@@ -143,24 +146,34 @@ public sealed class SmokeController : IDisposable
             return;
         }
 
-        physicsSchedule.Advance(elapsedSeconds, AdvancePhysicsStep);
+        sliceSchedule.Advance(elapsedSeconds, AdvanceSlice);
     }
 
-    private void AdvancePhysicsStep(double stepSeconds)
+    // The step's fixed work is spread too: cache expiry opens it, the merge share sits mid-step,
+    // and the index and pressure map are rebuilt once every parcel has moved.
+    private void AdvanceSlice(double sliceSeconds)
     {
-        long simulationStartedTimestamp = SmokePerformanceInstrumentation.BeginMeasurement();
-        float stepDuration = (float)stepSeconds;
+        _ = sliceSeconds;
+        long startedTimestamp = SmokePerformanceInstrumentation.BeginMeasurement();
+        int slice = (int)(SliceCount % SmokeStepSlices.SliceCount);
+        if (slice == 0) parcelSimulator.BeginStep();
 
-        parcelAuthority.Advance(parcelSimulator, stepDuration, PhysicsStepCount, createdParcels);
-        PhysicsStepCount++;
-        interactionElapsed += stepDuration;
-        if (interactionElapsed >= InteractionStepSeconds)
+        int advancedCount = parcelAuthority.AdvanceSlice(parcelSimulator, StepSeconds, PhysicsStepCount, slice,
+            createdParcels);
+        if (slice == InteractionSlice)
         {
-            interactionElapsed = 0;
             long interactionStartedTimestamp = SmokePerformanceInstrumentation.BeginMeasurement();
-            parcelAuthority.ProcessInteractions(parcelSimulator);
+            parcelAuthority.ProcessInteractions(parcelSimulator, PhysicsStepCount);
             SmokePerformanceInstrumentation.CompleteInteraction(interactionStartedTimestamp);
         }
-        SmokePerformanceInstrumentation.CompleteSmokeWork(simulationStartedTimestamp, parcelAuthority.Count);
+
+        if (slice == LastSlice)
+        {
+            parcelAuthority.CompleteStep(parcelSimulator);
+            PhysicsStepCount++;
+        }
+
+        SliceCount++;
+        SmokePerformanceInstrumentation.CompleteSmokeWork(startedTimestamp, advancedCount);
     }
 }

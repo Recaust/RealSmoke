@@ -14,10 +14,11 @@ namespace RealSmoke.Smoke.Simulation;
 /// behave for smoke as they do for water; the porous and semiporous tags open every face. Chiseled
 /// blocks are the exception: the engine seals a chiseled face with up to an eighth of it open, so
 /// theirs are judged from their voxels, sealed only when filled completely.
-/// Engine-bound, so it has no unit test; the per-block records, search and movement it feeds are
-/// tested alone.
+/// Readings are kept until the engine reports a change: <c>ChunkDirty</c> for blocks set and chunks
+/// loaded, <c>ChunkColumnUnloaded</c>, and <see cref="Harmony_ServerWorldMap"/> for block entities.
+/// Engine-bound, so it has no unit test; the caches, search and movement it feeds are tested alone.
 /// </summary>
-public sealed class SmokeFlowField
+public sealed class SmokeFlowField : IDisposable
 {
     private const int EscapeHorizontalReach = 8;
     private const int EscapeClimbGoal = 3;
@@ -28,7 +29,8 @@ public sealed class SmokeFlowField
     private readonly TagSet semiporousTags;
     private readonly BlockPos probe = new BlockPos(0);
     private readonly BlockPos controlProbe = new BlockPos(0);
-    private readonly BlockCohortCache<SmokeCell> cells = new BlockCohortCache<SmokeCell>();
+    private readonly IServerEventAPI serverEvents;
+    private readonly SmokeCellCache cells;
     private readonly SmokeBlockFields fields;
 
     public SmokeFlowField(ICoreServerAPI serverApi)
@@ -38,8 +40,19 @@ public sealed class SmokeFlowField
         blockAccessor = serverApi.World.BlockAccessor;
         porousTags = serverApi.CollectibleTagRegistry.CreateTagSet("porous");
         semiporousTags = serverApi.CollectibleTagRegistry.CreateTagSet("semiporous");
-        fields = new SmokeBlockFields(CellAt, EscapeHorizontalReach, EscapeClimbGoal);
+        cells = new SmokeCellCache(ReadCell);
+        fields = new SmokeBlockFields(cells.CellAt, cells.Changes, EscapeHorizontalReach, EscapeClimbGoal);
         FieldAtLookup = fields.FieldAt;
+
+        serverEvents = serverApi.Event;
+        serverEvents.ChunkDirty += OnChunkDirty;
+        serverEvents.ChunkColumnUnloaded += OnChunkColumnUnloaded;
+        Harmony_ServerWorldMap.BlockEntityMarkedDirty += OnBlockEntityMarkedDirty;
+        if (!Harmony_ServerWorldMap.IsTargetPresent)
+        {
+            serverApi.Logger.Warning("[RealSmoke] ServerWorldMap.MarkBlockEntityDirty not found; smoke will not "
+                + "notice doors or chiseling until the blocks leave its cache.");
+        }
     }
 
     public System.Func<int, int, int, SmokeBlockField> FieldAtLookup { get; }
@@ -54,14 +67,20 @@ public sealed class SmokeFlowField
 
     public SmokeFlow FlowOf(SmokeBlockField field, int buoyancySign) => fields.FlowOf(field, buoyancySign);
 
-    private SmokeCell CellAt(int x, int y, int z)
+    public void Dispose()
     {
-        if (cells.TryGet(x, y, z, out SmokeCell cell)) return cell;
-
-        cell = ReadCell(x, y, z);
-        cells.Add(x, y, z, cell);
-        return cell;
+        serverEvents.ChunkDirty -= OnChunkDirty;
+        serverEvents.ChunkColumnUnloaded -= OnChunkColumnUnloaded;
+        Harmony_ServerWorldMap.BlockEntityMarkedDirty -= OnBlockEntityMarkedDirty;
     }
+
+    private void OnChunkDirty(Vec3i chunkCoord, IWorldChunk chunk, EnumChunkDirtyReason reason) =>
+        cells.Report(BlockBox.OfChunk(chunkCoord.X, chunkCoord.Y, chunkCoord.Z));
+
+    private void OnChunkColumnUnloaded(Vec3i chunkCoord) =>
+        cells.Report(BlockBox.OfChunkColumn(chunkCoord.X, chunkCoord.Z));
+
+    private void OnBlockEntityMarkedDirty(int x, int y, int z) => cells.Report(BlockBox.OfBlock(x, y, z));
 
     private SmokeCell ReadCell(int x, int y, int z)
     {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Smoke.Simulation;
@@ -48,7 +49,7 @@ public sealed class SmokeSpatialIndex
             }
 
             bucket.Add(handle);
-            amountsByBucket[position] = amountsByBucket.GetValueOrDefault(position) + store.Amounts[denseIndex];
+            CollectionsMarshal.GetValueRefOrAddDefault(amountsByBucket, position, out _) += store.Amounts[denseIndex];
         }
     }
 
@@ -124,7 +125,12 @@ public sealed class SmokeSpatialIndex
         metrics = new SmokeSpatialQueryMetrics(bucketProbes, parcelCandidates, results.Count);
     }
 
-    public void ForEachNearbyPair(SmokeParcelStore store, double radius, Action<SmokeParcelHandle, SmokeParcelHandle> visitor)
+    /// <summary>
+    /// Visits the pairs within <paramref name="radius"/> whose first parcel's bucket is due at this
+    /// step, so over one slow interval every pair is visited once and no step visits them all.
+    /// </summary>
+    public void ForEachNearbyPairDueAt(SmokeParcelStore store, double radius, long stepIndex,
+        Action<SmokeParcelHandle, SmokeParcelHandle> visitor)
     {
         if (radius < 0 || radius > BucketEdge)
         {
@@ -134,6 +140,8 @@ public sealed class SmokeSpatialIndex
         double radiusSquared = radius * radius;
         foreach (KeyValuePair<BucketPosition, List<SmokeParcelHandle>> entry in buckets)
         {
+            if (!SmokeSlowWorkSchedule.IsDue(entry.Key.X, entry.Key.Y, entry.Key.Z, stepIndex)) continue;
+
             VisitPairsWithinBucket(store, entry.Value, radiusSquared, visitor);
             VisitPairsInNeighboringBuckets(store, entry.Key, entry.Value, radiusSquared, visitor);
         }
