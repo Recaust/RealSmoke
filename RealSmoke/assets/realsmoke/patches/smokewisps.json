@@ -1,0 +1,90 @@
+[
+  {
+    "file": "game:blocktypes/wood/firepit.json",
+    "op": "addmerge",
+    "path": "/entityBehaviors",
+    "value":
+    [{
+      "name": "BlockEntityBehaviorSmokeWisps",
+      "properties": { "isLit": "IsBurning", "origin": [0.5, 0.25, 0.5], "wispCount": 4, "height": 1.8, "spread": 0.3 }
+    }]
+  },
+  {
+    "file": "game:blocktypes/charcoalpit.json",
+    "op": "addmerge",
+    "path": "/entityBehaviors",
+    "value":
+    [{
+      "name": "BlockEntityBehaviorSmokeWisps",
+      "properties": { "isLit": "Lit", "origin": [0.5, 1.0, 0.5], "wispCount": 4, "height": 1.2, "spread": 0.3 }
+    }]
+  },
+  {
+    "file": "game:blocktypes/wood/torch.json",
+    "op": "addmerge",
+    "path": "/entityBehaviorsByType/*-lit-*",
+    "value":
+    [{
+      "name": "BlockEntityBehaviorSmokeWisps",
+      "properties": { "isLit": "IsHot",
+        "originByType": {
+          "*-up": [0.497, 0.881, 0.497],
+          "*": [0.497, 0.876, 0.66]
+        },
+        "facingVariant": "orientation", "wispCount": 2, "height": 1.1, "spread": 0.1 }
+    }]
+  },
+  {
+    "file": "game:blocktypes/metal/torchholder.json",
+    "op": "addmerge",
+    "path": "/entityBehaviors",
+    "value":
+    [{
+      "name": "BlockEntityBehaviorSmokeWisps",
+      "properties": { "isLit": "Filled", "origin": [0.5, 0.9, 0.15], "facingVariant": "horizontalorientation", "wispCount": 2, "height": 1.1, "spread": 0.1 }
+    }]
+  },
+  {
+    "file": "game:blocktypes/clay/oven.json",
+    "op": "addmerge",
+    "path": "/entityBehaviors",
+    "value":
+    [{
+      "name": "BlockEntityBehaviorSmokeWisps",
+      "properties": { "isLit": "IsBurning", "origin": [0.5, 1.125, 0.4375], "facingVariant": "side", "wispCount": 3, "height": 1.0, "spread": 0.05 }
+    }]
+  },
+  {
+    "file": "game:blocktypes/wax/candle.json",
+    "op": "addmerge",
+    "path": "/behaviors",
+    "value": [{ "name": "SmokeWisps", "properties": { "wicks": [[7.8, 4, 7.8]], "turnsWithPosition": true } }]
+  },
+  {
+    "file": "game:blocktypes/wax/bunchocandles.json",
+    "op": "addmerge",
+    "path": "/behaviors",
+    "value":
+    [{
+      "name": "SmokeWisps",
+      "properties": {
+        "wicks": [[3.8, 4, 3.8], [7.8, 7, 4.8], [12.8, 2, 1.8], [4.8, 5, 9.8], [7.8, 2, 8.8], [12.8, 6, 12.8], [11.8, 4, 6.8], [1.8, 1, 12.8], [6.8, 4, 13.8]],
+        "wickCountVariant": "quantity",
+        "turnsWithPosition": true
+      }
+    }]
+  },
+  {
+    "file": "game:blocktypes/metal/chandelier.json",
+    "op": "addmerge",
+    "path": "/behaviors",
+    "value":
+    [{
+      "name": "SmokeWisps",
+      "properties": {
+        "wicks": [[14, 10, 8], [2, 10, 8], [8, 9.5, 2], [8, 9.5, 14], [4.8, 13, 11.2], [11.2, 13, 4.8], [11.2, 13.5, 11.2], [4.8, 13.5, 4.8]],
+        "wickCountVariant": "type"
+      }
+    }]
+  }
+]

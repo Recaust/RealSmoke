@@ -51,6 +51,7 @@ public class ShaderSourceTest
     {
         yield return new object[] { "particlessphere", new[] { ParticleSources + "SphereParticleSystem.cs", NoiseTextureBinder } };
         yield return new object[] { "smokeimmersion", new[] { ParticleSources + "SmokeImmersionRenderer.cs", NoiseTextureBinder } };
+        yield return new object[] { "smokewisps", new[] { ParticleSources + "SmokeWispRenderer.cs", NoiseTextureBinder } };
     }
 
     [Theory]

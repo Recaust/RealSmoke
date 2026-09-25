@@ -103,6 +103,8 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private bool isShuttingDown;
     private float accumulatedFrameTime;
 
+    public SmokeWispRenderer Wisps { get; private set; }
+
     public double RenderOrder => 1.0;
     public int RenderRange => RealSmokeConfig.Instance.MaxSmokeDistanceToPlayer;
     public int QuantityAlive => quantityAlive;
@@ -125,6 +127,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         BuildMeshes();
         noiseTexture = new SmokeNoiseTexture();
         immersionRenderer = new SmokeImmersionRenderer(api, fadedPuffs, noiseTexture);
+        Wisps = new SmokeWispRenderer(api, noiseTexture);
 
         api.Event.ReloadShader += LoadShader;
         LoadShader();
@@ -291,6 +294,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         isShuttingDown = true;
         sphereModel?.Dispose();
         immersionRenderer?.Dispose();
+        Wisps?.Dispose();
         noiseTexture?.Dispose();
         base.Dispose();
     }

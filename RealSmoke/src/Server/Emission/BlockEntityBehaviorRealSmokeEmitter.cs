@@ -59,7 +59,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
 
         CompiledSmokeConfig config = ConfigCache<CompiledSmokeConfig>.GetOrCreate(
             Blockentity.Block.Code.ToString(),
-            () => SmokeEmitterConfigurator.Compile(new SmokeEmitterJsonConfig(properties), Blockentity));
+            () => SmokeEmitterConfigurator.Compile(new SmokeEmitterJsonConfig(properties)));
 
         _baseSmokeProduction = config.SmokeProduction;
         _smokeProduction = CalculateSmokeProduction();

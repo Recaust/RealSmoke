@@ -57,6 +57,31 @@ public class SmokeConfigReflectionTest
     }
 
     [Fact]
+    public void A_block_with_no_lit_member_named_is_always_lit()
+    {
+        Assert.True(BlockStatePredicate.Create(new Target(), null)());
+        Assert.True(BlockStatePredicate.Create(new Target(), "")());
+    }
+
+    [Fact]
+    public void A_lit_predicate_follows_the_member_it_names()
+    {
+        Target target = new Target();
+        Func<bool> isLit = BlockStatePredicate.Create(target, "IsBurning");
+
+        Assert.True(isLit());
+        target.Fuel = 0;
+        Assert.False(isLit());
+    }
+
+    [Fact]
+    public void A_lit_predicate_naming_a_missing_member_is_absent_rather_than_thrown()
+    {
+        Assert.Null(BlockStatePredicate.Create(new Target(), "Missing"));
+        Assert.Null(BlockStatePredicate.Create(null, "IsBurning"));
+    }
+
+    [Fact]
     public void Config_cache_reuses_one_compiled_config_for_a_block_code()
     {
         int compilations = 0;

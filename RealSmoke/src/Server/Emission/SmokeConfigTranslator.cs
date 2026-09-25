@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using Vintagestory.API.Common;
 using Vintagestory.API.Datastructures;
 using Vintagestory.GameContent;
 
@@ -69,18 +68,16 @@ public class SmokeEmitterConfigurator
     private const float CoolNowAmount = 1;
     private const bool KillFireConsumesFuel = false;
 
-    private readonly BlockEntity _blockEntity;
     private readonly SmokeEmitterJsonConfig _config;
 
-    public SmokeEmitterConfigurator(BlockEntity blockEntity, SmokeEmitterJsonConfig config)
+    public SmokeEmitterConfigurator(SmokeEmitterJsonConfig config)
     {
-        _blockEntity = blockEntity;
         _config = config;
     }
 
-    public static CompiledSmokeConfig Compile(SmokeEmitterJsonConfig jsonConfig, BlockEntity blockEntity)
+    public static CompiledSmokeConfig Compile(SmokeEmitterJsonConfig jsonConfig)
     {
-        SmokeEmitterConfigurator configurator = new SmokeEmitterConfigurator(blockEntity, jsonConfig);
+        SmokeEmitterConfigurator configurator = new SmokeEmitterConfigurator(jsonConfig);
         return new CompiledSmokeConfig
         {
             SmokeProduction = jsonConfig.SmokeProduction,
@@ -103,22 +100,8 @@ public class SmokeEmitterConfigurator
 
     public System.Func<object, Func<bool>> CreateIsSmokingFactory()
     {
-        if (string.IsNullOrEmpty(_config.IsSmoking))
-        {
-            return _ => () => true;
-        }
-
         string attribute = _config.IsSmoking;
-        Type beType = _blockEntity.GetType();
-
-        if (beType == typeof(BlockEntityTorchHolder) && attribute == "Filled")
-        {
-            return target => target is BlockEntityTorchHolder t
-                ? () => t.Block is BlockTorchHolder holder && !holder.Empty
-                : static () => false;
-        }
-
-        return target => ReflectionHelper.CreateGetter<bool>(target, attribute)
+        return target => BlockStatePredicate.Create(target, attribute)
             ?? throw new InvalidOperationException(
                 $"Cannot find isSmoking attribute '{attribute}' on {target.GetType().Name} or its behaviors");
     }
@@ -246,36 +229,5 @@ public class CompiledGasPumpConfig
         return target => ReflectionHelper.CreateGetter<bool>(target, isWorking)
             ?? throw new InvalidOperationException(
                 $"Cannot find isWorking attribute '{isWorking}' on {target.GetType().Name}");
-    }
-}
-
-public static class ReflectionHelper
-{
-    private const BindingFlags MemberFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-
-    public static Func<T> CreateGetter<T>(object target, string name)
-    {
-        if (target == null || string.IsNullOrEmpty(name)) return null;
-        Type type = target.GetType();
-
-        PropertyInfo property = type.GetProperty(name, MemberFlags);
-        if (property?.PropertyType == typeof(T))
-            return () => (T)property.GetValue(target);
-
-        FieldInfo field = type.GetField(name, MemberFlags);
-        if (field?.FieldType == typeof(T))
-            return () => (T)field.GetValue(target);
-
-        MethodInfo method = type.GetMethod(name, MemberFlags, null, Type.EmptyTypes, null);
-        if (method?.ReturnType == typeof(T))
-            return () => (T)method.Invoke(target, null);
-
-        return null;
-    }
-
-    public static MethodInfo GetMethod(object target, string name, Type[] parameterTypes)
-    {
-        if (target == null) return null;
-        return target.GetType().GetMethod(name, MemberFlags, null, parameterTypes, null);
     }
 }
