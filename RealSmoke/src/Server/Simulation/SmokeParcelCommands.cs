@@ -69,26 +69,6 @@ public sealed class SmokeParcelCommands
         return false;
     }
 
-    internal bool TryRepel(SmokeParcelHandle first, SmokeParcelHandle second,
-        SmokeParcelState firstState, SmokeParcelState secondState)
-    {
-        if (first.Equals(second)
-            || !SmokeParcelInteraction.TryRepelVelocities(firstState, secondState,
-                out var firstVelocity, out var secondVelocity)
-            || !store.TrySetVelocity(first, firstVelocity.X, firstVelocity.Y, firstVelocity.Z))
-        {
-            return false;
-        }
-
-        if (store.TrySetVelocity(second, secondVelocity.X, secondVelocity.Y, secondVelocity.Z))
-        {
-            return true;
-        }
-
-        store.TrySetVelocity(first, firstState.Velocity.X, firstState.Velocity.Y, firstState.Velocity.Z);
-        return false;
-    }
-
     public bool TryTransferInto(
         SmokeParcelHandle target,
         int offeredAmount,

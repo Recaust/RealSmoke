@@ -20,9 +20,11 @@ public readonly struct SmokeSpatialQueryMetrics
 
 public sealed class SmokeSpatialIndex
 {
+    // One block, so a bucket is exactly a block cell; AmountInCell depends on that.
     private const double BucketEdge = 1.0;
     private readonly Dictionary<BucketPosition, List<SmokeParcelHandle>> buckets = new Dictionary<BucketPosition, List<SmokeParcelHandle>>();
     private readonly List<List<SmokeParcelHandle>> recycledBuckets = new List<List<SmokeParcelHandle>>();
+    private readonly Dictionary<BucketPosition, float> amountsByBucket = new Dictionary<BucketPosition, float>();
 
     public void Rebuild(SmokeParcelStore store)
     {
@@ -33,6 +35,7 @@ public sealed class SmokeSpatialIndex
         }
 
         buckets.Clear();
+        amountsByBucket.Clear();
         for (int denseIndex = 0; denseIndex < store.Count; denseIndex++)
         {
             SmokeParcelHandle handle = store.GetHandleAtDenseIndex(denseIndex);
@@ -45,7 +48,13 @@ public sealed class SmokeSpatialIndex
             }
 
             bucket.Add(handle);
+            amountsByBucket[position] = amountsByBucket.GetValueOrDefault(position) + store.Amounts[denseIndex];
         }
+    }
+
+    public float AmountInCell(int x, int y, int z)
+    {
+        return amountsByBucket.GetValueOrDefault(new BucketPosition(x, y, z));
     }
 
     public void QueryRange(

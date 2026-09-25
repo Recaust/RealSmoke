@@ -1,5 +1,6 @@
 using System;
 using RealSmoke.Config;
+using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
 
 namespace RealSmoke.Smoke.Simulation;
@@ -7,7 +8,7 @@ namespace RealSmoke.Smoke.Simulation;
 public sealed class SmokeParcelSimulator
 {
     private readonly EnvironmentSampler environmentSampler;
-    private readonly SmokeCollisionResolver collisionResolver;
+    private readonly SmokeFlowField flowField;
     private readonly Random random;
     private readonly Func<double> nextRandom;
 
@@ -19,15 +20,16 @@ public sealed class SmokeParcelSimulator
         }
 
         environmentSampler = new EnvironmentSampler(serverApi.World.BlockAccessor);
-        collisionResolver = new SmokeCollisionResolver(serverApi);
+        flowField = new SmokeFlowField(serverApi);
         random = serverApi.World.Rand;
         nextRandom = random.NextDouble;
     }
 
-    // Engine-bound (EnvironmentSampler, SmokeCollisionResolver): no unit test, validated in game.
+    // Engine-bound (EnvironmentSampler, SmokeFlowField): no unit test, validated in game.
     public void BeginStep(float deltaTime)
     {
         environmentSampler.BeginStep(deltaTime);
+        flowField.BeginStep();
     }
 
     public void Advance(
@@ -36,6 +38,7 @@ public sealed class SmokeParcelSimulator
         float deltaTime,
         bool slowWorkDue,
         bool hasRecentInteraction,
+        SmokeSpatialIndex spatialIndex,
         SmokeParcelCommandBuffer commandBuffer)
     {
         store.GetPosition(denseIndex, out double positionX, out double positionY, out double positionZ);
@@ -50,7 +53,7 @@ public sealed class SmokeParcelSimulator
             random.NextDouble(),
             random.NextDouble(),
             random.NextDouble());
-        collisionResolver.Resolve(store, denseIndex, deltaTime);
+        Move(store, denseIndex, deltaTime, spatialIndex);
         SmokeParcelStep.Complete(store, denseIndex, deltaTime, environment);
         if (!slowWorkDue) return;
 
@@ -73,7 +76,36 @@ public sealed class SmokeParcelSimulator
 
     public bool IsObstructed(SmokeParcelState first, SmokeParcelState second)
     {
-        return collisionResolver.IsObstructed(first.Position, second.Position);
+        return SmokeDisplacement.IsTravelBlocked(
+            first.Position.X, first.Position.Y, first.Position.Z,
+            second.Position.X - first.Position.X, second.Position.Y - first.Position.Y, second.Position.Z - first.Position.Z,
+            flowField.FieldAtLookup);
+    }
+
+    private void Move(SmokeParcelStore store, int denseIndex, float deltaTime, SmokeSpatialIndex spatialIndex)
+    {
+        store.GetPosition(denseIndex, out double positionX, out double positionY, out double positionZ);
+        int cellX = (int)Math.Floor(positionX), cellY = (int)Math.Floor(positionY), cellZ = (int)Math.Floor(positionZ);
+        SmokeBlockField field = flowField.FieldAt(cellX, cellY, cellZ);
+        store.SemiporousStates[denseIndex] = field.Cell.IsSemiporous;
+
+        store.GetVelocity(denseIndex, out double velocityX, out double velocityY, out double velocityZ);
+        Span<float> neighborAmounts = stackalloc float[SmokeCellFaces.FaceCount];
+        for (int face = 0; face < SmokeCellFaces.FaceCount; face++)
+        {
+            Vec3i normal = BlockFacing.ALLFACES[face].Normali;
+            neighborAmounts[face] = spatialIndex.AmountInCell(cellX + normal.X, cellY + normal.Y, cellZ + normal.Z);
+        }
+
+        SmokeMotion.ApplyDensityPush(deltaTime, neighborAmounts, field.OpenFaces,
+            ref velocityX, ref velocityY, ref velocityZ);
+        if (field.Cell.IsSemiporous) SmokeCollisionRules.ClampSemiporousVelocity(ref velocityX, ref velocityY, ref velocityZ);
+        store.SetVelocity(denseIndex, velocityX, velocityY, velocityZ);
+
+        int buoyancySign = SmokeMotion.BuoyancySign(SmokeThermodynamics.Buoyancy(
+            store.Amounts[denseIndex], store.Energies[denseIndex], store.EnvironmentTemperatures[denseIndex]));
+        SmokeDisplacement.Advance(store, denseIndex, deltaTime, buoyancySign,
+            flowField.FlowOf(field, buoyancySign), field, flowField.FieldAtLookup);
     }
 
     public void RecordEnvironmentMetrics()

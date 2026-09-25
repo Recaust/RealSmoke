@@ -101,46 +101,6 @@ public class SmokeParcelCommandsTest
         Assert.Equal(64, result.Amount);
     }
 
-    [Fact]
-    public void Repel_updates_both_parcel_velocities_without_removing_either_handle()
-    {
-        SmokeParcelStore store = new SmokeParcelStore(2);
-        Assert.True(store.TryCreate(CreateState(amount: 10, energy: 4500), out SmokeParcelHandle first));
-        Assert.True(store.TryCreate(CreateState(amount: 20, energy: 4500), out SmokeParcelHandle second));
-        SmokeParcelCommands commands = new SmokeParcelCommands(store);
-        store.TryGet(first, out SmokeParcelState firstState);
-        store.TryGet(second, out SmokeParcelState secondState);
-
-        bool repelled = commands.TryRepel(first, second, firstState, secondState);
-
-        Assert.True(repelled);
-        Assert.True(store.TryGet(first, out SmokeParcelState repelledFirst));
-        Assert.True(store.TryGet(second, out SmokeParcelState repelledSecond));
-        Assert.True(repelledFirst.Velocity.X < 0);
-        Assert.True(repelledSecond.Velocity.X > 0);
-        Assert.True(store.Contains(first));
-        Assert.True(store.Contains(second));
-    }
-
-    [Fact]
-    public void Warmed_pair_repulsion_command_does_not_allocate()
-    {
-        SmokeParcelStore store = new SmokeParcelStore(2);
-        store.TryCreate(CreateState(amount: 10, energy: 4500), out SmokeParcelHandle first);
-        store.TryCreate(CreateState(amount: 20, energy: 4500), out SmokeParcelHandle second);
-        store.TryGet(first, out SmokeParcelState firstState);
-        store.TryGet(second, out SmokeParcelState secondState);
-        SmokeParcelCommands commands = new SmokeParcelCommands(store);
-        commands.TryRepel(first, second, firstState, secondState);
-
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        bool repelled = commands.TryRepel(first, second, firstState, secondState);
-        long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
-
-        Assert.True(repelled);
-        Assert.Equal(0, allocated);
-    }
-
     private static SmokeParcelState CreateState(float amount, float energy)
     {
         return new SmokeParcelState(

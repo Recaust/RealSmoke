@@ -1,6 +1,7 @@
 using System;
 using RealSmoke.Smoke;
 using RealSmoke.Smoke.Simulation;
+using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Tests;
 
@@ -9,6 +10,7 @@ public class SmokeMotionTest
     private const float Tolerance = 0.0001f;
     private const float DeltaTime = 0.1f;
     private const double CenterdRandom = 0.5;
+    private const int AllFacesOpen = (1 << 6) - 1;
 
     [Fact]
     public void Warmer_smoke_gains_upward_velocity_without_world_access()
@@ -80,6 +82,83 @@ public class SmokeMotionTest
         long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
         Assert.Equal(0, allocated);
+    }
+
+    [Fact]
+    public void Buoyancy_sign_follows_warm_and_cold_smoke()
+    {
+        Assert.Equal(1, SmokeMotion.BuoyancySign(50));
+        Assert.Equal(-1, SmokeMotion.BuoyancySign(-50));
+    }
+
+    [Fact]
+    public void Smoke_at_ambient_temperature_has_no_buoyancy_sign_to_flicker_between()
+    {
+        Assert.Equal(0, SmokeMotion.BuoyancySign(0.001f));
+        Assert.Equal(0, SmokeMotion.BuoyancySign(-0.001f));
+        Assert.Equal(0, SmokeMotion.BuoyancySign(float.NaN));
+    }
+
+    [Fact]
+    public void A_parcel_with_no_smoke_around_it_is_not_pushed()
+    {
+        (double x, double y, double z) = ApplyDensityPush(new float[6], AllFacesOpen);
+
+        Assert.Equal((0, 0, 0), (x, y, z));
+    }
+
+    [Fact]
+    public void Equal_smoke_on_opposite_sides_cancels()
+    {
+        float[] neighborAmounts = new float[6];
+        neighborAmounts[BlockFacing.indexEAST] = 40;
+        neighborAmounts[BlockFacing.indexWEST] = 40;
+
+        (double x, _, _) = ApplyDensityPush(neighborAmounts, AllFacesOpen);
+
+        Assert.Equal(0, x, Tolerance);
+    }
+
+    [Fact]
+    public void Denser_smoke_to_one_side_pushes_the_parcel_away_from_it()
+    {
+        float[] neighborAmounts = new float[6];
+        neighborAmounts[BlockFacing.indexEAST] = 40;
+        neighborAmounts[BlockFacing.indexUP] = 40;
+
+        (double x, double y, _) = ApplyDensityPush(neighborAmounts, AllFacesOpen);
+
+        Assert.True(x < 0);
+        Assert.True(y < 0);
+    }
+
+    [Fact]
+    public void Smoke_behind_a_closed_face_does_not_push()
+    {
+        float[] neighborAmounts = new float[6];
+        neighborAmounts[BlockFacing.indexEAST] = 40;
+        int eastClosed = AllFacesOpen & ~(1 << BlockFacing.indexEAST);
+
+        (double x, _, _) = ApplyDensityPush(neighborAmounts, eastClosed);
+
+        Assert.Equal(0, x, Tolerance);
+    }
+
+    [Fact]
+    public void A_non_finite_neighbor_amount_never_produces_non_finite_motion()
+    {
+        float[] neighborAmounts = { float.NaN, float.PositiveInfinity, 0, 0, float.NegativeInfinity, 0 };
+
+        (double x, double y, double z) = ApplyDensityPush(neighborAmounts, AllFacesOpen);
+
+        Assert.True(double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z));
+    }
+
+    private static (double X, double Y, double Z) ApplyDensityPush(float[] neighborAmounts, int openFaces)
+    {
+        double x = 0, y = 0, z = 0;
+        SmokeMotion.ApplyDensityPush(DeltaTime, neighborAmounts, openFaces, ref x, ref y, ref z);
+        return (x, y, z);
     }
 
     private static (double X, double Y, double Z) ApplyForces(float amount, float temperature,

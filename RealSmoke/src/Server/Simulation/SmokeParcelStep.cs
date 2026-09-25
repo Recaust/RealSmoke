@@ -5,6 +5,8 @@ namespace RealSmoke.Smoke.Simulation;
 
 public static class SmokeParcelStep
 {
+    private const double SpreadSeparationSpeed = 0.1;
+
     public static bool ApplyDissipation(
         SmokeParcelStore store,
         int denseIndex,
@@ -86,7 +88,7 @@ public static class SmokeParcelStep
         }
 
         bool hasSpread = false;
-        while (TrySpreadOnce(store, denseIndex, nextRandom(), commandBuffer))
+        while (TrySpreadOnce(store, denseIndex, nextRandom(), nextRandom, commandBuffer))
         {
             hasSpread = true;
         }
@@ -98,6 +100,7 @@ public static class SmokeParcelStep
         SmokeParcelStore store,
         int denseIndex,
         double randomValue,
+        Func<double> nextRandom,
         SmokeParcelCommandBuffer commandBuffer)
     {
         if (!SmokeParcelSpread.TryGetSplitAmount(
@@ -116,22 +119,14 @@ public static class SmokeParcelStep
         store.Energies[denseIndex] = remainingEnergy;
         store.GetPosition(denseIndex, out double positionX, out double positionY, out double positionZ);
         store.GetVelocity(denseIndex, out double velocityX, out double velocityY, out double velocityZ);
-        float environmentTemperature = store.EnvironmentTemperatures[denseIndex];
-        SmokeRepelBody source = new SmokeRepelBody(positionX, positionY, positionZ, velocityX, velocityY, velocityZ,
-            remainingAmount, remainingEnergy, environmentTemperature);
-        SmokeRepelBody created = new SmokeRepelBody(positionX, positionY, positionZ, 0, 0, 0,
-            createdAmount, createdEnergy, environmentTemperature);
-        (double X, double Y, double Z) createdVelocity = default;
-        if (SmokeParcelInteraction.TryRepelVelocities(source, created, out var sourceVelocity, out var repelledVelocity))
-        {
-            store.SetVelocity(denseIndex, sourceVelocity.X, sourceVelocity.Y, sourceVelocity.Z);
-            createdVelocity = repelledVelocity;
-        }
+        double separationAngle = nextRandom() * 2 * Math.PI;
+        double createdVelocityX = velocityX - Math.Cos(separationAngle) * SpreadSeparationSpeed;
+        double createdVelocityZ = velocityZ - Math.Sin(separationAngle) * SpreadSeparationSpeed;
 
         SmokeParcelState createdState = store.ReadDense(
             denseIndex,
             new Vec3d(positionX, positionY, positionZ),
-            new Vec3d(createdVelocity.X, createdVelocity.Y, createdVelocity.Z),
+            new Vec3d(createdVelocityX, velocityY, createdVelocityZ),
             new Vec3d(positionX, positionY, positionZ));
         commandBuffer.QueueCreate(createdState with { Amount = createdAmount, Energy = createdEnergy, HasCollided = false });
         return true;

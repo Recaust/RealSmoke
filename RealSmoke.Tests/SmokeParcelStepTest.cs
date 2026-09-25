@@ -227,8 +227,10 @@ public class SmokeParcelStepTest
         commandBuffer.Drain(store, created);
         Assert.True(store.TryGet(source, out SmokeParcelState parent));
         Assert.True(store.TryGet(created[0], out SmokeParcelState child));
-        Assert.True(parent.Velocity.X > child.Velocity.X);
-        Assert.True(parent.Velocity.Z > child.Velocity.Z);
+        double separationX = parent.Velocity.X - child.Velocity.X;
+        double separationZ = parent.Velocity.Z - child.Velocity.Z;
+        Assert.True(Math.Sqrt(separationX * separationX + separationZ * separationZ) > 0);
+        Assert.Equal(parent.Velocity.Y, child.Velocity.Y);
     }
 
     [Fact]

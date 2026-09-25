@@ -22,18 +22,6 @@ public class SmokeCollisionRulesTest
     }
 
     [Fact]
-    public void Collision_keeps_bounded_prior_vertical_momentum_when_resolution_reduces_it()
-    {
-        Assert.Equal(1, SmokeCollisionRules.PreserveVerticalMomentum(0.1, 2), Tolerance);
-    }
-
-    [Fact]
-    public void Stronger_resolved_vertical_momentum_is_not_overwritten()
-    {
-        Assert.Equal(-0.6, SmokeCollisionRules.PreserveVerticalMomentum(-0.6, -0.2), Tolerance);
-    }
-
-    [Fact]
     public void Non_finite_collision_velocity_is_normalized()
     {
         double x = double.NaN;
@@ -45,7 +33,6 @@ public class SmokeCollisionRulesTest
         Assert.True(double.IsFinite(x));
         Assert.True(double.IsFinite(y));
         Assert.True(double.IsFinite(z));
-        Assert.True(double.IsFinite(SmokeCollisionRules.PreserveVerticalMomentum(double.NaN, double.NegativeInfinity)));
     }
 
     [Fact]
@@ -55,11 +42,9 @@ public class SmokeCollisionRulesTest
         double y = -2;
         double z = -3;
         SmokeCollisionRules.ClampSemiporousVelocity(ref x, ref y, ref z);
-        SmokeCollisionRules.PreserveVerticalMomentum(0.1, 2);
 
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         SmokeCollisionRules.ClampSemiporousVelocity(ref x, ref y, ref z);
-        SmokeCollisionRules.PreserveVerticalMomentum(0.1, 2);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
         Assert.Equal(0, allocated);

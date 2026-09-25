@@ -426,13 +426,6 @@ public sealed class SmokeParcelStore
         velocitiesZ[denseIndex] = z;
     }
 
-    internal bool TrySetVelocity(SmokeParcelHandle handle, double x, double y, double z)
-    {
-        if (!TryGetDenseIndex(handle, out int denseIndex)) return false;
-        SetVelocity(denseIndex, x, y, z);
-        return true;
-    }
-
     internal void SetPreviousPosition(int denseIndex, double x, double y, double z)
     {
         CheckDenseIndex(denseIndex);

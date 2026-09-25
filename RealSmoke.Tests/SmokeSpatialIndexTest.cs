@@ -32,6 +32,37 @@ public class SmokeSpatialIndexTest
     }
 
     [Fact]
+    public void Amount_in_a_cell_sums_the_parcels_inside_it()
+    {
+        SmokeParcelStore store = new SmokeParcelStore(3);
+        SmokeSpatialIndex index = new SmokeSpatialIndex();
+        store.TryCreate(new SmokeParcelState(new Vec3d(-0.5, 2.1, 3.9)) with { Amount = 10 }, out _);
+        store.TryCreate(new SmokeParcelState(new Vec3d(-0.1, 2.9, 3.0)) with { Amount = 15 }, out _);
+        store.TryCreate(new SmokeParcelState(new Vec3d(0.1, 2.5, 3.5)) with { Amount = 7 }, out _);
+
+        index.Rebuild(store);
+
+        Assert.Equal(25, index.AmountInCell(-1, 2, 3));
+        Assert.Equal(7, index.AmountInCell(0, 2, 3));
+        Assert.Equal(0, index.AmountInCell(5, 5, 5));
+    }
+
+    [Fact]
+    public void Amount_in_a_cell_forgets_parcels_that_left_it()
+    {
+        SmokeParcelStore store = new SmokeParcelStore(1);
+        SmokeSpatialIndex index = new SmokeSpatialIndex();
+        store.TryCreate(new SmokeParcelState(new Vec3d(0.5, 0.5, 0.5)) with { Amount = 10 }, out _);
+        index.Rebuild(store);
+        store.SetPosition(0, 4.5, 0.5, 0.5);
+
+        index.Rebuild(store);
+
+        Assert.Equal(0, index.AmountInCell(0, 0, 0));
+        Assert.Equal(10, index.AmountInCell(4, 0, 0));
+    }
+
+    [Fact]
     public void Range_query_handles_negative_coordinates_and_exact_boundaries()
     {
         SmokeParcelStore store = new SmokeParcelStore(4);

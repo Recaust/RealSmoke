@@ -161,27 +161,18 @@ public sealed class SmokeWindCache
 
 /// <summary>
 /// Rainfall distance and temperature change with blocks and weather, not with the physics step, so
-/// a sample is kept for up to one lifetime. Blocks are split into cohorts by a coordinate hash and
-/// one cohort expires per step, which spreads the engine reads evenly instead of in one spike.
+/// a sample is kept for one <see cref="BlockCohortCache{T}"/> lifetime.
 /// </summary>
 public sealed class SmokeEnvironmentCache
 {
-    private const int SampleLifetimeMilliseconds = 1000;
-    internal const int LifetimeSteps = SampleLifetimeMilliseconds / SmokeController.PhysicsStepMilliseconds;
-    private const int CohortHashPrimeX = 73856093;
-    private const int CohortHashPrimeY = 19349663;
-    private const int CohortHashPrimeZ = 83492791;
+    internal const int LifetimeSteps = BlockCohortCache<SmokeEnvironmentSample>.LifetimeSteps;
 
     private readonly System.Func<int, int, int, SmokeEnvironmentSample> sampleBlock;
-    private readonly Dictionary<(int X, int Y, int Z), SmokeEnvironmentSample> samples =
-        new Dictionary<(int X, int Y, int Z), SmokeEnvironmentSample>();
-    private readonly List<(int X, int Y, int Z)>[] blocksByCohort = new List<(int X, int Y, int Z)>[LifetimeSteps];
-    private long stepIndex = -1;
+    private readonly BlockCohortCache<SmokeEnvironmentSample> samples = new BlockCohortCache<SmokeEnvironmentSample>();
 
     public SmokeEnvironmentCache(System.Func<int, int, int, SmokeEnvironmentSample> sampleBlock)
     {
         this.sampleBlock = sampleBlock ?? throw new ArgumentNullException(nameof(sampleBlock));
-        for (int cohort = 0; cohort < LifetimeSteps; cohort++) blocksByCohort[cohort] = new List<(int X, int Y, int Z)>();
     }
 
     public int Hits { get; private set; }
@@ -190,8 +181,7 @@ public sealed class SmokeEnvironmentCache
 
     public void BeginStep()
     {
-        stepIndex++;
-        ExpireCohort(blocksByCohort[stepIndex % LifetimeSteps]);
+        samples.BeginStep();
         Hits = 0;
         Misses = 0;
     }
@@ -201,7 +191,7 @@ public sealed class SmokeEnvironmentCache
         (int X, int Y, int Z) block = double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z)
             ? ((int)Math.Floor(x), (int)Math.Floor(y), (int)Math.Floor(z))
             : (0, 0, 0);
-        if (samples.TryGetValue(block, out SmokeEnvironmentSample sample))
+        if (samples.TryGet(block.X, block.Y, block.Z, out SmokeEnvironmentSample sample))
         {
             Hits++;
             return sample;
@@ -209,20 +199,7 @@ public sealed class SmokeEnvironmentCache
 
         Misses++;
         sample = sampleBlock(block.X, block.Y, block.Z);
-        samples.Add(block, sample);
-        blocksByCohort[CohortOf(block)].Add(block);
+        samples.Add(block.X, block.Y, block.Z, sample);
         return sample;
-    }
-
-    private void ExpireCohort(List<(int X, int Y, int Z)> cohortBlocks)
-    {
-        foreach ((int X, int Y, int Z) block in cohortBlocks) samples.Remove(block);
-        cohortBlocks.Clear();
-    }
-
-    private static int CohortOf((int X, int Y, int Z) block)
-    {
-        uint hash = unchecked((uint)(block.X * CohortHashPrimeX ^ block.Y * CohortHashPrimeY ^ block.Z * CohortHashPrimeZ));
-        return (int)(hash % LifetimeSteps);
     }
 }

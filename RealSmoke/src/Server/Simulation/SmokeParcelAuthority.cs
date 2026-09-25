@@ -236,12 +236,7 @@ public sealed class SmokeParcelAuthority
 
             bool canMerge = SmokeParcelInteraction.ShouldMerge(
                 firstState, secondState, SmokeParcelLimits.MaximumAmount, simulator.IsObstructed(firstState, secondState));
-            if (canMerge && commands.TryMerge(first, second, firstState, secondState))
-            {
-                return;
-            }
-
-            commands.TryRepel(first, second, firstState, secondState);
+            if (canMerge) commands.TryMerge(first, second, firstState, secondState);
         });
         maintenancePending = true;
     }
@@ -275,7 +270,7 @@ public sealed class SmokeParcelAuthority
             SmokeParcelHandle parcel = store.GetHandleAtDenseIndex(denseIndex);
             simulator.Advance(store, denseIndex, deltaTime,
                 SmokeSlowWorkSchedule.IsDue(parcel, physicsStepIndex),
-                recentlyInteractedParcels.Contains(parcel), commandBuffer);
+                recentlyInteractedParcels.Contains(parcel), spatialIndex, commandBuffer);
         }
 
         createdParcels.Clear();
