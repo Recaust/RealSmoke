@@ -21,7 +21,7 @@ uniform vec3 renderOriginInBlock;
 uniform sampler3D smokeNoiseVolume;
 uniform float noiseVolumePeriod;
 
-// Mirrors SphereParticleOcclusion.BitFor. A puff's collision proxy stands in for its centre alone,
+// Mirrors SphereParticleOcclusion.BitFor. A puff's collision proxy stands in for its center alone,
 // so its surface overlaps the blocks around it and the depth buffer can only hide the part lying
 // behind a wall, never the part emerging from the far side. The solid cells around the puff arrive
 // as a bitmask and the surface is cut against them here, which reads the same from either side.
@@ -114,7 +114,7 @@ int occlusionBitFor(ivec3 cell)
 }
 
 
-bool insideSolidNeighbour()
+bool insideSolidNeighbor()
 {
 	ivec3 cell = ivec3(round(
 	floor(puffPointInWorld + renderOriginInBlock) -
@@ -306,7 +306,7 @@ void drawPuffSurface()
 
 	// The cut runs along the block's own face, and the block drawn there is opaque, so the flat
 	// section this leaves behind is covered by the wall from every side it can be seen from.
-	if (insideSolidNeighbour())
+	if (insideSolidNeighbor())
 	{
 		discard;
 	}

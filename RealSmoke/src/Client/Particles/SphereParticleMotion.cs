@@ -11,7 +11,7 @@ public static class SphereParticleMotion
 
     // Cuboidd's push-out refuses to act on a box already overlapping a block, so a puff whose box
     // ever reaches into terrain passes through it unimpeded for the rest of its life. This stands in
-    // for the centre alone; the puff's volume is clipped against neighbouring blocks in the shader.
+    // for the center alone; the puff's volume is clipped against neighboring blocks in the shader.
     public const float CollisionSize = 0.02f;
 
     private const float IdleRollSpeed = 0.05f;

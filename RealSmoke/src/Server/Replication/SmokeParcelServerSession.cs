@@ -9,6 +9,7 @@ public sealed class SmokeParcelServerSession
     private int sentEffectiveDistance;
 
     public uint Revision { get; private set; }
+    public int InterestCount { get; set; } = int.MaxValue;
 
     public void RetainInterest(
         double centerX,

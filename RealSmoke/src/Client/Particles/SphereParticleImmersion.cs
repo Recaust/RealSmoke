@@ -15,7 +15,7 @@ public static class SphereParticleImmersion
 
     // SphereParticle.UpdateBuffers writes four bytes of light, then blue, green, red and alpha, then
     // the pale highlight's blue, green and red with its share of the puff in place of alpha.
-    public const int ColourByteOffset = 4;
+    public const int ColorByteOffset = 4;
     public const int HighlightByteOffset = 8;
 
     private const float SmallestDivisibleRadius = 0.0001f;
@@ -30,7 +30,7 @@ public static class SphereParticleImmersion
     public const int FadedPuffCapacity = 32;
     public const int FloatsPerFadedPuff = 4;
 
-    // Spheres hold centre and radius; tints hold red, green, blue and how much of the puff the
+    // Spheres hold center and radius; tints hold red, green, blue and how much of the puff the
     // immersion pass draws in place of its faded silhouette.
     public sealed class FadedPuffs
     {
@@ -38,7 +38,7 @@ public static class SphereParticleImmersion
         public readonly float[] Tints = new float[FadedPuffCapacity * FloatsPerFadedPuff];
         public int Count { get; internal set; }
 
-        internal void Offer(float[] instanceFloats, int slot, byte[] instanceBytes, int colour, float hiddenShare)
+        internal void Offer(float[] instanceFloats, int slot, byte[] instanceBytes, int color, float hiddenShare)
         {
             if (!(hiddenShare > 0f)) return;
 
@@ -51,11 +51,11 @@ public static class SphereParticleImmersion
             Spheres[offset + 1] = instanceFloats[slot + 1];
             Spheres[offset + 2] = instanceFloats[slot + 2];
             Spheres[offset + 3] = Math.Max(instanceFloats[slot + 3] * 0.5f, SmallestDivisibleRadius);
-            int highlight = colour + HighlightByteOffset - ColourByteOffset;
+            int highlight = color + HighlightByteOffset - ColorByteOffset;
             float highlightShare = instanceBytes[highlight + 3] / FullByte;
-            Tints[offset] = BlendedChannel(instanceBytes[colour + 2], instanceBytes[highlight + 2], highlightShare);
-            Tints[offset + 1] = BlendedChannel(instanceBytes[colour + 1], instanceBytes[highlight + 1], highlightShare);
-            Tints[offset + 2] = BlendedChannel(instanceBytes[colour], instanceBytes[highlight], highlightShare);
+            Tints[offset] = BlendedChannel(instanceBytes[color + 2], instanceBytes[highlight + 2], highlightShare);
+            Tints[offset + 1] = BlendedChannel(instanceBytes[color + 1], instanceBytes[highlight + 1], highlightShare);
+            Tints[offset + 2] = BlendedChannel(instanceBytes[color], instanceBytes[highlight], highlightShare);
             Tints[offset + 3] = hiddenShare;
         }
 
@@ -107,12 +107,12 @@ public static class SphereParticleImmersion
             float ratio = DistanceInRadii(instanceFloats, slot, camera);
             if (!(ratio < FullyVisibleBeyondRadii)) continue;
 
-            int colour = instance * SphereParticle.BytesPerInstance + ColourByteOffset;
-            float opacity = instanceBytes[colour + 3] / FullByte;
+            int color = instance * SphereParticle.BytesPerInstance + ColorByteOffset;
+            float opacity = instanceBytes[color + 3] / FullByte;
             if (!(opacity > 0f)) continue;
 
             if (ratio < EyeInsideWithinRadii) thicknessAtEye += (EyeInsideWithinRadii - ratio) * opacity;
-            faded.Offer(instanceFloats, slot, instanceBytes, colour, SilhouetteHidden(ratio) * opacity);
+            faded.Offer(instanceFloats, slot, instanceBytes, color, SilhouetteHidden(ratio) * opacity);
         }
 
         return thicknessAtEye;
@@ -140,7 +140,7 @@ public static class SphereParticleImmersion
             instanceBytes.Length / SphereParticle.BytesPerInstance));
     }
 
-    // A nonsensical centre yields a NaN ratio, which every comparison here rejects.
+    // A nonsensical center yields a NaN ratio, which every comparison here rejects.
     private static float DistanceInRadii(float[] instanceFloats, int slot, Vec3f camera)
     {
         float fromCameraX = instanceFloats[slot] - camera.X;

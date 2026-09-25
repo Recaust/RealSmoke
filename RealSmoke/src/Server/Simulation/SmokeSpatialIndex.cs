@@ -126,7 +126,7 @@ public sealed class SmokeSpatialIndex
         foreach (KeyValuePair<BucketPosition, List<SmokeParcelHandle>> entry in buckets)
         {
             VisitPairsWithinBucket(store, entry.Value, radiusSquared, visitor);
-            VisitPairsInNeighbouringBuckets(store, entry.Key, entry.Value, radiusSquared, visitor);
+            VisitPairsInNeighboringBuckets(store, entry.Key, entry.Value, radiusSquared, visitor);
         }
     }
 
@@ -182,7 +182,7 @@ public sealed class SmokeSpatialIndex
         }
     }
 
-    private void VisitPairsInNeighbouringBuckets(SmokeParcelStore store, BucketPosition origin, List<SmokeParcelHandle> originBucket, double radiusSquared, Action<SmokeParcelHandle, SmokeParcelHandle> visitor)
+    private void VisitPairsInNeighboringBuckets(SmokeParcelStore store, BucketPosition origin, List<SmokeParcelHandle> originBucket, double radiusSquared, Action<SmokeParcelHandle, SmokeParcelHandle> visitor)
     {
         for (int xOffset = 0; xOffset <= 1; xOffset++)
         {
@@ -195,15 +195,15 @@ public sealed class SmokeSpatialIndex
                         continue;
                     }
 
-                    BucketPosition neighbourPosition = new BucketPosition(origin.X + xOffset, origin.Y + yOffset, origin.Z + zOffset);
-                    if (!buckets.TryGetValue(neighbourPosition, out List<SmokeParcelHandle> neighbourBucket))
+                    BucketPosition neighborPosition = new BucketPosition(origin.X + xOffset, origin.Y + yOffset, origin.Z + zOffset);
+                    if (!buckets.TryGetValue(neighborPosition, out List<SmokeParcelHandle> neighborBucket))
                     {
                         continue;
                     }
 
                     foreach (SmokeParcelHandle first in originBucket)
                     {
-                        foreach (SmokeParcelHandle second in neighbourBucket)
+                        foreach (SmokeParcelHandle second in neighborBucket)
                         {
                             VisitPairIfNearby(store, first, second, radiusSquared, visitor);
                         }

@@ -183,7 +183,7 @@ public class SmokeWispsTest
     }
 
     [Fact]
-    public void Neighbouring_fires_and_sibling_wisps_do_not_share_a_seed()
+    public void Neighboring_fires_and_sibling_wisps_do_not_share_a_seed()
     {
         float seed = SmokeWisps.Seed(10, 64, -20, 0);
 

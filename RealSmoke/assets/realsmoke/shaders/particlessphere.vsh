@@ -7,11 +7,11 @@ layout (location = 2) in vec4 baseColor;			// Per vertex
 
 layout (location = 3) in int renderFlags;			// Per instance
 layout (location = 4) in vec3 particlePosition;		// Per instance
-layout (location = 5) in vec3 scaleAndSeed;			// Per instance: x = diameter, y = noise seed, z = solid neighbour mask
+layout (location = 5) in vec3 scaleAndSeed;			// Per instance: x = diameter, y = noise seed, z = solid neighbor mask
 layout (location = 6) in vec4 spinAxisAndAngle;		// Per instance: xyz = tumble axis, w = tumble angle
 layout (location = 7) in vec4 rgbaLightIn;			// Per instance
 layout (location = 8) in vec4 rgbaBlockIn;			// Per instance
-layout (location = 9) in vec4 rgbaHighlightIn;		// Per instance: rgb = pale tar and steam colour, a = its share of the puff
+layout (location = 9) in vec4 rgbaHighlightIn;		// Per instance: rgb = pale tar and steam color, a = its share of the puff
 
 uniform vec4 rgbaFogIn;
 uniform vec3 rgbaAmbientIn;
@@ -20,7 +20,7 @@ uniform float fogDensityIn;
 uniform mat4 projectionMatrix;
 uniform mat4 modelViewMatrix;
 uniform vec3 renderOriginInBlock;
-// Measured in puff radii from the puff's centre; set from SphereParticleImmersion, which explains
+// Measured in puff radii from the puff's center; set from SphereParticleImmersion, which explains
 // the span and measures the smoke the fade removes so SmokeImmersionRenderer can draw it instead.
 uniform float invisibleWithinRadii;
 uniform float fullyVisibleBeyondRadii;
@@ -130,7 +130,7 @@ void main()
 
 	int puffFlags = renderFlags & ~FlagBitsSmokeMustNotRead;
 
-	// Every vertex of an instance shares the centre and the radius, so how the puff is drawn is
+	// Every vertex of an instance shares the center and the radius, so how the puff is drawn is
 	// settled once for the whole instance rather than interpolated across it.
 	float puffRadius = max(scaleAndSeed.x * 0.5, SmallestDivisibleRadius);
 

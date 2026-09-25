@@ -23,7 +23,7 @@ public static class SmokeNoiseVolume
     private const int SecondGradientSpread = 179;
     private const int ThirdGradientSpread = 251;
 
-    private const float TexelCentre = 0.5f;
+    private const float TexelCenter = 0.5f;
 
     public static float[] Bake(int cellsPerSide, int texelsPerCell)
     {
@@ -42,15 +42,15 @@ public static class SmokeNoiseVolume
 
         Parallel.For(0, side, z =>
         {
-            float cellZ = (z + TexelCentre) / texelsPerCell;
+            float cellZ = (z + TexelCenter) / texelsPerCell;
 
             for (int y = 0; y < side; y++)
             {
-                float cellY = (y + TexelCentre) / texelsPerCell;
+                float cellY = (y + TexelCenter) / texelsPerCell;
 
                 for (int x = 0; x < side; x++)
                 {
-                    texels[x + side * (y + side * z)] = Sample((x + TexelCentre) / texelsPerCell, cellY, cellZ, cellsPerSide);
+                    texels[x + side * (y + side * z)] = Sample((x + TexelCenter) / texelsPerCell, cellY, cellZ, cellsPerSide);
                 }
             }
         });

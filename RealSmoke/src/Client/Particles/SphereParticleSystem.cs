@@ -314,7 +314,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
             });
     }
 
-    private void SpawnInspectionRing(Vec3d centre, int quantity)
+    private void SpawnInspectionRing(Vec3d center, int quantity)
     {
         Random random = capi.World.Rand;
 
@@ -324,9 +324,9 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
             Spawn(new SphereParticleSpawn
             {
-                PositionX = centre.X + MathF.Cos(angle) * InspectionRingRadius,
-                PositionY = centre.Y + InspectionRingHeight,
-                PositionZ = centre.Z + MathF.Sin(angle) * InspectionRingRadius,
+                PositionX = center.X + MathF.Cos(angle) * InspectionRingRadius,
+                PositionY = center.Y + InspectionRingHeight,
+                PositionZ = center.Z + MathF.Sin(angle) * InspectionRingRadius,
                 RollAxisX = (float)random.NextDouble() - 0.5f,
                 RollAxisY = (float)random.NextDouble() - 0.5f,
                 RollAxisZ = (float)random.NextDouble() - 0.5f,

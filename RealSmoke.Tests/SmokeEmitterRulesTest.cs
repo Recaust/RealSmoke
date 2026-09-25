@@ -62,16 +62,16 @@ public class SmokeEmitterRulesTest
     }
 
     [Fact]
-    public void Smouldering_smoke_is_mostly_water_and_carries_little_soot()
+    public void Smoldering_smoke_is_mostly_water_and_carries_little_soot()
     {
-        SmokeContent smouldering = SmokeUtils.ContentAtTemperature(150);
+        SmokeContent smoldering = SmokeUtils.ContentAtTemperature(150);
 
-        Assert.True(smouldering.Moisture > smouldering.Carbon);
-        Assert.True(smouldering.Moisture > smouldering.Unburnt);
+        Assert.True(smoldering.Moisture > smoldering.Carbon);
+        Assert.True(smoldering.Moisture > smoldering.Unburnt);
     }
 
     [Fact]
-    public void A_flaming_fire_is_sootier_than_either_a_smouldering_or_a_fierce_one()
+    public void A_flaming_fire_is_sootier_than_either_a_smoldering_or_a_fierce_one()
     {
         float flaming = SmokeUtils.ContentAtTemperature(800).Carbon;
 

@@ -55,10 +55,10 @@ public class SphereParticleImmersionTest
     [Fact]
     public void The_deeper_the_eye_sits_in_a_puff_the_thicker_the_smoke()
     {
-        float nearCentre = Measure(Instances((0.1f, 0f, 0f)), 1);
+        float nearCenter = Measure(Instances((0.1f, 0f, 0f)), 1);
         float nearEdge = Measure(Instances((0.7f, 0f, 0f)), 1);
 
-        Assert.True(nearCentre > nearEdge, $"centre {nearCentre} is not thicker than edge {nearEdge}");
+        Assert.True(nearCenter > nearEdge, $"center {nearCenter} is not thicker than edge {nearEdge}");
     }
 
     [Fact]
@@ -70,12 +70,12 @@ public class SphereParticleImmersionTest
     }
 
     [Fact]
-    public void A_faded_puff_carries_its_centre_size_and_colour_to_the_immersion_pass()
+    public void A_faded_puff_carries_its_center_size_and_color_to_the_immersion_pass()
     {
         float besideTheEye = SphereParticleImmersion.InvisibleWithinRadii * Radius;
         SphereParticleImmersion.FadedPuffs faded = new SphereParticleImmersion.FadedPuffs();
 
-        SphereParticleImmersion.Measure(Instances((besideTheEye, 1f, 0f)), Colours((40, 80, 200, 255)), 1, new Vec3f(), faded);
+        SphereParticleImmersion.Measure(Instances((besideTheEye, 1f, 0f)), Colors((40, 80, 200, 255)), 1, new Vec3f(), faded);
 
         Assert.Equal(besideTheEye, faded.Spheres[0], Tolerance);
         Assert.Equal(1f, faded.Spheres[1], Tolerance);
@@ -88,7 +88,7 @@ public class SphereParticleImmersionTest
     public void A_faded_puff_tints_the_immersion_pass_with_its_body_and_highlight_blended_by_share()
     {
         float besideTheEye = SphereParticleImmersion.InvisibleWithinRadii * Radius;
-        byte[] bytes = Colours((0, 0, 0, 255));
+        byte[] bytes = Colors((0, 0, 0, 255));
         int highlight = SphereParticleImmersion.HighlightByteOffset;
         bytes[highlight] = bytes[highlight + 1] = bytes[highlight + 2] = 255;
         bytes[highlight + 3] = 128;
@@ -159,7 +159,7 @@ public class SphereParticleImmersionTest
     {
         SphereParticleImmersion.FadedPuffs faded = new SphereParticleImmersion.FadedPuffs();
 
-        float thickness = SphereParticleImmersion.Measure(Instances((0f, 0f, 0f)), Colours((90, 90, 90, 0)), 1, new Vec3f(), faded);
+        float thickness = SphereParticleImmersion.Measure(Instances((0f, 0f, 0f)), Colors((90, 90, 90, 0)), 1, new Vec3f(), faded);
 
         Assert.Equal(0f, thickness);
         Assert.Equal(0, faded.Count);
@@ -205,39 +205,39 @@ public class SphereParticleImmersionTest
     private static float Measure(float[] instances, int instanceCount, SphereParticleImmersion.FadedPuffs faded = null)
     {
         int stored = instances.Length / SphereParticle.FloatsPerInstance;
-        (byte, byte, byte, byte)[] grey = new (byte, byte, byte, byte)[stored];
-        Array.Fill(grey, ((byte)128, (byte)128, (byte)128, (byte)255));
+        (byte, byte, byte, byte)[] gray = new (byte, byte, byte, byte)[stored];
+        Array.Fill(gray, ((byte)128, (byte)128, (byte)128, (byte)255));
 
-        return SphereParticleImmersion.Measure(instances, Colours(grey), instanceCount, new Vec3f(),
+        return SphereParticleImmersion.Measure(instances, Colors(gray), instanceCount, new Vec3f(),
             faded ?? new SphereParticleImmersion.FadedPuffs());
     }
 
-    private static byte[] Colours(params (byte Red, byte Green, byte Blue, byte Alpha)[] colours)
+    private static byte[] Colors(params (byte Red, byte Green, byte Blue, byte Alpha)[] colors)
     {
-        byte[] bytes = new byte[colours.Length * SphereParticle.BytesPerInstance];
+        byte[] bytes = new byte[colors.Length * SphereParticle.BytesPerInstance];
 
-        for (int colour = 0; colour < colours.Length; colour++)
+        for (int color = 0; color < colors.Length; color++)
         {
-            int slot = colour * SphereParticle.BytesPerInstance + SphereParticleImmersion.ColourByteOffset;
-            bytes[slot] = colours[colour].Blue;
-            bytes[slot + 1] = colours[colour].Green;
-            bytes[slot + 2] = colours[colour].Red;
-            bytes[slot + 3] = colours[colour].Alpha;
+            int slot = color * SphereParticle.BytesPerInstance + SphereParticleImmersion.ColorByteOffset;
+            bytes[slot] = colors[color].Blue;
+            bytes[slot + 1] = colors[color].Green;
+            bytes[slot + 2] = colors[color].Red;
+            bytes[slot + 3] = colors[color].Alpha;
         }
 
         return bytes;
     }
 
-    private static float[] Instances(params (float X, float Y, float Z)[] centres)
+    private static float[] Instances(params (float X, float Y, float Z)[] centers)
     {
-        float[] instances = new float[centres.Length * SphereParticle.FloatsPerInstance];
+        float[] instances = new float[centers.Length * SphereParticle.FloatsPerInstance];
 
-        for (int centre = 0; centre < centres.Length; centre++)
+        for (int center = 0; center < centers.Length; center++)
         {
-            int slot = centre * SphereParticle.FloatsPerInstance;
-            instances[slot] = centres[centre].X;
-            instances[slot + 1] = centres[centre].Y;
-            instances[slot + 2] = centres[centre].Z;
+            int slot = center * SphereParticle.FloatsPerInstance;
+            instances[slot] = centers[center].X;
+            instances[slot + 1] = centers[center].Y;
+            instances[slot + 2] = centers[center].Z;
             instances[slot + 3] = Diameter;
         }
 

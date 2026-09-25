@@ -11,7 +11,7 @@ public class SmokeParcelPacketWriterTest
     private const float EffectiveDistance = 240;
 
     [Fact]
-    public void Assembled_packet_decodes_to_the_same_revision_as_direct_serialisation()
+    public void Assembled_packet_decodes_to_the_same_revision_as_direct_serialization()
     {
         SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter();
         (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(3);
@@ -24,18 +24,9 @@ public class SmokeParcelPacketWriterTest
         Assert.Equal(0, received.PartIndex);
         Assert.Equal(1, received.PartCount);
         Assert.Equal(EffectiveDistance, received.EffectiveDistance);
-        List<SmokeParcelReplica> records = PackedRecords.Unpack(received);
-        Assert.Equal(handles, records.ConvertAll(record => record.Handle));
-        for (int index = 0; index < handles.Count; index++)
-        {
-            SmokeParcelReplicationSource expected = sources[index];
-            SmokeParcelReplica actual = records[index];
-            Assert.Equal(expected.PositionX, actual.PositionX);
-            Assert.Equal((float)expected.VelocityY, actual.VelocityY);
-            Assert.Equal(expected.Amount, actual.Amount);
-            Assert.Equal(expected.HighestBlockHeightReached, actual.HighestBlockHeightReached);
-            Assert.Equal(expected.IsSemiporous, actual.IsSemiporous);
-        }
+        (SmokeParcelHandle, SmokeParcelReplicationSource)[] directRecords = new (SmokeParcelHandle, SmokeParcelReplicationSource)[handles.Count];
+        for (int index = 0; index < handles.Count; index++) directRecords[index] = (handles[index], sources[index]);
+        Assert.Equal(PackedRecords.Pack(directRecords), received.PackedRecords);
     }
 
     [Fact]

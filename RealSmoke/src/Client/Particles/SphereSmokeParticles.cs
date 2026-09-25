@@ -5,7 +5,7 @@ using RealSmoke.Smoke;
 namespace RealSmoke;
 
 // What a parcel's smoke looks like before any shape is chosen for it, so a particle of another shape
-// can take the same matter and colour and only size itself differently.
+// can take the same matter and color and only size itself differently.
 public struct SmokeParcelAppearance
 {
     public float Temperature;

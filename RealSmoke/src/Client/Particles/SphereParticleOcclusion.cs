@@ -11,8 +11,8 @@ namespace RealSmoke;
 // every camera angle and from either side of the wall by construction.
 //
 // The mask rides in a spare channel of an existing instance attribute, so it has to fit a float's
-// 24 bit mantissa. Face and edge neighbours are tracked and the eight corners are not; a corner
-// contributes a sliver that is almost always cut by a face or edge neighbour as well.
+// 24 bit mantissa. Face and edge neighbors are tracked and the eight corners are not; a corner
+// contributes a sliver that is almost always cut by a face or edge neighbor as well.
 public static class SphereParticleOcclusion
 {
     public const int NoCell = -1;
@@ -127,7 +127,7 @@ public static class SphereParticleOcclusion
     private static double AxisGap(double coordinate, double lower, double upper) =>
         Math.Max(lower - coordinate, coordinate - upper);
 
-    public static bool ReachesNeighbouringCell(float radius, float offsetX, float offsetY, float offsetZ)
+    public static bool ReachesNeighboringCell(float radius, float offsetX, float offsetY, float offsetZ)
     {
         if (!float.IsFinite(radius)) return true;
 

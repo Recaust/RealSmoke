@@ -40,7 +40,7 @@ public class SphereParticle : ParticleBase
     public int OcclusionMask;
 
     private readonly BlockPos maskedBlock = new BlockPos(0);
-    private readonly BlockPos neighbourBlock = new BlockPos(0);
+    private readonly BlockPos neighborBlock = new BlockPos(0);
     private bool hasMaskedBlock;
     private bool hasOcclusionMask;
 
@@ -123,7 +123,7 @@ public class SphereParticle : ParticleBase
 
         // A sphere scales uniformly, so one of the three scale channels carries the whole size and
         // the other two carry what would otherwise need floats of their own: the noise seed, and the
-        // mask of solid neighbours the fragment shader clips the puff against.
+        // mask of solid neighbors the fragment shader clips the puff against.
         instanceFloats[posPosition++] = SphereParticleMotion.RenderDiameter(Radius);
         instanceFloats[posPosition++] = NoiseSeed;
         instanceFloats[posPosition++] = SphereParticleOcclusion.EncodeMask(OcclusionMask);
@@ -159,7 +159,7 @@ public class SphereParticle : ParticleBase
 
         lightrgbs = physicsSim.BlockAccess.GetLightRGBsAsInt(blockX, blockY, blockZ);
 
-        if (physicsSim.BlockAccess.GetBlock(neighbourBlock.Set(blockX, blockY, blockZ),
+        if (physicsSim.BlockAccess.GetBlock(neighborBlock.Set(blockX, blockY, blockZ),
                 BlockLayersAccess.Fluid).IsLiquid())
         {
             Alive = false;
@@ -178,18 +178,18 @@ public class SphereParticle : ParticleBase
             hasOcclusionMask = false;
             OcclusionMask = 0;
 
-            if (CentreHasSunkIntoTerrain(physicsSim))
+            if (CenterHasSunkIntoTerrain(physicsSim))
             {
                 Alive = false;
                 return;
             }
         }
 
-        // A puff too small to cross out of its own cell is clipped by none of its neighbours, and
+        // A puff too small to cross out of its own cell is clipped by none of its neighbors, and
         // reading them costs a block lookup each. Puffs are released far smaller than a block, so
         // deferring this until one has grown is what keeps eighteen lookups off every spawn.
         if (hasOcclusionMask
-            || !SphereParticleOcclusion.ReachesNeighbouringCell(
+            || !SphereParticleOcclusion.ReachesNeighboringCell(
                 Radius,
                 SphereParticleOcclusion.OffsetWithinBlock(Position.X),
                 SphereParticleOcclusion.OffsetWithinBlock(Position.Y),
@@ -205,7 +205,7 @@ public class SphereParticle : ParticleBase
     // Nothing pushes a particle back out of a block it is already inside, so one that spawned in
     // terrain, was overtaken by a placed block, or crossed a thin one in a single step would sail
     // on through the world. It is buried where no one can see it, so it is retired instead.
-    private bool CentreHasSunkIntoTerrain(ParticlePhysics physicsSim)
+    private bool CenterHasSunkIntoTerrain(ParticlePhysics physicsSim)
     {
         Block block = physicsSim.BlockAccess.GetBlock(maskedBlock, BlockLayersAccess.MostSolid);
 
@@ -231,11 +231,11 @@ public class SphereParticle : ParticleBase
                         continue;
                     }
 
-                    neighbourBlock.Set(maskedBlock.X + dx, maskedBlock.Y + dy, maskedBlock.Z + dz);
-                    Block block = physicsSim.BlockAccess.GetBlock(neighbourBlock, BlockLayersAccess.MostSolid);
+                    neighborBlock.Set(maskedBlock.X + dx, maskedBlock.Y + dy, maskedBlock.Z + dz);
+                    Block block = physicsSim.BlockAccess.GetBlock(neighborBlock, BlockLayersAccess.MostSolid);
 
                     if (SphereParticleOcclusion.FillsWholeCell(
-                            block?.GetParticleCollisionBoxes(physicsSim.BlockAccess, neighbourBlock)))
+                            block?.GetParticleCollisionBoxes(physicsSim.BlockAccess, neighborBlock)))
                     {
                         mask = SphereParticleOcclusion.WithSolid(mask, dx, dy, dz);
                     }
@@ -246,7 +246,7 @@ public class SphereParticle : ParticleBase
         OcclusionMask = mask;
     }
 
-    // The body colour is the soot; the highlight is the pale tar and steam the shader lays into the
+    // The body color is the soot; the highlight is the pale tar and steam the shader lays into the
     // puff's wisps. Steam evaporates far faster than soot, so the highlight shrinks and turns from
     // white towards tar, slowly enough to follow on the slow tick rather than every tick.
     private void UpdateHighlight()

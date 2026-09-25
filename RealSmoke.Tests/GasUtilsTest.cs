@@ -108,7 +108,7 @@ public class DragTest
     }
 
     [Fact]
-    public void Drag_keeps_the_gas_travelling_the_way_it_was_pointed()
+    public void Drag_keeps_the_gas_traveling_the_way_it_was_pointed()
     {
         Vec3d motion = new Vec3d(0.3, 0.4, 0);
 

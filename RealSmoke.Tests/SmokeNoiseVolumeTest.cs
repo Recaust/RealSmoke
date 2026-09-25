@@ -5,7 +5,7 @@ namespace RealSmoke.Tests;
 
 // The fragment shader reads its noise from a texture baked once by SmokeNoiseVolume and sampled
 // with wrapping, so the field has to repeat exactly at the texture's edge, stay smooth where it
-// does, and land on the texel centres the hardware filter interpolates between.
+// does, and land on the texel centers the hardware filter interpolates between.
 public class SmokeNoiseVolumeTest
 {
     private const int Period = 4;
@@ -79,7 +79,7 @@ public class SmokeNoiseVolumeTest
     [InlineData(0, 0, 0)]
     [InlineData(5, 2, 9)]
     [InlineData(11, 11, 11)]
-    public void A_texel_holds_the_field_at_its_centre_in_the_order_OpenGL_reads_a_3D_texture(int x, int y, int z)
+    public void A_texel_holds_the_field_at_its_center_in_the_order_OpenGL_reads_a_3D_texture(int x, int y, int z)
     {
         float[] texels = SmokeNoiseVolume.Bake(Period, TexelsPerCell);
         int side = Period * TexelsPerCell;

@@ -57,17 +57,26 @@ public sealed class SmokeParcelDebugState
 
 /// <summary>
 /// Fixed-layout little-endian parcel records, carried as one protobuf bytes field so that neither
-/// side builds an object per record. Velocity travels as float, as it did under protobuf.
+/// side builds an object per record. Each field is quantized to what the particles can show, and
+/// every conversion saturates rather than wraps, so no input decodes to a non-finite value.
 /// </summary>
 public static class SmokeParcelRecordCodec
 {
     public const int PackedRecordsFieldNumber = 8;
+    public const double PositionResolution = 1.0 / PositionStepsPerBlock;
     public const int RecordLength =
-        2 * sizeof(uint) + 3 * sizeof(double) + VelocityComponentCount * sizeof(float)
-        + ScalarFloatCount * sizeof(float) + sizeof(int) + sizeof(byte);
+        2 * sizeof(uint) + PositionAxisCount * sizeof(int) + (VelocityComponentCount + HeatHalfCount) * HalfLength
+        + ContentShareCount * sizeof(byte) + PlumeHeightCount * sizeof(short) + sizeof(byte);
 
+    private const int PositionStepsPerBlock = 256;
+    private const int PositionAxisCount = 3;
     private const int VelocityComponentCount = 3;
-    private const int ScalarFloatCount = 7;
+    private const int HeatHalfCount = 3;
+    private const int HalfLength = 2;
+    private const int ContentShareCount = 3;
+    private const int PlumeHeightCount = 2;
+    private const float SourceHeightStepsPerBlock = 8;
+    private const float UnknownEnvironmentTemperature = 0;
     private const byte IsOutsideFlag = 1;
     private const byte IsSemiporousFlag = 2;
 
@@ -75,50 +84,75 @@ public static class SmokeParcelRecordCodec
 
     public static void Write(Span<byte> record, SmokeParcelHandle handle, in SmokeParcelReplicationSource source)
     {
+        int positionY = ToFixedPoint(source.PositionY);
+        int plumeReferenceHeight = PlumeReferenceHeight(positionY);
+        float environmentTemperature = float.IsFinite(source.EnvironmentTemperature)
+            ? source.EnvironmentTemperature
+            : UnknownEnvironmentTemperature;
+        float sourceHeight = float.IsFinite(source.SourceBlockHeight)
+            ? source.SourceBlockHeight
+            : source.HighestBlockHeightReached;
+
         int offset = 0;
         WriteUInt32(record, ref offset, handle.SlotId);
         WriteUInt32(record, ref offset, handle.Generation);
-        WriteDouble(record, ref offset, source.PositionX);
-        WriteDouble(record, ref offset, source.PositionY);
-        WriteDouble(record, ref offset, source.PositionZ);
-        WriteSingle(record, ref offset, (float)source.VelocityX);
-        WriteSingle(record, ref offset, (float)source.VelocityY);
-        WriteSingle(record, ref offset, (float)source.VelocityZ);
-        WriteSingle(record, ref offset, source.Amount);
-        WriteSingle(record, ref offset, source.Energy);
-        WriteSingle(record, ref offset, source.CarbonContent);
-        WriteSingle(record, ref offset, source.MoistureContent);
-        WriteSingle(record, ref offset, source.UnburntContent);
-        WriteSingle(record, ref offset, source.EnvironmentTemperature);
-        WriteSingle(record, ref offset, source.SourceBlockHeight);
-        BinaryPrimitives.WriteInt32LittleEndian(record.Slice(offset), source.HighestBlockHeightReached);
-        offset += sizeof(int);
+        WriteInt32(record, ref offset, ToFixedPoint(source.PositionX));
+        WriteInt32(record, ref offset, positionY);
+        WriteInt32(record, ref offset, ToFixedPoint(source.PositionZ));
+        WriteHalf(record, ref offset, source.VelocityX);
+        WriteHalf(record, ref offset, source.VelocityY);
+        WriteHalf(record, ref offset, source.VelocityZ);
+        WriteHalf(record, ref offset, Math.Clamp(ZeroIfNaN(source.Amount), 0, SmokeParcelLimits.MaximumAmount));
+        WriteHalf(record, ref offset, SmokeThermodynamics.Temperature(source.Amount, source.Energy, environmentTemperature));
+        WriteHalf(record, ref offset, environmentTemperature);
+        record[offset++] = ToShareByte(source.CarbonContent);
+        record[offset++] = ToShareByte(source.MoistureContent);
+        record[offset++] = ToShareByte(source.UnburntContent);
+        WriteInt16(record, ref offset, (sourceHeight - plumeReferenceHeight) * SourceHeightStepsPerBlock);
+        WriteInt16(record, ref offset, (double)source.HighestBlockHeightReached - plumeReferenceHeight);
         record[offset] = (byte)((source.IsOutside ? IsOutsideFlag : 0) | (source.IsSemiporous ? IsSemiporousFlag : 0));
     }
 
+    // Energy is rebuilt from the transmitted temperature: quantizing energy and amount separately
+    // would compound both errors in the ratio the client takes to recover temperature.
     public static SmokeParcelReplica Read(ReadOnlySpan<byte> record)
     {
         int offset = 0;
         SmokeParcelHandle handle = new SmokeParcelHandle(ReadUInt32(record, ref offset), ReadUInt32(record, ref offset));
-        double positionX = ReadDouble(record, ref offset);
-        double positionY = ReadDouble(record, ref offset);
-        double positionZ = ReadDouble(record, ref offset);
-        float velocityX = ReadSingle(record, ref offset);
-        float velocityY = ReadSingle(record, ref offset);
-        float velocityZ = ReadSingle(record, ref offset);
-        float amount = ReadSingle(record, ref offset);
-        float energy = ReadSingle(record, ref offset);
-        float carbonContent = ReadSingle(record, ref offset);
-        float moistureContent = ReadSingle(record, ref offset);
-        float unburntContent = ReadSingle(record, ref offset);
-        float environmentTemperature = ReadSingle(record, ref offset);
-        float sourceBlockHeight = ReadSingle(record, ref offset);
-        int highestBlockHeightReached = BinaryPrimitives.ReadInt32LittleEndian(record.Slice(offset));
-        byte flags = record[offset + sizeof(int)];
-        return new SmokeParcelReplica(positionX, positionY, positionZ, velocityX, velocityY, velocityZ,
-            amount, energy, carbonContent, moistureContent, unburntContent, (flags & IsOutsideFlag) != 0,
-            environmentTemperature, sourceBlockHeight, highestBlockHeightReached, (flags & IsSemiporousFlag) != 0, handle);
+        int positionX = ReadInt32(record, ref offset);
+        int positionY = ReadInt32(record, ref offset);
+        int positionZ = ReadInt32(record, ref offset);
+        float velocityX = ReadHalf(record, ref offset);
+        float velocityY = ReadHalf(record, ref offset);
+        float velocityZ = ReadHalf(record, ref offset);
+        float amount = ReadHalf(record, ref offset);
+        float temperature = ReadHalf(record, ref offset);
+        float environmentTemperature = ReadHalf(record, ref offset);
+        float carbonContent = FromShareByte(record[offset++]);
+        float moistureContent = FromShareByte(record[offset++]);
+        float unburntContent = FromShareByte(record[offset++]);
+        int plumeReferenceHeight = PlumeReferenceHeight(positionY);
+        float sourceHeight = plumeReferenceHeight + ReadInt16(record, ref offset) / SourceHeightStepsPerBlock;
+        int highestHeightReached = plumeReferenceHeight + ReadInt16(record, ref offset);
+        byte flags = record[offset];
+        return new SmokeParcelReplica(FromFixedPoint(positionX), FromFixedPoint(positionY), FromFixedPoint(positionZ),
+            velocityX, velocityY, velocityZ, amount, SmokeThermodynamics.Energy(temperature, amount),
+            carbonContent, moistureContent, unburntContent, (flags & IsOutsideFlag) != 0,
+            environmentTemperature, sourceHeight, highestHeightReached, (flags & IsSemiporousFlag) != 0, handle);
     }
+
+    private static double ZeroIfNaN(double value) => double.IsNaN(value) ? 0 : value;
+
+    private static int ToFixedPoint(double coordinate) =>
+        (int)Math.Clamp(Math.Round(ZeroIfNaN(coordinate) * PositionStepsPerBlock), int.MinValue, int.MaxValue);
+
+    private static double FromFixedPoint(int fixedPoint) => fixedPoint * PositionResolution;
+
+    private static int PlumeReferenceHeight(int fixedPointY) => (int)Math.Floor(FromFixedPoint(fixedPointY));
+
+    private static byte ToShareByte(float share) => (byte)Math.Round(Math.Clamp(ZeroIfNaN(share), 0, 1) * byte.MaxValue);
+
+    private static float FromShareByte(byte share) => share / (float)byte.MaxValue;
 
     private static void WriteUInt32(Span<byte> record, ref int offset, uint value)
     {
@@ -126,16 +160,24 @@ public static class SmokeParcelRecordCodec
         offset += sizeof(uint);
     }
 
-    private static void WriteDouble(Span<byte> record, ref int offset, double value)
+    private static void WriteInt32(Span<byte> record, ref int offset, int value)
     {
-        BinaryPrimitives.WriteDoubleLittleEndian(record.Slice(offset), value);
-        offset += sizeof(double);
+        BinaryPrimitives.WriteInt32LittleEndian(record.Slice(offset), value);
+        offset += sizeof(int);
     }
 
-    private static void WriteSingle(Span<byte> record, ref int offset, float value)
+    private static void WriteInt16(Span<byte> record, ref int offset, double value)
     {
-        BinaryPrimitives.WriteSingleLittleEndian(record.Slice(offset), value);
-        offset += sizeof(float);
+        short saturated = (short)Math.Clamp(Math.Round(ZeroIfNaN(value)), short.MinValue, short.MaxValue);
+        BinaryPrimitives.WriteInt16LittleEndian(record.Slice(offset), saturated);
+        offset += sizeof(short);
+    }
+
+    private static void WriteHalf(Span<byte> record, ref int offset, double value)
+    {
+        double saturated = Math.Clamp(ZeroIfNaN(value), -(double)Half.MaxValue, (double)Half.MaxValue);
+        BinaryPrimitives.WriteHalfLittleEndian(record.Slice(offset), (Half)saturated);
+        offset += HalfLength;
     }
 
     private static uint ReadUInt32(ReadOnlySpan<byte> record, ref int offset)
@@ -145,17 +187,24 @@ public static class SmokeParcelRecordCodec
         return value;
     }
 
-    private static double ReadDouble(ReadOnlySpan<byte> record, ref int offset)
+    private static int ReadInt32(ReadOnlySpan<byte> record, ref int offset)
     {
-        double value = BinaryPrimitives.ReadDoubleLittleEndian(record.Slice(offset));
-        offset += sizeof(double);
+        int value = BinaryPrimitives.ReadInt32LittleEndian(record.Slice(offset));
+        offset += sizeof(int);
         return value;
     }
 
-    private static float ReadSingle(ReadOnlySpan<byte> record, ref int offset)
+    private static short ReadInt16(ReadOnlySpan<byte> record, ref int offset)
     {
-        float value = BinaryPrimitives.ReadSingleLittleEndian(record.Slice(offset));
-        offset += sizeof(float);
+        short value = BinaryPrimitives.ReadInt16LittleEndian(record.Slice(offset));
+        offset += sizeof(short);
+        return value;
+    }
+
+    private static float ReadHalf(ReadOnlySpan<byte> record, ref int offset)
+    {
+        float value = (float)BinaryPrimitives.ReadHalfLittleEndian(record.Slice(offset));
+        offset += HalfLength;
         return value;
     }
 }

@@ -80,7 +80,7 @@ public class SmokeWispSightingsTest
     }
 
     [Fact]
-    public void Neighbouring_and_negative_positions_have_distinct_keys()
+    public void Neighboring_and_negative_positions_have_distinct_keys()
     {
         HashSet<long> keys = new HashSet<long>();
         foreach (int x in new[] { -1, 0, 1, -512000, 512000 })

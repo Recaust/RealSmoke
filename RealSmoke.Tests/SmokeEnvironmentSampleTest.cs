@@ -57,7 +57,7 @@ public class SmokeEnvironmentSampleTest
     }
 
     [Fact]
-    public void Neighbouring_blocks_expire_on_different_steps()
+    public void Neighboring_blocks_expire_on_different_steps()
     {
         const int GridWidth = 10;
         SmokeEnvironmentCache cache = new SmokeEnvironmentCache((x, y, z) => new SmokeEnvironmentSample(0, 0, 0, false));

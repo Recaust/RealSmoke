@@ -8,7 +8,7 @@ public class SmokeMotionTest
 {
     private const float Tolerance = 0.0001f;
     private const float DeltaTime = 0.1f;
-    private const double CentredRandom = 0.5;
+    private const double CenterdRandom = 0.5;
 
     [Fact]
     public void Warmer_smoke_gains_upward_velocity_without_world_access()
@@ -88,7 +88,7 @@ public class SmokeMotionTest
         (double x, double y, double z) = velocity;
         SmokeMotion.ApplyNonWindForces(
             DeltaTime, environmentTemperature, amount, SmokeThermodynamics.Energy(temperature, amount),
-            CentredRandom, CentredRandom, CentredRandom, ref x, ref y, ref z);
+            CenterdRandom, CenterdRandom, CenterdRandom, ref x, ref y, ref z);
         SmokeMotion.ApplyWind(DeltaTime, windX, windZ, ref x, ref z);
         return (x, y, z);
     }

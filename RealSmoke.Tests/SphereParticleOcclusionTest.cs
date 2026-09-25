@@ -6,7 +6,7 @@ namespace RealSmoke.Tests;
 
 public class SphereParticleOcclusionCellTest
 {
-    public static IEnumerable<object[]> EveryNeighbourCell()
+    public static IEnumerable<object[]> EveryNeighborCell()
     {
         for (int dx = -1; dx <= 1; dx++)
         {
@@ -21,7 +21,7 @@ public class SphereParticleOcclusionCellTest
     }
 
     [Theory]
-    [MemberData(nameof(EveryNeighbourCell))]
+    [MemberData(nameof(EveryNeighborCell))]
     public void A_tracked_cell_has_a_bit_the_mask_can_hold(int dx, int dy, int dz)
     {
         int bit = SphereParticleOcclusion.BitFor(dx, dy, dz);
@@ -32,12 +32,12 @@ public class SphereParticleOcclusionCellTest
     }
 
     [Fact]
-    public void Every_face_and_edge_neighbour_gets_a_bit_of_its_own()
+    public void Every_face_and_edge_neighbor_gets_a_bit_of_its_own()
     {
         HashSet<int> seen = new HashSet<int>();
         int tracked = 0;
 
-        foreach (object[] cell in EveryNeighbourCell())
+        foreach (object[] cell in EveryNeighborCell())
         {
             int bit = SphereParticleOcclusion.BitFor((int)cell[0], (int)cell[1], (int)cell[2]);
             if (bit == SphereParticleOcclusion.NoCell) continue;
@@ -56,14 +56,14 @@ public class SphereParticleOcclusionCellTest
     }
 
     [Fact]
-    public void A_corner_neighbour_is_left_untracked_so_the_mask_stays_inside_a_floats_mantissa()
+    public void A_corner_neighbor_is_left_untracked_so_the_mask_stays_inside_a_floats_mantissa()
     {
         Assert.Equal(SphereParticleOcclusion.NoCell, SphereParticleOcclusion.BitFor(1, 1, 1));
         Assert.Equal(SphereParticleOcclusion.NoCell, SphereParticleOcclusion.BitFor(-1, 1, -1));
     }
 
     [Fact]
-    public void A_cell_beyond_the_neighbourhood_is_refused_rather_than_folded_onto_one_inside_it()
+    public void A_cell_beyond_the_neighborhood_is_refused_rather_than_folded_onto_one_inside_it()
     {
         Assert.Equal(SphereParticleOcclusion.NoCell, SphereParticleOcclusion.BitFor(2, 0, 0));
         Assert.Equal(SphereParticleOcclusion.NoCell, SphereParticleOcclusion.BitFor(0, -3, 1));
@@ -115,7 +115,7 @@ public class SphereParticleOcclusionMaskTest
     {
         int full = 0;
 
-        foreach (object[] cell in SphereParticleOcclusionCellTest.EveryNeighbourCell())
+        foreach (object[] cell in SphereParticleOcclusionCellTest.EveryNeighborCell())
         {
             full = SphereParticleOcclusion.WithSolid(full, (int)cell[0], (int)cell[1], (int)cell[2]);
         }
@@ -224,37 +224,37 @@ public class SphereParticleOcclusionOffsetTest
 public class SphereParticleOcclusionReachTest
 {
     [Fact]
-    public void A_puff_smaller_than_its_distance_to_every_face_reaches_no_neighbour()
+    public void A_puff_smaller_than_its_distance_to_every_face_reaches_no_neighbor()
     {
-        Assert.False(SphereParticleOcclusion.ReachesNeighbouringCell(0.1f, 0.5f, 0.5f, 0.5f));
+        Assert.False(SphereParticleOcclusion.ReachesNeighboringCell(0.1f, 0.5f, 0.5f, 0.5f));
     }
 
     [Fact]
     public void A_puff_wide_enough_to_cross_a_face_reaches_the_cell_beyond_it()
     {
-        Assert.True(SphereParticleOcclusion.ReachesNeighbouringCell(0.6f, 0.5f, 0.5f, 0.5f));
+        Assert.True(SphereParticleOcclusion.ReachesNeighboringCell(0.6f, 0.5f, 0.5f, 0.5f));
     }
 
     [Fact]
     public void A_puff_sitting_near_a_face_reaches_across_it_while_still_small()
     {
-        Assert.True(SphereParticleOcclusion.ReachesNeighbouringCell(0.1f, 0.02f, 0.5f, 0.5f));
-        Assert.True(SphereParticleOcclusion.ReachesNeighbouringCell(0.1f, 0.5f, 0.5f, 0.97f));
+        Assert.True(SphereParticleOcclusion.ReachesNeighboringCell(0.1f, 0.02f, 0.5f, 0.5f));
+        Assert.True(SphereParticleOcclusion.ReachesNeighboringCell(0.1f, 0.5f, 0.5f, 0.97f));
     }
 
     [Fact]
-    public void Growing_a_puff_never_takes_away_a_neighbour_it_already_reached()
+    public void Growing_a_puff_never_takes_away_a_neighbor_it_already_reached()
     {
-        bool reachedWhenSmall = SphereParticleOcclusion.ReachesNeighbouringCell(0.3f, 0.5f, 0.5f, 0.5f);
+        bool reachedWhenSmall = SphereParticleOcclusion.ReachesNeighboringCell(0.3f, 0.5f, 0.5f, 0.5f);
 
         Assert.True(!reachedWhenSmall
-                    || SphereParticleOcclusion.ReachesNeighbouringCell(0.9f, 0.5f, 0.5f, 0.5f));
+                    || SphereParticleOcclusion.ReachesNeighboringCell(0.9f, 0.5f, 0.5f, 0.5f));
     }
 
     [Fact]
     public void A_nonsense_radius_is_treated_as_reaching_so_a_puff_is_never_left_unclipped()
     {
-        Assert.True(SphereParticleOcclusion.ReachesNeighbouringCell(float.NaN, 0.5f, 0.5f, 0.5f));
-        Assert.True(SphereParticleOcclusion.ReachesNeighbouringCell(float.PositiveInfinity, 0.5f, 0.5f, 0.5f));
+        Assert.True(SphereParticleOcclusion.ReachesNeighboringCell(float.NaN, 0.5f, 0.5f, 0.5f));
+        Assert.True(SphereParticleOcclusion.ReachesNeighboringCell(float.PositiveInfinity, 0.5f, 0.5f, 0.5f));
     }
 }

@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using ProtoBuf;
+using RealSmoke.Smoke;
 using RealSmoke.Smoke.Simulation;
 using Xunit.Abstractions;
 
@@ -8,6 +10,10 @@ namespace RealSmoke.Tests;
 
 public class SmokeParcelWireTest
 {
+    private const double HalfPositionStep = SmokeParcelRecordCodec.PositionResolution / 2;
+    private const double HalfShareStep = 0.5 / byte.MaxValue;
+    private const double HalfFloatRelativeError = 1.0 / 1024;
+
     private readonly ITestOutputHelper output;
 
     public SmokeParcelWireTest(ITestOutputHelper output)
@@ -30,7 +36,7 @@ public class SmokeParcelWireTest
     }
 
     [Fact]
-    public void Every_field_survives_the_record_round_trip()
+    public void Every_field_survives_the_record_round_trip_within_its_resolution()
     {
         SmokeParcelHandle handle = new SmokeParcelHandle(1837, 12);
         SmokeParcelReplicationSource source = new SmokeParcelReplicationSource(
@@ -39,21 +45,20 @@ public class SmokeParcelWireTest
         SmokeParcelReplica replica = RoundTrip(handle, source);
 
         Assert.Equal(handle, replica.Handle);
-        Assert.Equal(source.PositionX, replica.PositionX);
-        Assert.Equal(source.PositionY, replica.PositionY);
-        Assert.Equal(source.PositionZ, replica.PositionZ);
-        Assert.Equal((float)source.VelocityX, replica.VelocityX);
-        Assert.Equal((float)source.VelocityY, replica.VelocityY);
-        Assert.Equal((float)source.VelocityZ, replica.VelocityZ);
-        Assert.Equal(source.Amount, replica.Amount);
-        Assert.Equal(source.Energy, replica.Energy);
-        Assert.Equal(source.CarbonContent, replica.CarbonContent);
-        Assert.Equal(source.MoistureContent, replica.MoistureContent);
-        Assert.Equal(source.UnburntContent, replica.UnburntContent);
-        Assert.Equal(source.IsOutside, replica.IsOutside);
-        Assert.Equal(source.EnvironmentTemperature, replica.EnvironmentTemperature);
+        Assert.Equal(source.PositionX, replica.PositionX, HalfPositionStep);
+        Assert.Equal(source.PositionY, replica.PositionY, HalfPositionStep);
+        Assert.Equal(source.PositionZ, replica.PositionZ, HalfPositionStep);
+        Assert.Equal(source.VelocityX, replica.VelocityX, HalfFloatRelativeError);
+        Assert.Equal(source.VelocityY, replica.VelocityY, HalfFloatRelativeError);
+        Assert.Equal(source.VelocityZ, replica.VelocityZ, HalfFloatRelativeError);
+        Assert.Equal(source.Amount, replica.Amount, source.Amount * HalfFloatRelativeError);
+        Assert.Equal(source.CarbonContent, replica.CarbonContent, HalfShareStep);
+        Assert.Equal(source.MoistureContent, replica.MoistureContent, HalfShareStep);
+        Assert.Equal(source.UnburntContent, replica.UnburntContent, HalfShareStep);
+        Assert.Equal(source.EnvironmentTemperature, replica.EnvironmentTemperature, source.EnvironmentTemperature * HalfFloatRelativeError);
         Assert.Equal(source.SourceBlockHeight, replica.SourceBlockHeight);
         Assert.Equal(source.HighestBlockHeightReached, replica.HighestBlockHeightReached);
+        Assert.Equal(source.IsOutside, replica.IsOutside);
         Assert.Equal(source.IsSemiporous, replica.IsSemiporous);
     }
 
@@ -69,29 +74,158 @@ public class SmokeParcelWireTest
         Assert.Equal(isSemiporous, replica.IsSemiporous);
     }
 
-    [Fact]
-    public void Non_finite_values_pass_through_unchanged_as_they_did_under_protobuf()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.5 / 256)]
+    [InlineData(1.5 / 256)]
+    [InlineData(-3.0 / 512)]
+    [InlineData(118.62)]
+    [InlineData(512000.123)]
+    [InlineData(-512000.77)]
+    [InlineData(1_023_999.999)]
+    [InlineData(8_000_000.5)]
+    [InlineData(-8_000_000.5)]
+    public void Position_decodes_within_half_a_resolution_step_on_every_axis(double coordinate)
     {
-        SmokeParcelReplica replica = RoundTrip(default, new SmokeParcelReplicationSource(
-            double.NaN, double.PositiveInfinity, 0, double.NegativeInfinity, 0, 0, float.NaN, 1, 0, 0, 0, false));
+        SmokeParcelReplica replica = RoundTrip(default, AtPosition(coordinate, coordinate, coordinate));
 
-        Assert.True(double.IsNaN(replica.PositionX));
-        Assert.True(double.IsPositiveInfinity(replica.PositionY));
-        Assert.True(double.IsNegativeInfinity(replica.VelocityX));
-        Assert.True(float.IsNaN(replica.Amount));
+        Assert.Equal(coordinate, replica.PositionX, HalfPositionStep);
+        Assert.Equal(coordinate, replica.PositionY, HalfPositionStep);
+        Assert.Equal(coordinate, replica.PositionZ, HalfPositionStep);
+    }
+
+    [Theory]
+    [InlineData(512000.001, 512000.002)]
+    [InlineData(-0.001, 0.001)]
+    [InlineData(-512000.004, -512000.003)]
+    public void Position_encoding_never_reverses_the_order_of_two_parcels(double lower, double higher)
+    {
+        SmokeParcelReplica first = RoundTrip(default, AtPosition(lower, lower, lower));
+        SmokeParcelReplica second = RoundTrip(default, AtPosition(higher, higher, higher));
+
+        Assert.True(first.PositionX <= second.PositionX);
+        Assert.True(first.PositionY <= second.PositionY);
+        Assert.True(first.PositionZ <= second.PositionZ);
+    }
+
+    [Theory]
+    [InlineData(1e12)]
+    [InlineData(-1e12)]
+    public void Position_beyond_the_encodable_range_saturates_instead_of_wrapping(double coordinate)
+    {
+        SmokeParcelReplica replica = RoundTrip(default, AtPosition(coordinate, coordinate, coordinate));
+
+        Assert.Equal(Math.Sign(coordinate), Math.Sign(replica.PositionX));
+        Assert.Equal(Math.Sign(coordinate), Math.Sign(replica.PositionY));
+        Assert.True(Math.Abs(replica.PositionZ) > 8_000_000);
     }
 
     [Fact]
-    public void Velocity_survives_the_float_wire_within_float_precision()
+    public void Position_survives_the_full_packet_path_to_the_client_store()
     {
-        SmokeParcelReplicationSource source = new SmokeParcelReplicationSource(
-            0, 0, 0, 0.0123456789, -3.3333333, 1e-9, 1, 1, 0, 0, 0, false);
+        SmokeParcelHandle handle = new SmokeParcelHandle(7, 3);
+        SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter();
+        List<byte[]> packets = new List<byte[]>();
+        writer.Write(1, 200, new List<SmokeParcelHandle> { handle },
+            new List<SmokeParcelReplicationSource> { AtPosition(512003.4567, 131.0078, -498765.4321) }, packets);
+        SmokeParcelReplicaStore store = new SmokeParcelReplicaStore();
 
-        SmokeParcelReplica replica = RoundTrip(default, source);
+        Assert.True(store.TryApply(Serializer.Deserialize<SmokeParcelReplicationBatch>(new MemoryStream(Assert.Single(packets)))));
+        Assert.True(store.TryGet(handle, out SmokeParcelReplica replica));
+        Assert.Equal(512003.4567, replica.PositionX, HalfPositionStep);
+        Assert.Equal(131.0078, replica.PositionY, HalfPositionStep);
+        Assert.Equal(-498765.4321, replica.PositionZ, HalfPositionStep);
+    }
 
-        Assert.Equal(source.VelocityX, replica.VelocityX, 1e-7);
-        Assert.Equal(source.VelocityY, replica.VelocityY, 1e-6);
-        Assert.Equal(source.VelocityZ, replica.VelocityZ, 1e-12);
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Non_finite_values_decode_finite(double value)
+    {
+        float single = (float)value;
+        SmokeParcelReplica replica = RoundTrip(default, new SmokeParcelReplicationSource(
+            value, value, value, value, value, value, single, single, single, single, single, false, single, single));
+
+        Assert.All(new[] { replica.PositionX, replica.PositionY, replica.PositionZ, replica.VelocityX, replica.VelocityY,
+                replica.VelocityZ, replica.Amount, replica.Energy, replica.CarbonContent, replica.MoistureContent,
+                replica.UnburntContent, replica.EnvironmentTemperature, replica.SourceBlockHeight },
+            decoded => Assert.True(double.IsFinite(decoded)));
+    }
+
+    [Theory]
+    [InlineData(-5f, 0f)]
+    [InlineData(1000f, SmokeParcelLimits.MaximumAmount)]
+    public void Amount_outside_its_range_is_clamped(float amount, float expected)
+    {
+        Assert.Equal(expected, RoundTrip(default, WithHeat(amount, 100, 10)).Amount);
+    }
+
+    [Fact]
+    public void Smallest_simulated_amount_does_not_round_away()
+    {
+        Assert.True(RoundTrip(default, WithHeat(SmokeThermodynamics.MinimumAmount, 100, 10)).Amount > 0);
+    }
+
+    [Theory]
+    [InlineData(1e9)]
+    [InlineData(-1e9)]
+    public void Extreme_velocity_saturates_to_a_finite_value_with_its_sign(double velocity)
+    {
+        SmokeParcelReplica replica = RoundTrip(default, new SmokeParcelReplicationSource(
+            0, 0, 0, velocity, velocity, velocity, 1, 1, 0, 0, 0, false));
+
+        Assert.True(double.IsFinite(replica.VelocityX));
+        Assert.Equal(Math.Sign(velocity), Math.Sign(replica.VelocityY));
+    }
+
+    [Theory]
+    [InlineData(0.0002f, 300f, 14f)]
+    [InlineData(0.01f, 900f, -20f)]
+    [InlineData(23.5f, 120f, 14f)]
+    [InlineData(64f, 1200f, 30f)]
+    [InlineData(5f, 14f, 14f)]
+    public void Buoyancy_after_the_wire_matches_the_server(float amount, float temperature, float environment)
+    {
+        SmokeParcelReplica replica = RoundTrip(default, WithHeat(amount, temperature, environment));
+
+        float serverBuoyancy = SmokeThermodynamics.Buoyancy(amount, SmokeThermodynamics.Energy(temperature, amount), environment);
+        float clientBuoyancy = SmokeThermodynamics.Buoyancy(replica.Amount, replica.Energy, replica.EnvironmentTemperature);
+        float tolerance = (Math.Abs(temperature) + Math.Abs(environment)) * (float)HalfFloatRelativeError + 1e-3f;
+        Assert.Equal(serverBuoyancy, clientBuoyancy, tolerance);
+    }
+
+    [Theory]
+    [InlineData(5000.3, 4990.5f, 5012)]
+    [InlineData(-40.2, -60f, -38)]
+    [InlineData(118.62, 110f, 121)]
+    public void Plume_climb_survives_at_any_world_height(double positionY, float sourceHeight, int highestReached)
+    {
+        SmokeParcelReplica replica = RoundTrip(default, new SmokeParcelReplicationSource(
+            0, positionY, 0, 0, 0, 0, 1, 1, 0, 0, 0, false, 0, sourceHeight, highestReached));
+
+        Assert.Equal(sourceHeight, replica.SourceBlockHeight);
+        Assert.Equal(highestReached, replica.HighestBlockHeightReached);
+    }
+
+    [Fact]
+    public void Unknown_source_height_decodes_as_no_climb()
+    {
+        SmokeParcelReplica replica = RoundTrip(default, new SmokeParcelReplicationSource(
+            0, 100, 0, 0, 0, 0, 1, 1, 0, 0, 0, false, 0, float.NaN, 130));
+
+        Assert.Equal(replica.HighestBlockHeightReached, replica.SourceBlockHeight);
+    }
+
+    private static SmokeParcelReplicationSource AtPosition(double x, double y, double z)
+    {
+        return new SmokeParcelReplicationSource(x, y, z, 0, 0, 0, 1, 1, 0, 0, 0, false);
+    }
+
+    private static SmokeParcelReplicationSource WithHeat(float amount, float temperature, float environment)
+    {
+        return new SmokeParcelReplicationSource(
+            0, 0, 0, 0, 0, 0, amount, SmokeThermodynamics.Energy(temperature, amount), 0, 0, 0, false, environment);
     }
 
     private static long EncodedLength<T>(T message)

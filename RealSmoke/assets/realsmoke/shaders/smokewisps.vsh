@@ -51,13 +51,13 @@ vec3 cameraPosition()
 }
 
 // The sway grows with height, so every wisp stays rooted in its fire while its tip wanders.
-vec3 centreLine(float along, float height, float seed)
+vec3 centerLine(float along, float height, float seed)
 {
 	float phase = seed * Tau;
-	float travelling = along * swayWavelengths * Tau - noiseTime * SwaySpeed;
+	float traveling = along * swayWavelengths * Tau - noiseTime * SwaySpeed;
 	float reach = swayAmplitude * height * along * along;
-	float x = sin(travelling + phase) + secondarySwayShare * sin(travelling * secondarySwayRatio + phase * SecondaryPhaseRatio);
-	float z = cos(travelling * depthSwayRatio + phase * DepthPhaseRatio);
+	float x = sin(traveling + phase) + secondarySwayShare * sin(traveling * secondarySwayRatio + phase * SecondaryPhaseRatio);
+	float z = cos(traveling * depthSwayRatio + phase * DepthPhaseRatio);
 	return wispBase + vec3(x * reach, along * height, z * reach);
 }
 
@@ -67,9 +67,9 @@ void main()
 	float height = wispShape.x;
 	float seed = wispShape.z;
 
-	vec3 centre = centreLine(along, height, seed);
-	vec3 tangent = centreLine(min(along + TangentStep, 1.0), height, seed) - centreLine(max(along - TangentStep, 0.0), height, seed);
-	vec3 toEye = normalize(cameraPosition() - centre);
+	vec3 center = centerLine(along, height, seed);
+	vec3 tangent = centerLine(min(along + TangentStep, 1.0), height, seed) - centerLine(max(along - TangentStep, 0.0), height, seed);
+	vec3 toEye = normalize(cameraPosition() - center);
 	vec3 cameraRight = transpose(mat3(modelViewMatrix))[0];
 	// Seen along its own length a ribbon has no side to widen towards, and the cross product
 	// swings through zero; the bias carries it through on the camera's right instead of a twist.
@@ -77,7 +77,7 @@ void main()
 	across /= max(length(across), SmallestDivisibleLength);
 
 	float halfWidth = 0.5 * wispShape.y * (1.0 + widenTowardTip * along);
-	vec4 worldPos = vec4(centre + across * ribbonVertex.x * halfWidth, 1.0);
+	vec4 worldPos = vec4(center + across * ribbonVertex.x * halfWidth, 1.0);
 
 	vec4 cameraPos = modelViewMatrix * worldPos;
 	gl_Position = projectionMatrix * cameraPos;
@@ -89,7 +89,7 @@ void main()
 	// Positions here are relative to the player, so a noise field read at one would slide through
 	// the wisp as the player walks. The wisp's own frame moves only with its sway, and its width
 	// lies along a fixed axis there so turning the view does not stir it either.
-	wispPointInWisp = centre - wispBase + vec3(ribbonVertex.x * halfWidth, 0.0, 0.0);
+	wispPointInWisp = center - wispBase + vec3(ribbonVertex.x * halfWidth, 0.0, 0.0);
 	wispSeed = seed;
 	wispStrength = wispShape.w;
 

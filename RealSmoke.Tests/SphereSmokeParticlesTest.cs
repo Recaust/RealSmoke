@@ -174,7 +174,7 @@ internal static class SmokeParcels
 public class SmokeParcelAppearanceTest
 {
     [Fact]
-    public void Water_vapour_too_hot_to_condense_is_invisible_while_cooled_steam_is_not()
+    public void Water_vapor_too_hot_to_condense_is_invisible_while_cooled_steam_is_not()
     {
         SmokeParcelAppearance hot = Appear(SmokeParcels.Parcel(temperature: 150f, carbon: 0f, moisture: 1f, unburnt: 0f));
         SmokeParcelAppearance cool = Appear(SmokeParcels.Parcel(temperature: 40f, carbon: 0f, moisture: 1f, unburnt: 0f));

@@ -83,7 +83,7 @@ public sealed class SmokeImmersionRenderer : IRenderer
     }
 
     // Positions in the shader are measured from the player, as the puffs' are, so the view matrix
-    // is the one centred on the player rather than on the world.
+    // is the one centerd on the player rather than on the world.
     private void BindView(Vec3d eye)
     {
         Mat4f.Invert(inverseProjection, capi.Render.CurrentProjectionMatrix);

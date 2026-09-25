@@ -19,9 +19,9 @@ uniform float noiseScale;
 uniform float noiseTime;
 uniform vec3 lightAtEye;
 uniform int fadedPuffCount;
-// xyz = centre measured from the player, w = radius.
+// xyz = center measured from the player, w = radius.
 uniform vec4[MaxFadedPuffs] fadedSpheres;
-// rgb = colour, a = how much of the puff this pass draws in place of its faded silhouette.
+// rgb = color, a = how much of the puff this pass draws in place of its faded silhouette.
 uniform vec4[MaxFadedPuffs] fadedTints;
 
 // As Extinction in particlessphere.fsh, over a chord measured in puff diameters, so a puff crossing
@@ -55,19 +55,19 @@ void main()
 	vec3 ray = toScene / max(sceneDistance, SmallestDistance);
 
 	float opticalDepth = 0.0;
-	vec3 colourSum = vec3(0.0);
+	vec3 colorSum = vec3(0.0);
 
 	for (int puff = 0; puff < min(fadedPuffCount, MaxFadedPuffs); puff++)
 	{
 		float puffDepth = opticalDepthThrough(fadedSpheres[puff], fadedTints[puff].a, eye, ray, sceneDistance);
 		opticalDepth += puffDepth;
-		colourSum += fadedTints[puff].rgb * puffDepth;
+		colorSum += fadedTints[puff].rgb * puffDepth;
 	}
 
 	if (opticalDepth <= SmallestDistance) discard;
 
 	float opacity = 1.0 - exp(-opticalDepth);
-	outColor = vec4(colourSum / opticalDepth * lightAtEye, opacity);
+	outColor = vec4(colorSum / opticalDepth * lightAtEye, opacity);
 	outGlow = vec4(0.0, 0.0, 0.0, opacity);
 }
 
@@ -93,9 +93,9 @@ float puffNoise(vec4 sphere, vec3 point)
 // when the puff runs into terrain.
 float opticalDepthThrough(vec4 sphere, float drawnShare, vec3 eye, vec3 ray, float sceneDistance)
 {
-	vec3 toCentre = sphere.xyz - eye;
-	float alongRay = dot(toCentre, ray);
-	float impactSquared = max(dot(toCentre, toCentre) - alongRay * alongRay, 0.0);
+	vec3 toCenter = sphere.xyz - eye;
+	float alongRay = dot(toCenter, ray);
+	float impactSquared = max(dot(toCenter, toCenter) - alongRay * alongRay, 0.0);
 	float halfChordSquared = sphere.w * sphere.w - impactSquared;
 	if (halfChordSquared <= 0.0) return 0.0;
 

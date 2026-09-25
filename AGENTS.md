@@ -15,7 +15,7 @@ must be applied without being looked up:
 
 - Code should be as self-documenting as possible; comments are for reasoning that genuinely
   cannot be expressed in a name or a structure.
-- Never comment what the next line obviously does, and never summarise a function above it.
+- Never comment what the next line obviously does, and never summarize a function above it.
 - Names must read correctly out of context — prefer `trigger_count` to `count`.
 - No magic numbers: hoist tuneable values to named constants at the top of the file.
 - Extract shared logic rather than repeating it; keep functions short.
@@ -31,7 +31,7 @@ to watch it fail (red), write the smallest implementation that makes it pass (gr
 up while keeping it passing (refactor). Do not write the implementation first and backfill tests.
 
 **What that means here.** Nearly every type in `RealSmoke/src/` derives from a Vintage Story
-engine type — block entities, entity behaviours, renderers — and cannot be constructed without a
+engine type — block entities, entity behaviors, renderers — and cannot be constructed without a
 running world, so "always write the test first" would be a rule abandoned on the first task. The
 honest scoping:
 
@@ -50,7 +50,7 @@ Where code genuinely cannot be unit tested, factor the pure logic out so that as
 possible stays testable, and say plainly which parts went untested rather than implying the whole
 change is covered.
 
-**Test behaviour and crash conditions, not constants.** A test asserting that a default is 0.75
+**Test behavior and crash conditions, not constants.** A test asserting that a default is 0.75
 proves only that the number was typed twice, and it fails on every deliberate retune. Test what
 the code does, and test the inputs that would make it divide by zero, produce `NaN`, or hand the
 renderer a value outside the range it assumes.
@@ -114,22 +114,20 @@ settings match no files at all — a check that inspects nothing is worse than n
 
 ## Project structure
 
-- `RealSmoke/src/Gas/` — anything true of gas in general: the entity base, physics, collision,
-  pooling, the pump.
-- `RealSmoke/src/Gas/Smoke/` — anything true only of smoke: the entity, emitters, venting,
-  particles, the Harmony patches that suppress vanilla smoke.
-- `RealSmoke/src/Config/` — mod-wide settings read from a file on disk. Not to be confused with
-  per-block configuration, which is JSON compiled by `SmokeConfigTranslator.cs` and lives with
-  the smoke code.
+- `RealSmoke/src/Server/` — authoritative simulation, emission, collision and performance capture.
+  Per-block JSON configuration is compiled by `Server/Emission/SmokeConfigTranslator.cs`.
+- `RealSmoke/src/Client/` — particles, vanilla smoke suppression and client-owned configuration.
+- `RealSmoke/src/Shared/` — code used by both sides or contained in one mixed-side file, including
+  parcel replication and the mod-wide server configuration mirrored to clients.
+- `RealSmoke/src/ModSystem.cs` — mixed-side registration and lifecycle entry point.
 - `RealSmoke/assets/realsmoke/` — every asset. `patches/` is the one that matters: it holds every
   point at which this mod touches a vanilla block.
-- `RealSmoke.Tests/` — the mod's own tests, one file per area of behaviour.
+- `RealSmoke.Tests/` — the mod's own tests, one file per area of behavior.
 - `CakeBuild/` — the build.
 
-The rule for a new file: if a second gas would need it, it goes in `Gas/`; if only smoke would,
-`Gas/Smoke/`. When in doubt choose `Gas/Smoke/` — generalizing a specific thing later is easier
-than discovering a smoke assumption baked into a general one. A change to a vanilla block is a
-JSON patch, not a new C# file; see the architecture invariants in
+The rule for a new file: place it under the side that owns its behavior, or under `Shared/` when
+both sides use it. Group related files by domain within that side. A change to a vanilla block is
+a JSON patch, not a new C# file; see the architecture invariants in
 [.agents/STYLE.md](.agents/STYLE.md).
 
 ## Testing

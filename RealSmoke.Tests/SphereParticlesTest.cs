@@ -12,7 +12,7 @@ public class SphereParticleMeshTest
     private const int Subdivisions = 1;
 
     [Fact]
-    public void Every_vertex_sits_the_same_distance_from_the_centre_so_the_puff_is_a_sphere()
+    public void Every_vertex_sits_the_same_distance_from_the_center_so_the_puff_is_a_sphere()
     {
         MeshData puff = SphereParticleMesh.BuildPuff(Subdivisions);
 
@@ -48,7 +48,7 @@ public class SphereParticleMeshTest
     }
 
     [Fact]
-    public void Every_triangle_faces_away_from_the_centre_so_the_puff_is_not_inside_out()
+    public void Every_triangle_faces_away_from_the_center_so_the_puff_is_not_inside_out()
     {
         MeshData puff = SphereParticleMesh.BuildPuff(Subdivisions);
 
@@ -312,7 +312,7 @@ public class SphereInstanceBufferTest
     }
 
     [Fact]
-    public void A_particles_pale_highlight_and_its_share_reach_the_buffer_after_its_body_colour()
+    public void A_particles_pale_highlight_and_its_share_reach_the_buffer_after_its_body_color()
     {
         SphereParticle particle = NewParticle();
         particle.HighlightRed = 11;
@@ -347,7 +347,7 @@ public class SphereInstanceBufferTest
     }
 
     [Fact]
-    public void The_solid_neighbours_a_puff_is_clipped_against_reach_the_shader_intact()
+    public void The_solid_neighbors_a_puff_is_clipped_against_reach_the_shader_intact()
     {
         SphereParticle particle = NewParticle();
         particle.OcclusionMask = SphereParticleOcclusion.WithSolid(0, 0, 1, 0);
@@ -486,7 +486,7 @@ public class SphereParticleMotionTest
     public void The_collision_proxy_does_not_swell_with_the_puff_that_carries_it()
     {
         Assert.True(SphereParticleMotion.CollisionSize < SphereParticleMotion.SmallestVisibleRadius * 2f,
-            "a proxy wider than the smallest puff is no longer standing in for its centre");
+            "a proxy wider than the smallest puff is no longer standing in for its center");
     }
 
     [Fact]

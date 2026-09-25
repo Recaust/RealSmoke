@@ -45,14 +45,14 @@ public static class SmokeWisps
     private const float HeightVariance = 0.35f;
     private const float StrengthVariance = 0.5f;
     // Wisps take evenly spaced bearings around the fire, each nudged within this share of its slot,
-    // and keep at least this share of the spread from the centre, so none leaves a side bare.
+    // and keep at least this share of the spread from the center, so none leaves a side bare.
     private const float BearingJitterShare = 0.2f;
     private const float InnermostSpreadShare = 0.5f;
     private const float LightChannelScale = 1f / 255f;
 
     public static float WidestHalfWidthPerHeight => 0.5f * WidthPerHeight * (1 + WidenTowardTip);
 
-    // The centre line is height * a^2 * amplitude * sin(k a) per sway term, for a from 0 to 1.
+    // The center line is height * a^2 * amplitude * sin(k a) per sway term, for a from 0 to 1.
     // Its curvature is at most |r''| / |r'|^2, and r' always climbs by one height, so the radius
     // is bounded below by one height over the sum of each term's largest second derivative.
     public static float TightestBendRadiusPerHeight

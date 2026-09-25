@@ -76,5 +76,5 @@ public sealed class SmokeImmersionFog
             : Math.Max(target, Level - frameSeconds / FadeOutSeconds);
     }
 
-    private static float Brightness(Vec3f colour) => (colour.X + colour.Y + colour.Z) / 3f;
+    private static float Brightness(Vec3f color) => (color.X + color.Y + color.Z) / 3f;
 }

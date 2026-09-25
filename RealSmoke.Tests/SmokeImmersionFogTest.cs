@@ -106,7 +106,7 @@ public class SmokeImmersionFogTest
     }
 
     [Fact]
-    public void Smoke_beside_a_torch_takes_the_torchlights_colour()
+    public void Smoke_beside_a_torch_takes_the_torchlights_color()
     {
         Vec3f lit = SmokeImmersionFog.LightAtEye(new Vec3f(0f, 0f, 0f), new Vec4f(0.9f, 0.5f, 0.1f, 0f));
 

@@ -45,20 +45,20 @@ public sealed class RainfallSearch
             for (int faceIndex = 0; faceIndex < BlockFacing.ALLFACES.Length; faceIndex++)
             {
                 Vec3i normal = BlockFacing.ALLFACES[faceIndex].Normali;
-                int neighbourX = offsetX + normal.X;
-                int neighbourY = offsetY + normal.Y;
-                int neighbourZ = offsetZ + normal.Z;
-                int horizontalDistance = Math.Abs(neighbourX) + Math.Abs(neighbourZ);
-                int verticalDistance = Math.Abs(neighbourY);
+                int neighborX = offsetX + normal.X;
+                int neighborY = offsetY + normal.Y;
+                int neighborZ = offsetZ + normal.Z;
+                int horizontalDistance = Math.Abs(neighborX) + Math.Abs(neighborZ);
+                int verticalDistance = Math.Abs(neighborY);
                 if (horizontalDistance >= horizontalWidth || verticalDistance >= verticalWidth) continue;
-                if (!TryVisit(EncodeCell(neighbourX, neighbourY, neighbourZ))) continue;
+                if (!TryVisit(EncodeCell(neighborX, neighborY, neighborZ))) continue;
 
-                int worldX = startX + neighbourX;
-                int worldY = startY + neighbourY;
-                int worldZ = startZ + neighbourZ;
+                int worldX = startX + neighborX;
+                int worldY = startY + neighborY;
+                int worldZ = startZ + neighborZ;
                 if (!isPassableThroughFace(worldX, worldY, worldZ, faceIndex)) continue;
                 if (rainHeightAtColumn(worldX, worldZ) <= worldY) return horizontalDistance + verticalDistance;
-                queuedCells[queueTail++] = EncodeCell(neighbourX, neighbourY, neighbourZ);
+                queuedCells[queueTail++] = EncodeCell(neighborX, neighborY, neighborZ);
             }
         }
 

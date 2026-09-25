@@ -27,6 +27,8 @@ public sealed class SmokeParcelReplicationService
     private readonly SmokeParcelReplicationBatch packetType = new SmokeParcelReplicationBatch();
     private readonly IntervalRoundRobin schedule = new IntervalRoundRobin(IntervalSeconds);
     private readonly List<IServerPlayer> scheduledPlayers = new List<IServerPlayer>();
+    private readonly List<int> interestCounts = new List<int>();
+    private int parcelCapThisInterval = SmokeParcelBandwidthBudget.Uncapped;
 
     public SmokeParcelReplicationService(ICoreServerAPI serverApi, SmokeController smokeController, IServerNetworkChannel channel)
     {
@@ -77,6 +79,7 @@ public sealed class SmokeParcelReplicationService
                 }
             }
             schedule.BeginInterval(scheduledPlayers.Count);
+            parcelCapThisInterval = ShareBandwidthAmongScheduledPlayers();
         }
 
         int firstDuePlayer = schedule.ServedCount;
@@ -99,6 +102,21 @@ public sealed class SmokeParcelReplicationService
         }
         SmokePerformanceInstrumentation.CompleteReplication(
             replicationStartedTimestamp, recordCount, byteCount, packetCount);
+    }
+
+    private int ShareBandwidthAmongScheduledPlayers()
+    {
+        interestCounts.Clear();
+        foreach (IServerPlayer player in scheduledPlayers)
+        {
+            interestCounts.Add(sessionsByPlayer.TryGetValue(player.PlayerUID, out SmokeParcelServerSession session)
+                ? session.InterestCount
+                : int.MaxValue);
+        }
+
+        int recordBudget = SmokeParcelBandwidthBudget.RecordsPerInterval(
+            RealSmokeConfig.Instance.MaxBandwidthMegabitsPerSecond, IntervalSeconds, SmokeParcelRecordCodec.RecordLength);
+        return SmokeParcelBandwidthBudget.FairShareCap(interestCounts, recordBudget);
     }
 
     private void SendDebug(IServerPlayer player, int radius)
@@ -135,8 +153,9 @@ public sealed class SmokeParcelReplicationService
         EntityPos playerPosition = player.Entity.Pos;
         smokeController.CopyReplicationSourcesInRange(playerPosition.XYZ, queryRadius, queryRadius, parcels, sources);
         session.RetainInterest(playerPosition.X, playerPosition.Y, playerPosition.Z, interestRadius, parcels, sources);
+        session.InterestCount = parcels.Count;
         nearestSelector.KeepNearest(parcels, sources, playerPosition.X, playerPosition.Y, playerPosition.Z,
-            RealSmokeConfig.Instance.MaxParcelsPerPlayer);
+            parcelCapThisInterval);
         if (!session.BeginRevision(parcels, interestRadius))
         {
             return (0, 0, 0);

@@ -62,7 +62,7 @@ public static class SphereParticleMesh
     }
 
     // The icosahedron's twelve corners are the corners of three mutually perpendicular golden
-    // rectangles, which is what makes them all the same distance from the centre.
+    // rectangles, which is what makes them all the same distance from the center.
     private static List<Vec3f> IcosahedronDirections()
     {
         List<Vec3f> directions = new List<Vec3f>();

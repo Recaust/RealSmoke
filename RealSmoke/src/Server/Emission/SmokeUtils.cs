@@ -19,7 +19,7 @@ public static class SmokeUtils
     private const int MultiVentHoldBackMinimumVents = 4;
     private const int SingleVentBacklogTicks = 6;
     private const int MultiVentBacklogTicks = 24;
-    // Smouldering fuel gives off mostly water; a flaming fire is sootiest; a fierce one burns clean.
+    // Smoldering fuel gives off mostly water; a flaming fire is sootiest; a fierce one burns clean.
     private const float WettestMoisture = 0.8f;
     private const float FuelDriedTemperature = 700;
     private const float SootOnsetTemperature = 250;

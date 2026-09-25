@@ -13,7 +13,7 @@ public sealed class SphereSpawnSites
 
     private const int SitesPerAxis = 3;
     private const int SiteCount = SitesPerAxis * SitesPerAxis * SitesPerAxis;
-    private const int CentreSiteOffset = SitesPerAxis / 2;
+    private const int CenterSiteOffset = SitesPerAxis / 2;
     private const int BoundsPerObstacle = 6;
 
     private readonly List<double> obstacleBounds = new List<double>();
@@ -22,7 +22,7 @@ public sealed class SphereSpawnSites
     private readonly Vec3d siteScratch = new Vec3d();
     private double roomCap;
 
-    public double Reach => SiteSpacing * CentreSiteOffset + roomCap;
+    public double Reach => SiteSpacing * CenterSiteOffset + roomCap;
 
     public void Begin(Vec3d parcel, float largestRadius)
     {
@@ -80,10 +80,10 @@ public sealed class SphereSpawnSites
         double room = siteRooms[site];
         radius = RadiusWithin(Math.Min(requestedRadius, room));
         double nudge = Math.Min(room - radius, MaximumNudge);
-        Vec3d centre = SitePosition(site, siteScratch);
-        positionX = centre.X + Nudge(random, nudge);
-        positionY = centre.Y + Nudge(random, nudge);
-        positionZ = centre.Z + Nudge(random, nudge);
+        Vec3d center = SitePosition(site, siteScratch);
+        positionX = center.X + Nudge(random, nudge);
+        positionY = center.Y + Nudge(random, nudge);
+        positionZ = center.Z + Nudge(random, nudge);
         return true;
     }
 
@@ -139,7 +139,7 @@ public sealed class SphereSpawnSites
         return radius > room ? MathF.BitDecrement(radius) : radius;
     }
 
-    private static double SiteOffset(int index) => (index - CentreSiteOffset) * SiteSpacing;
+    private static double SiteOffset(int index) => (index - CenterSiteOffset) * SiteSpacing;
 
     private static double Nudge(Random random, double limit) => (random.NextDouble() * 2 - 1) * limit;
 }

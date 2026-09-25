@@ -33,9 +33,9 @@ public class RealSmokeConfig
     [Range(MinimumSmokeDistance, MaximumSmokeDistance)]
     public int MaxSmokeDistanceToPlayer { get; set; } = 500;
     
-    [DefaultValue(0)]
-    [Range(0, 20000)]
-    public int MaxParcelsPerPlayer { get; set; } = 0;
+    [DefaultValue(50f)]
+    [Range(0f, 10000f)]
+    public float MaxBandwidthMegabitsPerSecond { get; set; } = 50f;
 
     [DefaultValue(true)]
     public bool Asphyxiation { get; set; } = true;
