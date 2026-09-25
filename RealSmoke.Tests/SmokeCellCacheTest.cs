@@ -9,6 +9,10 @@ public class SmokeCellCacheTest
 {
     private const int LifetimeSteps = BlockCohortCache<SmokeCell>.LifetimeSteps;
     private static readonly Cuboidf[] Slab = { new Cuboidf(0, 0, 0, 1, 0.5f, 1) };
+    private static readonly SmokeCell OpenDoor =
+        new SmokeCell(SmokeCellFaces.SealedBit(BlockFacing.indexEAST), new[] { new Cuboidf(0.875f, 0, 0, 1, 1, 1) }, false);
+    private static readonly SmokeCell ClosedDoor =
+        new SmokeCell(SmokeCellFaces.SealedBit(BlockFacing.indexSOUTH), new[] { new Cuboidf(0, 0, 0.875f, 1, 1, 1) }, false);
 
     private sealed class FakeWorld
     {
@@ -77,6 +81,58 @@ public class SmokeCellCacheTest
         cache.BeginStep();
 
         Assert.True(cache.Changes.IsNear(1, 2, 3, 0, 0));
+    }
+
+    [Fact]
+    public void A_door_closing_is_read_again_in_its_upper_half_though_only_its_lower_half_reports_it()
+    {
+        FakeWorld world = new FakeWorld();
+        world.Set(0, 0, 0, OpenDoor);
+        world.Set(0, 1, 0, OpenDoor);
+        SmokeCellCache cache = new SmokeCellCache(world.Read);
+        cache.CellAt(0, 0, 0);
+        cache.CellAt(0, 1, 0);
+
+        world.Set(0, 0, 0, ClosedDoor);
+        world.Set(0, 1, 0, ClosedDoor);
+        cache.Report(BlockBox.OfBlock(0, 0, 0));
+        cache.BeginStep();
+
+        Assert.Equal(ClosedDoor.SealedFaces, cache.CellAt(0, 1, 0).SealedFaces);
+        Assert.True(cache.Changes.IsNear(0, 1, 0, 0, 0));
+    }
+
+    [Fact]
+    public void A_reported_block_not_in_the_cache_still_drops_the_cached_parts_around_it()
+    {
+        FakeWorld world = new FakeWorld();
+        world.Set(0, 1, 0, OpenDoor);
+        SmokeCellCache cache = new SmokeCellCache(world.Read);
+        cache.CellAt(0, 1, 0);
+
+        world.Set(0, 1, 0, ClosedDoor);
+        cache.Report(BlockBox.OfBlock(0, 0, 0));
+        cache.BeginStep();
+
+        Assert.Equal(ClosedDoor.SealedFaces, cache.CellAt(0, 1, 0).SealedFaces);
+    }
+
+    [Fact]
+    public void A_block_change_leaves_readings_well_away_from_it_alone()
+    {
+        FakeWorld world = new FakeWorld();
+        world.Set(0, 0, 0, OpenDoor);
+        SmokeCellCache cache = new SmokeCellCache(world.Read);
+        cache.CellAt(0, 0, 0);
+        cache.CellAt(10, 0, 0);
+        int readsBefore = world.CellReads;
+
+        world.Set(0, 0, 0, ClosedDoor);
+        cache.Report(BlockBox.OfBlock(0, 0, 0));
+        cache.BeginStep();
+        cache.CellAt(10, 0, 0);
+
+        Assert.Equal(readsBefore + 1, world.CellReads);
     }
 
     [Fact]

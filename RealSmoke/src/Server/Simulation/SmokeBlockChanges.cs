@@ -19,6 +19,12 @@ public readonly record struct BlockBox(int MinX, int MinY, int MinZ, int MaxX, i
 
     public bool IsSingleBlock => MinX == MaxX && MinY == MaxY && MinZ == MaxZ;
 
+    public long Volume => ((long)MaxX - MinX + 1) * ((long)MaxY - MinY + 1) * ((long)MaxZ - MinZ + 1);
+
+    public BlockBox Grown(int horizontalMargin, int verticalMargin) => new BlockBox(
+        MinX - horizontalMargin, MinY - verticalMargin, MinZ - horizontalMargin,
+        MaxX + horizontalMargin, MaxY + verticalMargin, MaxZ + horizontalMargin);
+
     public bool IsNear(int x, int y, int z, int horizontalMargin, int verticalMargin) =>
         IsWithin(x, MinX, MaxX, horizontalMargin) && IsWithin(y, MinY, MaxY, verticalMargin)
         && IsWithin(z, MinZ, MaxZ, horizontalMargin);

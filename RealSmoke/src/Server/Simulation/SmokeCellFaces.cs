@@ -7,20 +7,34 @@ public readonly struct SmokeCell
 {
     public static readonly SmokeCell Unloaded = new SmokeCell(SmokeCellFaces.AllFaces, null, false);
 
-    public SmokeCell(int sealedFaces, Cuboidf[] collisionBoxes, bool isSemiporous)
+    public SmokeCell(int sealedFaces, Cuboidf[] collisionBoxes, bool isSemiporous, bool drawsFromBelow = false,
+        SmokeVoxelRegions regions = null)
     {
         SealedFaces = sealedFaces;
         CollisionBoxes = collisionBoxes;
         IsSemiporous = isSemiporous;
+        DrawsFromBelow = drawsFromBelow;
+        Regions = regions;
     }
+
+    // Chiseled faces are sealed only when their voxels fill them; the engine's own rule for
+    // chiseled blocks seals a face with up to an eighth of it open.
+    public static SmokeCell OfVoxels(Cuboidf[] voxelBoxes, bool drawsFromBelow) =>
+        new SmokeCell(SmokeCellFaces.SealedByVoxels(voxelBoxes), voxelBoxes, false, drawsFromBelow,
+            SmokeVoxelRegions.Of(voxelBoxes));
 
     public int SealedFaces { get; }
     public Cuboidf[] CollisionBoxes { get; }
     public bool IsSemiporous { get; }
+    public bool DrawsFromBelow { get; }
+    public SmokeVoxelRegions Regions { get; }
+
+    public int RegionsOnFace(int face) => Regions?.OnFace(face) ?? SmokeVoxelRegions.UndividedRegions;
 
     // The engine hands back the same box array until a block changes, so identity is the comparison.
     public bool ReadsSameAs(SmokeCell other) =>
-        SealedFaces == other.SealedFaces && CollisionBoxes == other.CollisionBoxes && IsSemiporous == other.IsSemiporous;
+        SealedFaces == other.SealedFaces && CollisionBoxes == other.CollisionBoxes && IsSemiporous == other.IsSemiporous
+        && DrawsFromBelow == other.DrawsFromBelow;
 }
 
 /// <summary>
@@ -32,7 +46,7 @@ public static class SmokeCellFaces
 {
     public const int FaceCount = 6;
     public const int AllFaces = (1 << FaceCount) - 1;
-    private const int VoxelsPerBlock = 16;
+    internal const int VoxelsPerBlock = 16;
     private const float FlushTolerance = 1e-4f;
 
     public static int SealedBit(int face) => 1 << face;
@@ -43,10 +57,18 @@ public static class SmokeCellFaces
             && (sealedFacesOfNeighbor & SealedBit(Opposite(face))) == 0;
     }
 
+    // A pump drawing from below carries smoke through its own sealed floor, so the flow may route
+    // through it even though the parcel itself stops against that floor and waits to be pumped.
+    public static bool IsOpenToFlow(SmokeCell here, SmokeCell neighbor, int face)
+    {
+        if (IsOpen(here.SealedFaces, neighbor.SealedFaces, face)) return true;
+
+        return face == BlockFacing.indexUP && neighbor.DrawsFromBelow && (here.SealedFaces & SealedBit(face)) == 0;
+    }
+
     public static int Opposite(int face) => BlockFacing.ALLFACES[face].Opposite.Index;
 
-    // A face is sealed only where voxel boxes flush with it cover every voxel of it; the engine's
-    // own rule for chiseled blocks seals a face with up to an eighth of it open.
+    // A face is sealed only where voxel boxes flush with it cover every voxel of it.
     public static int SealedByVoxels(Cuboidf[] boxes)
     {
         if (boxes == null) return 0;
@@ -92,10 +114,10 @@ public static class SmokeCellFaces
         }
     }
 
-    private static int FirstWholeVoxel(float local) =>
+    internal static int FirstWholeVoxel(float local) =>
         Math.Clamp((int)Math.Ceiling(local * VoxelsPerBlock - FlushTolerance), 0, VoxelsPerBlock);
 
-    private static int EndOfWholeVoxels(float local) =>
+    internal static int EndOfWholeVoxels(float local) =>
         Math.Clamp((int)Math.Floor(local * VoxelsPerBlock + FlushTolerance), 0, VoxelsPerBlock);
 
     private static int AxisOf(Vec3i normal) => normal.X != 0 ? 0 : normal.Y != 0 ? 1 : 2;

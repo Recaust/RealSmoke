@@ -12,6 +12,7 @@ namespace RealSmoke;
 
 public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
 {
+    public const string ClassName = "BlockEntityBehaviorRealGasPump";
     private const float OutputCheckIntervalSeconds = 5;
     private const float FirstOutputCheckDelaySeconds = 0.1f;
     private const float InputSearchRange = 0.5f;
@@ -117,6 +118,22 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
         }
     }
     
+    // Read from the block type rather than the block entity, which may not exist yet when smoke first
+    // reads the block.
+    public static bool DrawsFromBelow(BlockEntityBehaviorType[] behaviorTypes)
+    {
+        if (behaviorTypes == null) return false;
+
+        foreach (BlockEntityBehaviorType behaviorType in behaviorTypes)
+        {
+            if (behaviorType.Name != ClassName) continue;
+
+            return new GasPumpJsonConfig(behaviorType.properties ?? new JsonObject(null)).DrawsFromBelow;
+        }
+
+        return false;
+    }
+
     public BlockPos NextOutputLocation()
     {
         return SelectOutput(validOutputLocations,

@@ -89,8 +89,15 @@ public sealed class BlockCohortCache<T>
         if (entriesByBlock.Remove((x, y, z))) blocksByCohort[CohortOf(x, y, z)].Remove((x, y, z));
     }
 
+    // A small box is cheaper probed block by block than found by walking the whole cache.
     public void RemoveWithin(BlockBox box)
     {
+        if (box.Volume <= entriesByBlock.Count)
+        {
+            RemoveEachBlockOf(box);
+            return;
+        }
+
         foreach ((int X, int Y, int Z) block in entriesByBlock.Keys)
         {
             if (box.IsNear(block.X, block.Y, block.Z, 0, 0)) leavingBlocks.Add(block);
@@ -98,6 +105,17 @@ public sealed class BlockCohortCache<T>
 
         foreach ((int X, int Y, int Z) block in leavingBlocks) Remove(block.X, block.Y, block.Z);
         leavingBlocks.Clear();
+    }
+
+    private void RemoveEachBlockOf(BlockBox box)
+    {
+        for (int y = box.MinY; y <= box.MaxY; y++)
+        {
+            for (int z = box.MinZ; z <= box.MaxZ; z++)
+            {
+                for (int x = box.MinX; x <= box.MaxX; x++) Remove(x, y, z);
+            }
+        }
     }
 
     private static int CohortOf(int x, int y, int z) => (int)(BlockHash.Of(x, y, z) % LifetimeSteps);

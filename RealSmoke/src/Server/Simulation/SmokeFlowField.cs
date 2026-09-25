@@ -12,8 +12,8 @@ namespace RealSmoke.Smoke.Simulation;
 /// smoke should flow out of it. A face is sealed exactly where the engine would stop a liquid
 /// (<c>Block.GetLiquidBarrierHeightOnSide</c>), so doors, trapdoors, chiseled blocks and slabs
 /// behave for smoke as they do for water; the porous and semiporous tags open every face. Chiseled
-/// blocks are the exception: the engine seals a chiseled face with up to an eighth of it open, so
-/// theirs are judged from their voxels, sealed only when filled completely.
+/// blocks are the exception, judged from their voxels by <see cref="SmokeCell.OfVoxels"/>. A block
+/// carrying a gas pump that draws from below is marked so the flow can route smoke into it.
 /// Readings are kept until the engine reports a change: <c>ChunkDirty</c> for blocks set and chunks
 /// loaded, <c>ChunkColumnUnloaded</c>, and <see cref="Harmony_ServerWorldMap"/> for block entities.
 /// Engine-bound, so it has no unit test; the caches, search and movement it feeds are tested alone.
@@ -65,7 +65,8 @@ public sealed class SmokeFlowField : IDisposable
 
     public SmokeBlockField FieldAt(int x, int y, int z) => fields.FieldAt(x, y, z);
 
-    public SmokeFlow FlowOf(SmokeBlockField field, int buoyancySign) => fields.FlowOf(field, buoyancySign);
+    public SmokeFlow FlowOf(SmokeBlockField field, int buoyancySign, int region) =>
+        fields.FlowOf(field, buoyancySign, region);
 
     public void Dispose()
     {
@@ -93,10 +94,11 @@ public sealed class SmokeFlowField : IDisposable
         if (isSemiporous || porousTags.Overlaps(tagged.Tags)) return new SmokeCell(0, null, isSemiporous);
 
         Cuboidf[] collisionBoxes = block.GetCollisionBoxes(blockAccessor, position);
-        int sealedFaces = block is BlockMicroBlock
-            ? SmokeCellFaces.SealedByVoxels(collisionBoxes)
-            : SealedByLiquidBarrier(block, position);
-        return new SmokeCell(sealedFaces, collisionBoxes is { Length: > 0 } ? collisionBoxes : null, false);
+        Cuboidf[] boxes = collisionBoxes is { Length: > 0 } ? collisionBoxes : null;
+        bool drawsFromBelow = BlockEntityBehaviorRealGasPump.DrawsFromBelow(block.BlockEntityBehaviors);
+        if (block is BlockMicroBlock) return SmokeCell.OfVoxels(boxes, drawsFromBelow);
+
+        return new SmokeCell(SealedByLiquidBarrier(block, position), boxes, false, drawsFromBelow);
     }
 
     private static int SealedByLiquidBarrier(Block block, BlockPos position)

@@ -96,6 +96,18 @@ public class BlockCohortCacheTest
     }
 
     [Fact]
+    public void Removing_a_box_smaller_than_the_cache_drops_exactly_the_values_inside_it()
+    {
+        const int cachedRowLength = 100;
+        BlockCohortCache<string> cache = new BlockCohortCache<string>();
+        for (int x = 0; x < cachedRowLength; x++) cache.Add(x, 0, 0, "value");
+
+        cache.RemoveWithin(new BlockBox(10, -1, -1, 12, 1, 1));
+
+        for (int x = 0; x < cachedRowLength; x++) Assert.Equal(x < 10 || x > 12, cache.TryPeek(x, 0, 0, out _));
+    }
+
+    [Fact]
     public void Keeping_values_in_use_allocates_nothing()
     {
         BlockCohortCache<string> cache = new BlockCohortCache<string>();

@@ -36,8 +36,11 @@ public sealed class SmokeBlockField
     public bool NeedsClearance => OpenFaces != SmokeCellFaces.AllFaces || NearBoxes != null;
     internal SmokeFlow? RisingFlow { get; set; }
     internal SmokeFlow? SinkingFlow { get; set; }
+    internal SmokeFlow?[] FlowByRegion { get; set; }
 
     public bool IsOpen(int face) => (OpenFaces & 1 << face) != 0;
+
+    public int RegionAt(double localX, double localY, double localZ) => Cell.Regions?.At(localX, localY, localZ) ?? 0;
 
     internal Cuboidf[] NeighborBoxes(int face) => neighborBoxesByFace?[face];
 
@@ -70,7 +73,7 @@ public sealed class SmokeBlockFields
     {
         this.cellAt = cellAt ?? throw new ArgumentNullException(nameof(cellAt));
         this.changes = changes ?? throw new ArgumentNullException(nameof(changes));
-        escapeSearch = new SmokeEscapeSearch(IsFaceOpen, horizontalReach, climbGoal);
+        escapeSearch = new SmokeEscapeSearch(IsFaceOpenToFlow, RegionsOnFace, horizontalReach, climbGoal);
         fields = new BlockCohortCache<SmokeBlockField>(KeepUnlessChanged);
         horizontalChangeReach = horizontalReach + 1;
         verticalChangeReach = climbGoal + 1;
@@ -87,11 +90,21 @@ public sealed class SmokeBlockFields
         return field;
     }
 
-    public SmokeFlow FlowOf(SmokeBlockField field, int buoyancySign)
+    public SmokeFlow FlowOf(SmokeBlockField field, int buoyancySign, int region = 0)
     {
         if (buoyancySign == 0) return SmokeFlow.None;
+        if (field.Cell.Regions != null) return FlowOfRegion(field, Math.Sign(buoyancySign), region);
         if (buoyancySign > 0) return field.RisingFlow ??= escapeSearch.FindFlow(field.X, field.Y, field.Z, 1);
         return field.SinkingFlow ??= escapeSearch.FindFlow(field.X, field.Y, field.Z, -1);
+    }
+
+    private SmokeFlow FlowOfRegion(SmokeBlockField field, int buoyancySign, int region)
+    {
+        if (region < 0 || region >= SmokeVoxelRegions.MaximumRegions) return SmokeFlow.None;
+
+        field.FlowByRegion ??= new SmokeFlow?[2 * SmokeVoxelRegions.MaximumRegions];
+        int slot = 2 * region + (buoyancySign > 0 ? 1 : 0);
+        return field.FlowByRegion[slot] ??= escapeSearch.FindFlow(field.X, field.Y, field.Z, buoyancySign, region);
     }
 
     private SmokeBlockField Build(int x, int y, int z)
@@ -140,6 +153,7 @@ public sealed class SmokeBlockFields
 
         field.RisingFlow = null;
         field.SinkingFlow = null;
+        field.FlowByRegion = null;
         return true;
     }
 
@@ -182,8 +196,10 @@ public sealed class SmokeBlockFields
         }
     }
 
-    private bool IsFaceOpen(int x, int y, int z, int face) =>
-        SmokeCellFaces.IsOpen(cellAt(x, y, z).SealedFaces, NeighborOf(x, y, z, face).SealedFaces, face);
+    private int RegionsOnFace(int x, int y, int z, int face) => cellAt(x, y, z).RegionsOnFace(face);
+
+    private bool IsFaceOpenToFlow(int x, int y, int z, int face) =>
+        SmokeCellFaces.IsOpenToFlow(cellAt(x, y, z), NeighborOf(x, y, z, face), face);
 
     private static float AlongNormal(Vec3i normal, float x, float y, float z) =>
         normal.X != 0 ? x : normal.Y != 0 ? y : z;

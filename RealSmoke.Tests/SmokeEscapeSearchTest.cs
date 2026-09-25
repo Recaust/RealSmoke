@@ -54,7 +54,10 @@ public class SmokeEscapeSearchTest
             return this;
         }
 
-        public SmokeEscapeSearch CreateSearch() => new SmokeEscapeSearch(IsFaceOpen, HorizontalReach, ClimbGoal);
+        public SmokeEscapeSearch CreateSearch() => new SmokeEscapeSearch(IsFaceOpen, UndividedRegionsOnFace, HorizontalReach,
+            ClimbGoal);
+
+        private static int UndividedRegionsOnFace(int x, int y, int z, int face) => SmokeVoxelRegions.UndividedRegions;
 
         private bool IsSolid(int x, int y, int z) =>
             solidByDefault ? !airCells.Contains((x, y, z)) : solidCells.Contains((x, y, z));
@@ -169,6 +172,16 @@ public class SmokeEscapeSearchTest
         SmokeEscapeSearch search = FakeWorld.OpenAir().WithSolid(0, 0, 0).CreateSearch();
 
         Assert.Equal(SmokeEscapeSearch.NoFlow, search.FindFlow(0, 0, 0, Rising).Face);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(SmokeVoxelRegions.MaximumRegions)]
+    public void A_start_region_no_block_can_have_has_no_flow(int startRegion)
+    {
+        SmokeEscapeSearch search = FakeWorld.OpenAir().CreateSearch();
+
+        Assert.Equal(SmokeEscapeSearch.NoFlow, search.FindFlow(0, 0, 0, Rising, startRegion).Face);
     }
 
     [Fact]

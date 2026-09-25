@@ -51,7 +51,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         api.RegisterEntityBehaviorClass("entityasphyxiate", typeof(EntityBehaviorAsphyxiate));
 
         api.RegisterBlockEntityBehaviorClass("BlockEntityBehaviorRealSmokeEmitter", typeof(BlockEntityBehaviorRealSmokeEmitter));
-        api.RegisterBlockEntityBehaviorClass("BlockEntityBehaviorRealGasPump", typeof(BlockEntityBehaviorRealGasPump));
+        api.RegisterBlockEntityBehaviorClass(BlockEntityBehaviorRealGasPump.ClassName, typeof(BlockEntityBehaviorRealGasPump));
         api.RegisterBlockEntityBehaviorClass("BlockEntityBehaviorSmokeWisps", typeof(BlockEntityBehaviorSmokeWisps));
         api.RegisterBlockBehaviorClass("SmokeWisps", typeof(BlockBehaviorSmokeWisps));
         api.Network.RegisterChannel(ParcelReplicationChannelName)

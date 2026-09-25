@@ -15,6 +15,14 @@ public class SmokeBlockFieldsTest
     private const double Clearance = SmokeDisplacement.SurfaceClearance;
 
     private static readonly Cuboidf[] FullBlock = { new Cuboidf(0, 0, 0, 1, 1, 1) };
+    private static readonly Cuboidf[] MidWallAcrossX = { new Cuboidf(7 * Voxel, 0, 0, 9 * Voxel, 1, 1) };
+    private static readonly Cuboidf[] MidWallWithAHole =
+    {
+        new Cuboidf(7 * Voxel, 0, 0, 9 * Voxel, 6 * Voxel, 1),
+        new Cuboidf(7 * Voxel, 10 * Voxel, 0, 9 * Voxel, 1, 1),
+        new Cuboidf(7 * Voxel, 6 * Voxel, 0, 9 * Voxel, 10 * Voxel, 6 * Voxel),
+        new Cuboidf(7 * Voxel, 6 * Voxel, 10 * Voxel, 9 * Voxel, 10 * Voxel, 1)
+    };
     private static readonly Cuboidf EastLip = new Cuboidf(0, 0, 0, Voxel, 0.5f, 1);
 
     private sealed class FakeWorld
@@ -27,6 +35,46 @@ public class SmokeBlockFieldsTest
         public FakeWorld Set(int x, int y, int z, int sealedFaces, params Cuboidf[] boxes)
         {
             cells[(x, y, z)] = new SmokeCell(sealedFaces, boxes.Length > 0 ? boxes : null, false);
+            return this;
+        }
+
+        public FakeWorld Chimney(int x, int y, int z)
+        {
+            cells[(x, y, z)] = new SmokeCell(SmokeCellFaces.SealedBit(BlockFacing.indexDOWN), null, false,
+                drawsFromBelow: true);
+            return this;
+        }
+
+        public FakeWorld Ceiling(int y)
+        {
+            for (int x = -HorizontalReach; x <= HorizontalReach; x++)
+            {
+                for (int z = -HorizontalReach; z <= HorizontalReach; z++) Set(x, y, z, SmokeCellFaces.AllFaces, FullBlock);
+            }
+
+            return this;
+        }
+
+        public FakeWorld Chiseled(int x, int y, int z, Cuboidf[] voxelBoxes)
+        {
+            cells[(x, y, z)] = SmokeCell.OfVoxels(voxelBoxes, false);
+            return this;
+        }
+
+        public FakeWorld Corridor(int z)
+        {
+            for (int x = -HorizontalReach; x <= HorizontalReach; x++)
+            {
+                Set(x, 0, z - 1, SmokeCellFaces.AllFaces, FullBlock);
+                Set(x, 0, z + 1, SmokeCellFaces.AllFaces, FullBlock);
+            }
+
+            return this;
+        }
+
+        public FakeWorld Air(int x, int y, int z)
+        {
+            cells.Remove((x, y, z));
             return this;
         }
 
@@ -239,6 +287,70 @@ public class SmokeBlockFieldsTest
         Assert.Equal(BlockFacing.indexDOWN, fields.FlowOf(field, -1).Face);
         Assert.Equal(SmokeEscapeSearch.NoFlow, fields.FlowOf(field, 0).Face);
     }
+
+    [Fact]
+    public void Smoke_under_a_ceiling_flows_to_a_chimney_before_a_farther_opening()
+    {
+        SmokeBlockFields fields = new FakeWorld().Ceiling(1).Chimney(2, 1, 0).Air(-3, 1, 0).CreateFields();
+
+        Assert.Equal(BlockFacing.indexEAST, fields.FlowOf(fields.FieldAt(0, 0, 0), 1).Face);
+    }
+
+    [Fact]
+    public void Smoke_directly_under_a_chimney_flows_up_into_it()
+    {
+        SmokeBlockFields fields = new FakeWorld().Ceiling(1).Chimney(2, 1, 0).Air(-3, 1, 0).CreateFields();
+        SmokeBlockField underChimney = fields.FieldAt(2, 0, 0);
+
+        Assert.Equal(BlockFacing.indexUP, fields.FlowOf(underChimney, 1).Face);
+        Assert.False(underChimney.IsOpen(BlockFacing.indexUP));
+    }
+
+    [Fact]
+    public void A_chimney_over_a_cell_sealed_beneath_it_is_no_way_up()
+    {
+        SmokeBlockFields fields = new FakeWorld().Ceiling(1).Chimney(2, 1, 0).Air(-3, 1, 0)
+            .Set(2, 0, 0, SmokeCellFaces.SealedBit(BlockFacing.indexUP)).CreateFields();
+
+        Assert.Equal(BlockFacing.indexWEST, fields.FlowOf(fields.FieldAt(0, 0, 0), 1).Face);
+    }
+
+    [Fact]
+    public void A_chimney_changes_nothing_for_sinking_smoke()
+    {
+        SmokeBlockFields fields = new FakeWorld().Chimney(0, 1, 0).CreateFields();
+
+        Assert.Equal(BlockFacing.indexDOWN, fields.FlowOf(fields.FieldAt(0, 0, 0), -1).Face);
+    }
+
+    [Fact]
+    public void Smoke_does_not_flow_through_a_voxel_wall_across_the_middle_of_a_block()
+    {
+        SmokeBlockFields fields = CorridorWithOpeningsAtEitherEnd().Chiseled(1, 0, 0, MidWallAcrossX).CreateFields();
+
+        Assert.Equal(BlockFacing.indexWEST, fields.FlowOf(fields.FieldAt(0, 0, 0), 1).Face);
+    }
+
+    [Fact]
+    public void Smoke_flows_through_a_hole_in_a_voxel_wall()
+    {
+        SmokeBlockFields fields = CorridorWithOpeningsAtEitherEnd().Chiseled(1, 0, 0, MidWallWithAHole).CreateFields();
+
+        Assert.Equal(BlockFacing.indexEAST, fields.FlowOf(fields.FieldAt(0, 0, 0), 1).Face);
+    }
+
+    [Fact]
+    public void Each_side_of_a_voxel_wall_inside_a_block_has_its_own_flow()
+    {
+        SmokeBlockFields fields = CorridorWithOpeningsAtEitherEnd().Chiseled(1, 0, 0, MidWallAcrossX).CreateFields();
+        SmokeBlockField divided = fields.FieldAt(1, 0, 0);
+
+        Assert.Equal(BlockFacing.indexWEST, fields.FlowOf(divided, 1, divided.RegionAt(0.2, 0.5, 0.5)).Face);
+        Assert.Equal(BlockFacing.indexEAST, fields.FlowOf(divided, 1, divided.RegionAt(0.8, 0.5, 0.5)).Face);
+    }
+
+    private static FakeWorld CorridorWithOpeningsAtEitherEnd() =>
+        new FakeWorld().Ceiling(1).Corridor(0).Air(2, 1, 0).Air(-3, 1, 0);
 
     private static void StepThroughLifetimesWhileUsing(FakeWorld world, SmokeBlockFields fields, int lifetimes)
     {

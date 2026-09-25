@@ -54,11 +54,12 @@ public static class SmokeDisplacement
             localX, localY, localZ, deltaTime, startField);
 
         double startX = x, startY = y, startZ = z;
-        bool collided = TravelThroughOpenFaces(ref x, ref y, ref z, travelX, travelY, travelZ, fieldAt);
+        bool collided = TravelThroughOpenFaces(ref x, ref y, ref z, travelX, travelY, travelZ, startField, fieldAt);
 
         store.SetVelocity(denseIndex, (x - startX + held.X) / deltaTime, (y - startY + held.Y) / deltaTime,
             (z - startZ + held.Z) / deltaTime);
-        TravelThroughOpenFaces(ref x, ref y, ref z, easeX + detour.X, easeY + detour.Y, easeZ + detour.Z, fieldAt);
+        TravelThroughOpenFaces(ref x, ref y, ref z, easeX + detour.X, easeY + detour.Y, easeZ + detour.Z, startField,
+            fieldAt);
         PushOutOfCollisionBoxes(ref x, ref y, ref z, startField, fieldAt);
         store.SetPosition(denseIndex, x, y, z);
         store.CollisionStates[denseIndex] = collided;
@@ -68,16 +69,18 @@ public static class SmokeDisplacement
     public static bool IsTravelBlocked(double x, double y, double z, double travelX, double travelY, double travelZ,
         Func<int, int, int, SmokeBlockField> fieldAt)
     {
-        return TravelThroughOpenFaces(ref x, ref y, ref z, travelX, travelY, travelZ, fieldAt);
+        return TravelThroughOpenFaces(ref x, ref y, ref z, travelX, travelY, travelZ, null, fieldAt);
     }
 
     private static bool TravelThroughOpenFaces(ref double x, ref double y, ref double z,
-        double travelX, double travelY, double travelZ, Func<int, int, int, SmokeBlockField> fieldAt)
+        double travelX, double travelY, double travelZ, SmokeBlockField startField,
+        Func<int, int, int, SmokeBlockField> fieldAt)
     {
         bool blocked = false;
         foreach (int axis in AxisOrder)
         {
-            blocked |= !TryTravelAlong(axis, ref x, ref y, ref z, Select(axis, travelX, travelY, travelZ), fieldAt);
+            blocked |= !TryTravelAlong(axis, ref x, ref y, ref z, Select(axis, travelX, travelY, travelZ), startField,
+                fieldAt);
         }
 
         return blocked;
@@ -183,30 +186,87 @@ public static class SmokeDisplacement
         && (axis == Axis.Y || localY > box.Y1 && localY < box.Y2)
         && (axis == Axis.Z || localZ > box.Z1 && localZ < box.Z2);
 
+    // Collision boxes stop travel as closed faces do, so a parcel never ends inside a door or a
+    // voxel wall, where pushing it out could as easily put it on the far side.
     private static bool TryTravelAlong(int axis, ref double x, ref double y, ref double z, double travel,
-        Func<int, int, int, SmokeBlockField> fieldAt)
+        SmokeBlockField startField, Func<int, int, int, SmokeBlockField> fieldAt)
     {
         if (travel == 0) return true;
 
         travel = Math.Clamp(travel, -MaximumTravelPerStep, MaximumTravelPerStep);
+        bool isPositive = travel > 0;
         ref double coordinate = ref Select(axis, ref x, ref y, ref z);
-        int face = FaceAlong(axis, travel > 0);
+        int face = FaceAlong(axis, isPositive);
         int cellX = (int)Math.Floor(x), cellY = (int)Math.Floor(y), cellZ = (int)Math.Floor(z);
         ref int cell = ref Select(axis, ref cellX, ref cellY, ref cellZ);
+        double start = coordinate;
         double target = coordinate + travel;
-        while (travel > 0 ? target >= cell + 1 : target < cell)
+        while (true)
         {
-            if (!fieldAt(cellX, cellY, cellZ).IsOpen(face))
+            SmokeBlockField field = FieldOfCell(cellX, cellY, cellZ, startField, fieldAt);
+            double reach = isPositive ? Math.Min(target, cell + 1) : Math.Max(target, cell);
+            if (TryFindBoxAhead(field.Cell.CollisionBoxes, axis, isPositive, x - cellX, y - cellY, z - cellZ,
+                reach - cell, out double nearSide))
             {
-                coordinate = travel > 0 ? Math.Min(target, cell + 1 - WallMargin) : Math.Max(target, cell + WallMargin);
+                double stop = cell + nearSide - (isPositive ? WallMargin : -WallMargin);
+                coordinate = isPositive ? Math.Max(start, stop) : Math.Min(start, stop);
                 return false;
             }
 
-            cell += travel > 0 ? 1 : -1;
+            bool leavesCell = isPositive ? target >= cell + 1 : target < cell;
+            if (!leavesCell) break;
+
+            if (!field.IsOpen(face))
+            {
+                coordinate = isPositive ? Math.Min(target, cell + 1 - WallMargin) : Math.Max(target, cell + WallMargin);
+                return false;
+            }
+
+            cell += isPositive ? 1 : -1;
+            coordinate = isPositive ? cell : cell + 1;
         }
 
         coordinate = target;
         return true;
+    }
+
+    // Spans are half-open so the seam between two stacked boxes is covered by one of them, while a
+    // crack between boxes that do not touch stays open. A box the parcel is already inside is behind it.
+    private static bool TryFindBoxAhead(Cuboidf[] boxes, int axis, bool isPositive, double localX, double localY,
+        double localZ, double localReach, out double nearestSide)
+    {
+        nearestSide = localReach;
+        if (boxes == null) return false;
+
+        double from = Select(axis, localX, localY, localZ);
+        bool found = false;
+        foreach (Cuboidf box in boxes)
+        {
+            if (box == null || !SpansHalfOpen(axis, box, localX, localY, localZ)) continue;
+
+            double nearSide = isPositive ? Select(axis, box.X1, box.Y1, box.Z1) : Select(axis, box.X2, box.Y2, box.Z2);
+            bool isAhead = isPositive
+                ? nearSide >= from && nearSide <= nearestSide
+                : nearSide <= from && nearSide >= nearestSide;
+            if (!isAhead) continue;
+
+            nearestSide = nearSide;
+            found = true;
+        }
+
+        return found;
+    }
+
+    private static bool SpansHalfOpen(int axis, Cuboidf box, double localX, double localY, double localZ) =>
+        (axis == Axis.X || localX >= box.X1 && localX < box.X2)
+        && (axis == Axis.Y || localY >= box.Y1 && localY < box.Y2)
+        && (axis == Axis.Z || localZ >= box.Z1 && localZ < box.Z2);
+
+    private static SmokeBlockField FieldOfCell(int cellX, int cellY, int cellZ, SmokeBlockField startField,
+        Func<int, int, int, SmokeBlockField> fieldAt)
+    {
+        bool isStartCell = startField != null && cellX == startField.X && cellY == startField.Y && cellZ == startField.Z;
+        return isStartCell ? startField : fieldAt(cellX, cellY, cellZ);
     }
 
     // A cell sealed on every face is solid as far as smoke is concerned, even where its voxels
@@ -215,8 +275,7 @@ public static class SmokeDisplacement
         Func<int, int, int, SmokeBlockField> fieldAt)
     {
         int cellX = (int)Math.Floor(x), cellY = (int)Math.Floor(y), cellZ = (int)Math.Floor(z);
-        bool isStillInStartCell = cellX == startField.X && cellY == startField.Y && cellZ == startField.Z;
-        SmokeBlockField field = isStillInStartCell ? startField : fieldAt(cellX, cellY, cellZ);
+        SmokeBlockField field = FieldOfCell(cellX, cellY, cellZ, startField, fieldAt);
         SmokeCell cell = field.Cell;
         if (cell.CollisionBoxes == null) return;
 

@@ -181,6 +181,7 @@ public class GasPumpJsonConfig
     public int OutputDistanceFromInput { get; }
     public int AmountLimit { get; }
     public string IsWorking { get; }
+    public bool DrawsFromBelow => string.Equals(InputLocation, "below", StringComparison.OrdinalIgnoreCase);
 
     public GasPumpJsonConfig(JsonObject properties)
     {

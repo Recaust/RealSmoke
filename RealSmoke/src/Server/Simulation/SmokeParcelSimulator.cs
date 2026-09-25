@@ -106,8 +106,9 @@ public sealed class SmokeParcelSimulator : IDisposable
 
         int buoyancySign = SmokeMotion.BuoyancySign(SmokeThermodynamics.Buoyancy(
             store.Amounts[denseIndex], store.Energies[denseIndex], store.EnvironmentTemperatures[denseIndex]));
+        int region = field.RegionAt(positionX - cellX, positionY - cellY, positionZ - cellZ);
         SmokeDisplacement.Advance(store, denseIndex, deltaTime, buoyancySign,
-            flowField.FlowOf(field, buoyancySign), field, flowField.FieldAtLookup);
+            flowField.FlowOf(field, buoyancySign, region), field, flowField.FieldAtLookup);
     }
 
     public void RecordEnvironmentMetrics()

@@ -81,6 +81,15 @@ public class SmokeDisplacementTest
         new Cuboidf(0, 0.5f, 0.5f, 1, 1, 1)
     };
 
+    private static readonly Cuboidf[] MidVoxelWall = { new Cuboidf(7 * Voxel, 0, 0, 9 * Voxel, 1, 1) };
+    private static readonly Cuboidf[] MidVoxelWallInTwoHalves =
+    {
+        new Cuboidf(7 * Voxel, 0, 0, 9 * Voxel, 0.5f, 1),
+        new Cuboidf(7 * Voxel, 0.5f, 0, 9 * Voxel, 1, 1)
+    };
+    private static readonly Cuboidf[] ChimneyPot = { new Cuboidf(0.25f, 0, Voxel, 0.75f, 0.5f, 15 * Voxel) };
+    private static readonly Cuboidf[] DoorClosedToTheSouth = { new Cuboidf(0, 0, 14 * Voxel, 1, 1, 1) };
+
     private sealed class FakeWorld
     {
         private const int SearchReach = 4;
@@ -97,6 +106,12 @@ public class SmokeDisplacementTest
             Set(x, y, z, new SmokeCell(SmokeCellFaces.AllFaces, voxelBoxes, false));
 
         public FakeWorld Partial(int x, int y, int z, Cuboidf[] boxes) => Set(x, y, z, new SmokeCell(0, boxes, false));
+
+        public FakeWorld Chimney(int x, int y, int z) => Set(x, y, z,
+            new SmokeCell(SmokeCellFaces.SealedBit(BlockFacing.indexDOWN), ChimneyPot, false, drawsFromBelow: true));
+
+        public FakeWorld Door(int x, int y, int z) => Set(x, y, z,
+            new SmokeCell(SmokeCellFaces.SealedBit(BlockFacing.indexSOUTH), DoorClosedToTheSouth, false));
 
         public SmokeBlockField FieldAt(int x, int y, int z)
         {
@@ -177,6 +192,64 @@ public class SmokeDisplacementTest
     }
 
     [Fact]
+    public void A_fast_parcel_stops_short_of_a_voxel_wall_inside_its_own_cell()
+    {
+        SmokeParcelState moved = new FakeWorld().Partial(0, 0, 0, MidVoxelWall).Advance(Parcel((0.2, 0.5, 0.5), (5, 0, 0)));
+
+        Assert.True(moved.Position.X < 7 * Voxel, $"passed into or through the wall at {moved.Position}");
+        Assert.True(moved.HasCollided);
+    }
+
+    [Theory]
+    [InlineData(0.5, 10)]
+    [InlineData(1.5, -10)]
+    public void A_box_flush_with_the_face_of_the_next_cell_stops_the_parcel_a_margin_short_in_its_own(double x,
+        double velocityX)
+    {
+        Cuboidf[] wholeCellBox = { new Cuboidf(0, 0, 0, 1, 1, 1) };
+        int boxCellX = velocityX > 0 ? 1 : 0;
+        SmokeParcelState moved = new FakeWorld().Partial(boxCellX, 0, 0, wholeCellBox)
+            .Advance(Parcel((x, 0.5, 0.5), (velocityX, 0, 0)));
+
+        Assert.Equal(1 - Math.Sign(velocityX) * SmokeDisplacement.WallMargin, moved.Position.X, Tolerance);
+    }
+
+    [Fact]
+    public void A_parcel_on_the_seam_between_two_voxel_boxes_of_a_wall_cannot_slip_along_it()
+    {
+        SmokeParcelState moved = new FakeWorld().Partial(0, 0, 0, MidVoxelWallInTwoHalves)
+            .Advance(Parcel((0.2, 0.5, 0.5), (5, 0, 0)));
+
+        Assert.True(moved.Position.X < 7 * Voxel, $"slipped along the seam to {moved.Position}");
+    }
+
+    [Theory]
+    [InlineData(0.1, 0.5)]
+    [InlineData(0.5, 0.5)]
+    [InlineData(0.9, 0.1)]
+    public void Smoke_flowed_up_into_a_chimney_floor_waits_under_it_to_be_pumped(double x, double z)
+    {
+        FakeWorld world = new FakeWorld().Chimney(0, 1, 0);
+        SmokeParcelState state = Parcel((x, 0.5, z), (0, 0.5, 0));
+        for (int step = 0; step < SettlingSteps; step++) state = world.Advance(WithBuoyancy(state), BlockFacing.indexUP);
+
+        Assert.Equal((0, 0, 0), Cell(state));
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(0.97)]
+    public void A_parcel_pushed_at_a_closed_door_stays_on_its_side_of_it(double height)
+    {
+        FakeWorld world = new FakeWorld().Door(0, 0, 0).Door(0, 1, 0);
+        SmokeParcelState state = Parcel((0.5, height, 0.7), (0, 0, 3));
+        for (int step = 0; step < SettlingSteps; step++) state = world.Advance(state);
+
+        Assert.Equal((0, 0, 0), Cell(state));
+        AssertOutsideBoxes(state, DoorClosedToTheSouth, (0, 0, 0));
+    }
+
+    [Fact]
     public void Blocked_buoyant_travel_is_turned_toward_the_flow_with_its_length_kept()
     {
         SmokeParcelState moved = new FakeWorld().Solid(0, 1, 0).Advance(Parcel((0.5, 0.5, 0.5), (0, 2, 0)),
@@ -237,7 +310,7 @@ public class SmokeDisplacementTest
     }
 
     [Fact]
-    public void A_parcel_drifting_into_a_bottom_slab_is_lifted_out_of_it()
+    public void A_parcel_drifting_into_a_bottom_slab_never_ends_inside_it()
     {
         SmokeParcelState moved = new FakeWorld().Partial(1, 0, 0, BottomSlab)
             .Advance(Parcel((0.95, 0.4, 0.5), (1, 0, 0)));
@@ -477,6 +550,15 @@ public class SmokeDisplacementTest
 
         Assert.True(SmokeDisplacement.IsTravelBlocked(0.8, 0.5, 0.5, 1.4, 0, 0, world.FieldAt));
         Assert.False(SmokeDisplacement.IsTravelBlocked(0.8, 0.5, 0.5, 0, 0, 0.9, world.FieldAt));
+    }
+
+    [Fact]
+    public void Parcels_either_side_of_a_voxel_wall_inside_one_cell_are_obstructed_from_each_other()
+    {
+        FakeWorld world = new FakeWorld().Partial(0, 0, 0, MidVoxelWall);
+
+        Assert.True(SmokeDisplacement.IsTravelBlocked(0.2, 0.5, 0.5, 0.6, 0, 0, world.FieldAt));
+        Assert.True(SmokeDisplacement.IsTravelBlocked(0.8, 0.5, 0.5, -0.6, 0, 0, world.FieldAt));
     }
 
     [Fact]
