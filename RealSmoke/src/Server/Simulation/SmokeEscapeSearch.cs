@@ -36,8 +36,8 @@ public readonly struct SmokeFlow
 /// climb rather than one open cell overhead keeps smoke from settling into a shallow recess beside
 /// the real way out. Among equally short paths, one that rises first wins, because the buoyant
 /// face is always explored first and breadth-first order preserves that at every depth. The flow's
-/// direction aims a few cells along that path rather than at the first face, so smoke cuts across a
-/// stepped funnel instead of stair-stepping into each of its corners. A block divided by a voxel wall
+/// direction aims a few cells along that path rather than at the first face, so smoke turned along
+/// a ceiling cuts corners instead of stair-stepping into each of them. A block divided by a voxel wall
 /// is searched as one cell per <see cref="SmokeVoxelRegions">region</see>, left only through the faces
 /// the region it was entered by reaches.
 /// </summary>

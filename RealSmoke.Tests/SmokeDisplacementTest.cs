@@ -252,31 +252,67 @@ public class SmokeDisplacementTest
     [Fact]
     public void Blocked_buoyant_travel_is_turned_toward_the_flow_with_its_length_kept()
     {
-        SmokeParcelState moved = new FakeWorld().Solid(0, 1, 0).Advance(Parcel((0.5, 0.5, 0.5), (0, 2, 0)),
-            BlockFacing.indexEAST);
+        SmokeParcelState moved = new FakeWorld().Solid(0, 1, 0).Advance(
+            Parcel((0.5, 1 - Clearance, 0.5), (0, 2, 0)), BlockFacing.indexEAST);
 
-        AssertPosition((0.7, 0.5, 0.5), moved);
+        AssertPosition((0.7, 1 - Clearance, 0.5), moved);
         AssertVelocity((2, 0, 0), moved);
     }
 
     [Fact]
-    public void Buoyant_travel_follows_a_diagonal_flow_with_its_length_kept()
+    public void Smoke_under_a_ceiling_keeps_rising_until_it_nears_it()
+    {
+        SmokeParcelState moved = new FakeWorld().Solid(0, 1, 0).Advance(Parcel((0.5, 0.5, 0.5), (0, 2, 0)),
+            BlockFacing.indexEAST);
+
+        AssertPosition((0.5, 0.7, 0.5), moved);
+    }
+
+    [Fact]
+    public void Only_buoyant_travel_past_the_ceiling_clearance_follows_the_flow()
+    {
+        double startY = 1 - Clearance - 0.05;
+        SmokeParcelState moved = new FakeWorld().Solid(0, 1, 0).Advance(Parcel((0.5, startY, 0.5), (0, 2, 0)),
+            BlockFacing.indexEAST);
+
+        AssertPosition((0.65, 1 - Clearance, 0.5), moved);
+    }
+
+    [Fact]
+    public void A_rising_flow_never_turns_buoyant_travel_sideways()
     {
         float diagonal = (float)Math.Sqrt(0.5);
         SmokeFlow upAndEast = new SmokeFlow(BlockFacing.indexUP, diagonal, diagonal, 0);
 
         SmokeParcelState moved = new FakeWorld().Advance(Parcel((0.5, 0.5, 0.5), (0, 2, 0)), upAndEast);
 
-        AssertPosition((0.5 + 0.2 * diagonal, 0.5 + 0.2 * diagonal, 0.5), moved);
+        AssertPosition((0.5, 0.7, 0.5), moved);
+    }
+
+    [Fact]
+    public void Smoke_below_a_dead_end_recess_is_turned_before_it_rises_into_it()
+    {
+        SmokeParcelState moved = new FakeWorld().Advance(Parcel((0.5, 0.5, 0.5), (0, 2, 0)), BlockFacing.indexEAST);
+
+        AssertPosition((0.7, 0.5, 0.5), moved);
     }
 
     [Fact]
     public void Sinking_travel_is_turned_by_the_same_rule()
     {
+        SmokeParcelState moved = new FakeWorld().Solid(0, -1, 0).Advance(Parcel((0.5, Clearance, 0.5), (0, -2, 0)),
+            BlockFacing.indexNORTH, buoyancySign: -1);
+
+        AssertPosition((0.5, Clearance, 0.3), moved);
+    }
+
+    [Fact]
+    public void Sinking_smoke_over_a_floor_keeps_sinking_until_it_nears_it()
+    {
         SmokeParcelState moved = new FakeWorld().Solid(0, -1, 0).Advance(Parcel((0.5, 0.5, 0.5), (0, -2, 0)),
             BlockFacing.indexNORTH, buoyancySign: -1);
 
-        AssertPosition((0.5, 0.5, 0.3), moved);
+        AssertPosition((0.5, 0.3, 0.5), moved);
     }
 
     [Fact]

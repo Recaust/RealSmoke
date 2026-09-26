@@ -46,8 +46,9 @@ public static class SmokeDisplacement
         double travelX = FiniteComponent(velocityX) * deltaTime;
         double travelY = FiniteComponent(velocityY) * deltaTime;
         double travelZ = FiniteComponent(velocityZ) * deltaTime;
-        RedirectBlockedBuoyancy(ref travelX, ref travelY, ref travelZ, buoyancySign, flow);
         double localX = x - startField.X, localY = y - startField.Y, localZ = z - startField.Z;
+        RedirectBlockedBuoyancy(ref travelX, ref travelY, ref travelZ, buoyancySign, flow, localX, localY, localZ,
+            startField);
         DetourAroundBlockedPassage(ref travelX, ref travelY, ref travelZ, out (double X, double Y, double Z) held,
             out (double X, double Y, double Z) detour, localX, localY, localZ, flow.Face, startField);
         KeepClearOfSurfaces(ref travelX, ref travelY, ref travelZ, out double easeX, out double easeY, out double easeZ,
@@ -86,17 +87,36 @@ public static class SmokeDisplacement
         return blocked;
     }
 
+    // Flow is found per cell, so only the buoyant travel that this parcel's cell actually stops is
+    // turned; turning all of it would send smoke sideways a block below the ceiling it is fleeing.
     private static void RedirectBlockedBuoyancy(ref double travelX, ref double travelY, ref double travelZ,
-        int buoyancySign, SmokeFlow flow)
+        int buoyancySign, SmokeFlow flow, double localX, double localY, double localZ, SmokeBlockField field)
     {
         if (buoyancySign == 0 || flow.Face == SmokeEscapeSearch.NoFlow) return;
 
-        double travelWithBuoyancy = travelY * Math.Sign(buoyancySign);
-        if (travelWithBuoyancy <= 0) return;
+        int sign = Math.Sign(buoyancySign);
+        int buoyantFace = SmokeCellFaces.AlongBuoyancy(sign);
+        if (flow.Face == buoyantFace) return;
 
-        travelY = flow.Y * travelWithBuoyancy;
-        travelX += flow.X * travelWithBuoyancy;
-        travelZ += flow.Z * travelWithBuoyancy;
+        double travelWithBuoyancy = travelY * sign;
+        double blockedTravel = travelWithBuoyancy - RoomAlongBuoyancy(sign, buoyantFace, localX, localY, localZ, field);
+        if (!(blockedTravel > 0)) return;
+
+        travelY -= blockedTravel * sign;
+        travelX += flow.X * blockedTravel;
+        travelZ += flow.Z * blockedTravel;
+    }
+
+    // An open face overhead with a sideways flow is a dead end the search passed over, so smoke is
+    // turned before it can rise into it and pool there.
+    private static double RoomAlongBuoyancy(int sign, int buoyantFace, double localX, double localY, double localZ,
+        SmokeBlockField field)
+    {
+        if (field.IsOpen(buoyantFace)) return 0;
+
+        FindObstructions(Axis.Y, localX, localY, localZ, field, out double lower, out double upper);
+        double room = sign > 0 ? upper - SurfaceClearance - localY : localY - lower - SurfaceClearance;
+        return Math.Max(0, room);
     }
 
     // A parcel under a lip rises into it and is pushed back out every step, so while its voxel column
