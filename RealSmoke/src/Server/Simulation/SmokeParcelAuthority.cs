@@ -23,7 +23,9 @@ public sealed class SmokeParcelAuthority
     private readonly Vec3d secondInteractionPreviousPosition = new Vec3d();
     private bool maintenancePending;
     private SmokeParcelSimulator interactingSimulator;
+    private long interactingStepIndex;
     private readonly Func<SmokeParcelState, SmokeParcelState, bool> isPairObstructed;
+    private readonly Func<SmokeParcelState, bool> isParcelTrapped;
     private HashSet<SmokeParcelHandle> interactedThisStep;
 
     public SmokeParcelAuthority(int capacity)
@@ -37,6 +39,7 @@ public sealed class SmokeParcelAuthority
 
         interactionVisitor = Interact;
         isPairObstructed = (first, second) => interactingSimulator.IsObstructed(first, second);
+        isParcelTrapped = state => interactingSimulator.IsTrapped(state, interactingStepIndex);
     }
 
     public int Count => store.Count;
@@ -235,6 +238,7 @@ public sealed class SmokeParcelAuthority
     public void ProcessInteractions(SmokeParcelSimulator simulator, long physicsStepIndex)
     {
         interactingSimulator = simulator ?? throw new ArgumentNullException(nameof(simulator));
+        interactingStepIndex = physicsStepIndex;
         interactedThisStep = interactedParcelsByCohort[physicsStepIndex % SmokeSlowWorkSchedule.CohortCount];
         interactedThisStep.Clear();
         spatialIndex.ForEachNearbyPairDueAt(store, 1, physicsStepIndex, interactionVisitor);
@@ -254,7 +258,8 @@ public sealed class SmokeParcelAuthority
         interactedThisStep.Add(first);
         interactedThisStep.Add(second);
 
-        if (SmokeParcelInteraction.ShouldMerge(firstState, secondState, SmokeParcelLimits.MaximumAmount, isPairObstructed))
+        if (SmokeParcelInteraction.ShouldMerge(firstState, secondState, SmokeParcelLimits.MaximumAmount, isPairObstructed,
+                isParcelTrapped))
         {
             commands.TryMerge(first, second, firstState, secondState);
         }
@@ -277,10 +282,8 @@ public sealed class SmokeParcelAuthority
     }
 
     /// <summary>
-    /// Moves the parcels due in <paramref name="slice"/> by a whole step, and returns how many moved.
     /// Parcels created meanwhile are found by queries through the pending set until the step's
-    /// maintenance pass. Engine-bound through <paramref name="simulator"/>, so it has no unit test;
-    /// the stages it drives are tested individually against a store.
+    /// maintenance pass.
     /// </summary>
     public int AdvanceSlice(
         SmokeParcelSimulator simulator,
@@ -299,7 +302,7 @@ public sealed class SmokeParcelAuthority
             if (!SmokeStepSlices.IsDue(parcel.SlotId, slice)) continue;
 
             bool slowWorkDue = SmokeSlowWorkSchedule.IsDue(parcel, physicsStepIndex);
-            simulator.Advance(store, denseIndex, deltaTime, slowWorkDue,
+            simulator.Advance(store, denseIndex, deltaTime, physicsStepIndex, slowWorkDue,
                 slowWorkDue && WasRecentlyInteracted(parcel), spatialIndex, commandBuffer);
             advancedCount++;
         }

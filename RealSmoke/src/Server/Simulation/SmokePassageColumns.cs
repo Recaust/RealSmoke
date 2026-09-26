@@ -13,8 +13,8 @@ namespace RealSmoke.Smoke.Simulation;
 /// </summary>
 public sealed class SmokePassageColumns
 {
-    private const int VoxelsPerBlock = 16;
-    private const int HighestVoxel = VoxelsPerBlock - 1;
+    private const int VoxelsPerBlock = BlockVoxels.PerBlock;
+    private const int HighestVoxel = BlockVoxels.LastIndex;
     private const int ColumnCount = VoxelsPerBlock * VoxelsPerBlock;
     private const int DepthLevelCount = VoxelsPerBlock + 1;
     private const byte NeverClear = byte.MaxValue;

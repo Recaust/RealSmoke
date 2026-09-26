@@ -53,6 +53,7 @@ public readonly struct SmokeParcelState
     public bool HasCollided { get; init; }
     public float TimeSinceDissipation { get; init; }
     public float TimeSinceSpread { get; init; }
+    public long AnchoredAtStep { get; init; }
 
     public SmokeParcelState(Vec3d position)
         : this(position, new Vec3d(), new Vec3d(), 0, 0, 0, 0, 0, 0, 0, 0, false, false)
@@ -131,6 +132,10 @@ public sealed class SmokeParcelStore
     private bool[] collisionStates;
     private float[] dissipationTimes;
     private float[] spreadTimes;
+    private long[] anchoredAtSteps;
+    private double[] anchorsX;
+    private double[] anchorsY;
+    private double[] anchorsZ;
     private int[] slotToDense;
     private int[] denseToSlot;
     private uint[] generations;
@@ -168,6 +173,10 @@ public sealed class SmokeParcelStore
         collisionStates = new bool[capacity];
         dissipationTimes = new float[capacity];
         spreadTimes = new float[capacity];
+        anchoredAtSteps = new long[capacity];
+        anchorsX = new double[capacity];
+        anchorsY = new double[capacity];
+        anchorsZ = new double[capacity];
         slotToDense = new int[capacity];
         denseToSlot = new int[capacity];
         generations = new uint[capacity];
@@ -215,6 +224,10 @@ public sealed class SmokeParcelStore
         Array.Resize(ref collisionStates, capacity);
         Array.Resize(ref dissipationTimes, capacity);
         Array.Resize(ref spreadTimes, capacity);
+        Array.Resize(ref anchoredAtSteps, capacity);
+        Array.Resize(ref anchorsX, capacity);
+        Array.Resize(ref anchorsY, capacity);
+        Array.Resize(ref anchorsZ, capacity);
         Array.Resize(ref slotToDense, capacity);
         Array.Resize(ref denseToSlot, capacity);
         Array.Resize(ref generations, capacity);
@@ -236,12 +249,6 @@ public sealed class SmokeParcelStore
         CapacityLimit = capacity;
     }
 
-    /// <summary>
-    /// Direct dense-index access to the scalar component arrays, for a per-step hot-path stage
-    /// that mutates a field in place. These are already primitives, so unlike position and
-    /// velocity they never needed a boundary type to avoid allocating; the array is handed out by
-    /// reference rather than through per-field getter/setter pairs to keep that plumbing small.
-    /// </summary>
     internal float[] Amounts => amounts;
     internal float[] Energies => energies;
     internal float[] CarbonContents => carbonContents;
@@ -278,6 +285,7 @@ public sealed class SmokeParcelStore
         slotToDense[slotId] = denseIndex;
         denseToSlot[denseIndex] = slotId;
         WriteDense(denseIndex, state);
+        Anchor(denseIndex, SmokeParcelStagnation.Unanchored);
         handle = new SmokeParcelHandle((uint)slotId, generations[slotId]);
         return true;
     }
@@ -389,11 +397,6 @@ public sealed class SmokeParcelStore
         return new SmokeParcelHandle((uint)slotId, generations[slotId]);
     }
 
-    /// <summary>
-    /// Reads position components at a dense index without constructing a <see cref="Vec3d"/>.
-    /// This is the accessor a per-step hot-path stage uses; <see cref="TryGet"/> remains the
-    /// boundary accessor for callers that want a <see cref="SmokeParcelState"/>.
-    /// </summary>
     internal void GetPosition(int denseIndex, out double x, out double y, out double z)
     {
         CheckDenseIndex(denseIndex);
@@ -424,6 +427,27 @@ public sealed class SmokeParcelStore
         velocitiesX[denseIndex] = x;
         velocitiesY[denseIndex] = y;
         velocitiesZ[denseIndex] = z;
+    }
+
+    internal void UpdateAnchor(int denseIndex, long currentStep)
+    {
+        CheckDenseIndex(denseIndex);
+        bool hasLeftAnchor = SmokeParcelStagnation.HasLeftAnchor(
+            positionsX[denseIndex] - anchorsX[denseIndex],
+            positionsY[denseIndex] - anchorsY[denseIndex],
+            positionsZ[denseIndex] - anchorsZ[denseIndex]);
+        if (anchoredAtSteps[denseIndex] == SmokeParcelStagnation.Unanchored || hasLeftAnchor)
+        {
+            Anchor(denseIndex, currentStep);
+        }
+    }
+
+    private void Anchor(int denseIndex, long anchoredAtStep)
+    {
+        anchoredAtSteps[denseIndex] = anchoredAtStep;
+        anchorsX[denseIndex] = positionsX[denseIndex];
+        anchorsY[denseIndex] = positionsY[denseIndex];
+        anchorsZ[denseIndex] = positionsZ[denseIndex];
     }
 
     internal void SetPreviousPosition(int denseIndex, double x, double y, double z)
@@ -507,7 +531,10 @@ public sealed class SmokeParcelStore
             environmentTemperatures[denseIndex],
             collisionStates[denseIndex],
             dissipationTimes[denseIndex],
-            spreadTimes[denseIndex]);
+            spreadTimes[denseIndex])
+        {
+            AnchoredAtStep = anchoredAtSteps[denseIndex]
+        };
     }
 
     private void WriteDense(int denseIndex, SmokeParcelState state)
@@ -529,6 +556,7 @@ public sealed class SmokeParcelStore
         collisionStates[denseIndex] = state.HasCollided;
         dissipationTimes[denseIndex] = state.TimeSinceDissipation;
         spreadTimes[denseIndex] = state.TimeSinceSpread;
+        anchoredAtSteps[denseIndex] = state.AnchoredAtStep;
     }
 
     private void CopyDense(int sourceDenseIndex, int destinationDenseIndex)
@@ -556,6 +584,10 @@ public sealed class SmokeParcelStore
         collisionStates[destinationDenseIndex] = collisionStates[sourceDenseIndex];
         dissipationTimes[destinationDenseIndex] = dissipationTimes[sourceDenseIndex];
         spreadTimes[destinationDenseIndex] = spreadTimes[sourceDenseIndex];
+        anchoredAtSteps[destinationDenseIndex] = anchoredAtSteps[sourceDenseIndex];
+        anchorsX[destinationDenseIndex] = anchorsX[sourceDenseIndex];
+        anchorsY[destinationDenseIndex] = anchorsY[sourceDenseIndex];
+        anchorsZ[destinationDenseIndex] = anchorsZ[sourceDenseIndex];
     }
 
     private static void WriteVector(double[] xComponents, double[] yComponents, double[] zComponents, int denseIndex, Vec3d value)

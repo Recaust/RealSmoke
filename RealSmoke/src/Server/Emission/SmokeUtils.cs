@@ -29,7 +29,6 @@ public static class SmokeUtils
     private const float CleanBurnCarbon = 0.25f;
     private const float FullestCombustion = 0.8f;
     private const double MultiVentScatter = 0.9;
-    private const double HalfBlock = 0.5;
     private const double VentHeightBelowTarget = 0.35;
     private const double VentHorizontalSpeed = 0.5;
     private const double VentVerticalSpeed = 0.35;
@@ -165,7 +164,8 @@ public static class SmokeUtils
         }
 
         Vec3d checkPosition = ScratchCheckPosition.Set(
-            targetPosition.X + HalfBlock, targetPosition.Y + HalfBlock, targetPosition.Z + HalfBlock);
+            targetPosition.X + BlockVoxels.BlockCenter, targetPosition.Y + BlockVoxels.BlockCenter,
+            targetPosition.Z + BlockVoxels.BlockCenter);
         int? nearbyAmount = null;
         if (controller.TryFindNearestParcel(checkPosition, NearbyParcelRange, NearbyParcelRange,
             SmokeParcelHandle.Invalid, out SmokeParcelHandle nearest)
@@ -219,10 +219,10 @@ public static class SmokeUtils
     public static void VentPosition(BlockPos sourcePosition, BlockPos targetPosition,
         out double x, out double y, out double z)
     {
-        x = targetPosition.X - (targetPosition.X - sourcePosition.X) * HalfBlock + HalfBlock;
+        x = CenterBetween(sourcePosition.X, targetPosition.X);
         y = targetPosition.Y - VentHeightBelowTarget;
         if (targetPosition.Y == sourcePosition.Y) y += 1;
-        z = targetPosition.Z - (targetPosition.Z - sourcePosition.Z) * HalfBlock + HalfBlock;
+        z = CenterBetween(sourcePosition.Z, targetPosition.Z);
     }
 
     public static void VentVelocity(BlockPos sourcePosition, BlockPos targetPosition,
@@ -232,4 +232,7 @@ public static class SmokeUtils
         y = (targetPosition.Y - sourcePosition.Y) * VentVerticalSpeed;
         z = (targetPosition.Z - sourcePosition.Z) * VentHorizontalSpeed;
     }
+
+    private static double CenterBetween(int sourceBlock, int targetBlock) =>
+        (sourceBlock + targetBlock) / 2.0 + BlockVoxels.BlockCenter;
 }

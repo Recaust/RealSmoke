@@ -664,9 +664,54 @@ public class SphereSmokeVelocityTest
         Assert.False(float.IsNaN(velocity.X) || float.IsNaN(velocity.Y) || float.IsNaN(velocity.Z));
     }
 
-    private static Vec3f Velocity(Vec3d motion, float buoyancy, bool outside = true)
+    [Fact]
+    public void Freshly_vented_torch_smoke_rises_slower_than_firepit_smoke()
     {
-        SphereSmokeParticles.Velocity(motion.X, motion.Y, motion.Z, buoyancy, outside, 0f,
+        float torch = VentedRise(smokeTemperature: 150f);
+        float firepit = VentedRise(smokeTemperature: 383f);
+
+        Assert.True(torch < firepit, $"torch {torch} should rise slower than firepit {firepit}");
+    }
+
+    [Fact]
+    public void Smoke_hotter_than_the_full_rise_temperature_leaves_at_the_capped_speed()
+    {
+        Assert.Equal(SphereSmokeParticles.MaximumSpeed, VentedRise(smokeTemperature: 310f), 3);
+        Assert.True(VentedRise(smokeTemperature: 250f) < SphereSmokeParticles.MaximumSpeed);
+    }
+
+    [Fact]
+    public void Hotter_vented_smoke_never_rises_slower_than_it_was_vented()
+    {
+        Assert.True(VentedRise(smokeTemperature: 25f) >= (float)FreshVentMotion.Y);
+    }
+
+    [Theory]
+    [InlineData(300f)]
+    [InlineData(500f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void An_ambient_at_or_above_the_full_rise_temperature_still_gives_a_bounded_speed(float ambient)
+    {
+        float velocityY = Velocity(StillAir, buoyancy: 50f, environmentTemperature: ambient).Y;
+
+        Assert.True(float.IsFinite(velocityY) && Math.Abs(velocityY) <= SphereSmokeParticles.MaximumSpeed);
+    }
+
+    private static readonly Vec3d FreshVentMotion = new Vec3d(0, 0.35, 0);
+    private const float TemperateAmbient = 20f;
+
+    private static float VentedRise(float smokeTemperature)
+    {
+        float buoyancy = SmokeThermodynamics.Buoyancy(1f, SmokeThermodynamics.Energy(smokeTemperature, 1f),
+            TemperateAmbient);
+        return Velocity(FreshVentMotion, buoyancy).Y;
+    }
+
+    private static Vec3f Velocity(Vec3d motion, float buoyancy, bool outside = true,
+        float environmentTemperature = TemperateAmbient)
+    {
+        SphereSmokeParticles.Velocity(motion.X, motion.Y, motion.Z, buoyancy, environmentTemperature, outside, 0f,
             out float velocityX, out float velocityY, out float velocityZ);
         return new Vec3f(velocityX, velocityY, velocityZ);
     }

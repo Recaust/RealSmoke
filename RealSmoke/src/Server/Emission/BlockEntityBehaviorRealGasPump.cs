@@ -34,7 +34,7 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
     private Vec3d inputCenter;
     private BlockPos endPos;
 
-    private static readonly Vec3d BlockCenter = new Vec3d(0.5, 0.5, 0.5);
+    private static readonly Vec3d BlockCenter = new Vec3d(BlockVoxels.BlockCenter, BlockVoxels.BlockCenter, BlockVoxels.BlockCenter);
 
     private IBlockAccessor _ba;
     private ICoreServerAPI _sapi;

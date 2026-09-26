@@ -145,6 +145,59 @@ public class SmokeMotionTest
     }
 
     [Fact]
+    public void A_wall_pushes_smoke_away_from_it()
+    {
+        int eastClosed = AllFacesOpen & ~(1 << BlockFacing.indexEAST);
+
+        (double x, _, _) = ApplyDensityPush(new float[6], eastClosed, ownCellAmount: 40);
+
+        Assert.True(x < 0);
+    }
+
+    [Fact]
+    public void Smoke_in_a_corner_is_pushed_out_of_it()
+    {
+        int northEastClosed = AllFacesOpen & ~(1 << BlockFacing.indexEAST) & ~(1 << BlockFacing.indexNORTH);
+
+        (double x, _, double z) = ApplyDensityPush(new float[6], northEastClosed, ownCellAmount: 40);
+
+        Assert.True(x < 0);
+        Assert.True(z > 0);
+    }
+
+    [Fact]
+    public void A_wall_pushes_back_as_hard_as_equal_smoke_across_from_it_so_the_two_cancel()
+    {
+        float[] neighborAmounts = new float[6];
+        neighborAmounts[BlockFacing.indexWEST] = 40;
+        int eastClosed = AllFacesOpen & ~(1 << BlockFacing.indexEAST);
+
+        (double x, _, _) = ApplyDensityPush(neighborAmounts, eastClosed, ownCellAmount: 40);
+
+        Assert.Equal(0, x, Tolerance);
+    }
+
+    [Fact]
+    public void A_ceiling_or_floor_never_pushes_smoke_vertically()
+    {
+        int ceilingAndFloorClosed = AllFacesOpen & ~(1 << BlockFacing.indexUP) & ~(1 << BlockFacing.indexDOWN);
+        float[] neighborAmounts = new float[6];
+        neighborAmounts[BlockFacing.indexUP] = 40;
+
+        (_, double y, _) = ApplyDensityPush(neighborAmounts, ceilingAndFloorClosed, ownCellAmount: 40);
+
+        Assert.Equal(0, y, Tolerance);
+    }
+
+    [Fact]
+    public void A_non_finite_own_cell_amount_never_produces_non_finite_motion()
+    {
+        (double x, double y, double z) = ApplyDensityPush(new float[6], 0, ownCellAmount: float.NaN);
+
+        Assert.True(double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z));
+    }
+
+    [Fact]
     public void A_non_finite_neighbor_amount_never_produces_non_finite_motion()
     {
         float[] neighborAmounts = { float.NaN, float.PositiveInfinity, 0, 0, float.NegativeInfinity, 0 };
@@ -154,10 +207,11 @@ public class SmokeMotionTest
         Assert.True(double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z));
     }
 
-    private static (double X, double Y, double Z) ApplyDensityPush(float[] neighborAmounts, int openFaces)
+    private static (double X, double Y, double Z) ApplyDensityPush(float[] neighborAmounts, int openFaces,
+        float ownCellAmount = 0)
     {
         double x = 0, y = 0, z = 0;
-        SmokeMotion.ApplyDensityPush(DeltaTime, neighborAmounts, openFaces, ref x, ref y, ref z);
+        SmokeMotion.ApplyDensityPush(DeltaTime, neighborAmounts, openFaces, ownCellAmount, ref x, ref y, ref z);
         return (x, y, z);
     }
 

@@ -10,12 +10,13 @@ namespace RealSmoke;
 
 public class ModSystem : Vintagestory.API.Common.ModSystem
 {
-    private const string HarmonyId = "realsmoke";
+    public const string ModId = "realsmoke";
+    private const string HarmonyId = ModId;
     private const string ParcelReplicationChannelName = "realsmokeparcels";
     private const int ConfigPollCadenceMilliseconds = 1000;
     private const int MinimumCommandRadius = 1;
-    private const int MaximumCommandRadius = 1500;
-    private const int DefaultDespawnRadius = 500;
+    private const int MaximumCommandRadius = RealSmokeConfig.MaximumSmokeDistance;
+    private const int DefaultDespawnRadius = RealSmokeConfig.DefaultSmokeDistance;
     private const int DefaultDebugRadius = 32;
 
     private Harmony harmony;

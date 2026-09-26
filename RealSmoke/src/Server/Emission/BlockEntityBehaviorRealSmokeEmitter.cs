@@ -32,7 +32,6 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
     private const float _settingsCheckInterval = 5;
     private float _settingsCheckTimer = 0;
     
-    // State
     private int _storedSmoke = 0;
     private IBlockAccessor _ba;
     private ICoreServerAPI _sapi;
@@ -174,7 +173,6 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         int smokeTemp = _getSmokeTemperature();
         _content = SmokeUtils.ContentAtTemperature(smokeTemp);
 
-        // Prefer to vent toward chimney
         if (_canVentSideways)
         {
             if (_chimneyRecheckTimer >= CHIMNEY_CHECK_INTERVAL)
@@ -197,7 +195,6 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
             SmokeUtils.TryVentSmoke(_ba, _sapi, Pos, targetPos, smokeTemp, _content, ref amountToVent);
         }
         
-        // random sideways venting
         if (amountToVent >= SmokeUtils.MinimumVentAmount)
         {
             if (_canVentSideways)

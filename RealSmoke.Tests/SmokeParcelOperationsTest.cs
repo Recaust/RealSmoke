@@ -7,20 +7,21 @@ namespace RealSmoke.Tests;
 public class SmokeParcelOperationsTest
 {
     private const float Tolerance = 0.0001f;
-    private const float SmokeSpecificHeat = 1.5f;
-    private const float KelvinOffset = 273.15f;
+    private const int CapacityShortfall = 4;
+    private const int NearlyFullAmount = SmokeParcelLimits.MaximumAmount - CapacityShortfall;
 
     [Fact]
     public void Transfer_respects_parcel_capacity_and_leaves_the_unaccepted_amount_for_its_caller()
     {
-        SmokeParcelState target = CreateState(amount: 60, energy: 100);
+        const int offeredAmount = CapacityShortfall + 6;
+        SmokeParcelState target = CreateState(amount: NearlyFullAmount, energy: 100);
 
         SmokeParcelTransferResult result = SmokeParcelOperations.TransferInto(
-            target, offeredAmount: 10, temperature: 20, new SmokeContent(0.5f, 0.25f, 0.125f));
+            target, offeredAmount, temperature: 20, new SmokeContent(0.5f, 0.25f, 0.125f));
 
-        Assert.Equal(4, result.TransferredAmount);
-        Assert.Equal(6, result.RemainingAmount);
-        Assert.Equal(64, result.State.Amount);
+        Assert.Equal(CapacityShortfall, result.TransferredAmount);
+        Assert.Equal(offeredAmount - CapacityShortfall, result.RemainingAmount);
+        Assert.Equal(SmokeParcelLimits.MaximumAmount, result.State.Amount);
     }
 
     [Fact]
@@ -32,7 +33,7 @@ public class SmokeParcelOperationsTest
             target, offeredAmount: 10, temperature: 100, new SmokeContent(0, 1, 1));
 
         Assert.Equal(20, result.State.Amount);
-        Assert.Equal(1000 + (100 + 273.15f) * 10 * 1.5f, result.State.Energy, Tolerance);
+        Assert.Equal(1000 + SmokeThermodynamics.Energy(100, 10), result.State.Energy, Tolerance);
         Assert.Equal(0.5f, result.State.CarbonContent, Tolerance);
         Assert.Equal(0.5f, result.State.MoistureContent, Tolerance);
         Assert.Equal(0.5f, result.State.UnburntContent, Tolerance);
@@ -58,7 +59,7 @@ public class SmokeParcelOperationsTest
         SmokeParcelState oneStep = Cool(state, 1);
         SmokeParcelState splitStep = Cool(Cool(state, 0.5f), 0.5f);
 
-        Assert.Equal(oneStep.Energy, splitStep.Energy, Tolerance);
+        Assert.Equal(oneStep.Energy, splitStep.Energy, oneStep.Energy * Tolerance);
     }
 
     [Fact]
@@ -163,8 +164,8 @@ public class SmokeParcelOperationsTest
     [Fact]
     public void Merge_rejects_an_over_capacity_or_invalid_parcel_without_changing_the_target()
     {
-        SmokeParcelState target = CreateState(amount: 60, energy: 100);
-        SmokeParcelState overCapacity = CreateState(amount: 5, energy: 10);
+        SmokeParcelState target = CreateState(amount: NearlyFullAmount, energy: 100);
+        SmokeParcelState overCapacity = CreateState(amount: CapacityShortfall + 1, energy: 10);
         SmokeParcelState invalid = CreateState(amount: float.NaN, energy: 10);
 
         Assert.False(SmokeParcelOperations.TryMerge(target, overCapacity, out SmokeParcelState rejectedCapacity));

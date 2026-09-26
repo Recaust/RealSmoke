@@ -14,9 +14,9 @@ public sealed class SmokeVoxelRegions
 {
     public const int MaximumRegions = 8;
     public const int UndividedRegions = 1;
-    private const int VoxelsPerBlock = SmokeCellFaces.VoxelsPerBlock;
+    private const int VoxelsPerBlock = BlockVoxels.PerBlock;
     private const int VoxelCount = VoxelsPerBlock * VoxelsPerBlock * VoxelsPerBlock;
-    private const int LastVoxel = VoxelsPerBlock - 1;
+    private const int LastVoxel = BlockVoxels.LastIndex;
     private const byte OutsideAnyRegion = byte.MaxValue;
 
     private readonly byte[] regionByVoxel;

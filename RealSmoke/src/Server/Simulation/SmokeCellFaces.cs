@@ -46,7 +46,7 @@ public static class SmokeCellFaces
 {
     public const int FaceCount = 6;
     public const int AllFaces = (1 << FaceCount) - 1;
-    internal const int VoxelsPerBlock = 16;
+    internal const int VoxelsPerBlock = BlockVoxels.PerBlock;
     private const float FlushTolerance = 1e-4f;
 
     public static int SealedBit(int face) => 1 << face;

@@ -12,9 +12,8 @@ public class BlockEntityBehaviorSmokeWisps : BlockEntityBehavior
     private const int DefaultWispCount = 3;
     private const float DefaultHeight = 1.2f;
     private const float DefaultSpread = 0.15f;
-    private const float BlockCenter = 0.5f;
     private const int OriginComponents = 3;
-    private static readonly float[] DefaultOrigin = [BlockCenter, BlockCenter, BlockCenter];
+    private static readonly float[] DefaultOrigin = [BlockVoxels.BlockCenter, BlockVoxels.BlockCenter, BlockVoxels.BlockCenter];
 
     private SmokeWispRenderer renderer;
     private SmokeWispSource source;

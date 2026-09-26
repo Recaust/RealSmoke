@@ -151,4 +151,79 @@ public class SmokeParcelStoreBoundaryTest
         Assert.Equal(original.TimeSinceDissipation, actual.TimeSinceDissipation);
         Assert.Equal(original.TimeSinceSpread, actual.TimeSinceSpread);
     }
+
+    [Fact]
+    public void A_created_parcel_is_unanchored_whatever_its_state_says()
+    {
+        SmokeParcelStore store = new SmokeParcelStore(1);
+        store.TryCreate(new SmokeParcelState(new Vec3d(1, 2, 3)) { AnchoredAtStep = 5 }, out SmokeParcelHandle handle);
+
+        store.TryGet(handle, out SmokeParcelState state);
+
+        Assert.Equal(SmokeParcelStagnation.Unanchored, state.AnchoredAtStep);
+    }
+
+    [Fact]
+    public void Updating_an_unanchored_parcel_anchors_it_at_the_current_step()
+    {
+        SmokeParcelStore store = new SmokeParcelStore(1);
+        store.TryCreate(new SmokeParcelState(new Vec3d(1, 2, 3)), out SmokeParcelHandle handle);
+
+        store.UpdateAnchor(0, 7);
+
+        Assert.Equal(7, AnchoredAtStep(store, handle));
+    }
+
+    [Fact]
+    public void Drifting_near_the_anchor_keeps_its_step_and_drifting_away_reanchors()
+    {
+        SmokeParcelStore store = new SmokeParcelStore(1);
+        store.TryCreate(new SmokeParcelState(new Vec3d(1, 2, 3)), out SmokeParcelHandle handle);
+        store.UpdateAnchor(0, 7);
+
+        store.SetPosition(0, 1.5, 2.5, 3);
+        store.UpdateAnchor(0, 8);
+        Assert.Equal(7, AnchoredAtStep(store, handle));
+
+        store.SetPosition(0, 3, 2, 3);
+        store.UpdateAnchor(0, 9);
+        Assert.Equal(9, AnchoredAtStep(store, handle));
+    }
+
+    [Fact]
+    public void Removing_another_parcel_keeps_the_moved_parcels_anchor()
+    {
+        SmokeParcelStore store = new SmokeParcelStore(2);
+        store.TryCreate(new SmokeParcelState(new Vec3d(0, 0, 0)), out SmokeParcelHandle removed);
+        store.TryCreate(new SmokeParcelState(new Vec3d(5, 5, 5)), out SmokeParcelHandle moved);
+        store.UpdateAnchor(1, 7);
+
+        store.Remove(removed);
+        store.SetPosition(0, 5.5, 5, 5);
+        store.UpdateAnchor(0, 8);
+
+        Assert.Equal(7, AnchoredAtStep(store, moved));
+    }
+
+    [Fact]
+    public void A_merged_parcel_keeps_the_targets_anchor()
+    {
+        SmokeParcelStore store = new SmokeParcelStore(2);
+        store.TryCreate(new SmokeParcelState(new Vec3d(0, 0, 0)) { Amount = 10 }, out SmokeParcelHandle target);
+        store.TryCreate(new SmokeParcelState(new Vec3d(0.5, 0, 0)) { Amount = 10 }, out SmokeParcelHandle incoming);
+        store.UpdateAnchor(0, 7);
+        store.UpdateAnchor(1, 9);
+        store.TryGet(target, out SmokeParcelState targetState);
+        store.TryGet(incoming, out SmokeParcelState incomingState);
+
+        Assert.True(new SmokeParcelCommands(store).TryMerge(target, incoming, targetState, incomingState));
+
+        Assert.Equal(7, AnchoredAtStep(store, target));
+    }
+
+    private static long AnchoredAtStep(SmokeParcelStore store, SmokeParcelHandle handle)
+    {
+        Assert.True(store.TryGet(handle, out SmokeParcelState state));
+        return state.AnchoredAtStep;
+    }
 }

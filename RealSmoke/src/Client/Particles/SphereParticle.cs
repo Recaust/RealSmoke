@@ -16,8 +16,6 @@ public class SphereParticle : ParticleBase
     public static readonly int[] ByteInterleaveOffsets = [0, 4, 8];
 
     private const byte SlowTickInterval = 2;
-    private const float FullShareByte = 255f;
-    private const float RoundingOffset = 0.5f;
     private static readonly Vec3f UprightAxis = new Vec3f(0, 1, 0);
 
     public readonly Vec3f SpinAxis = new Vec3f(0, 1, 0);
@@ -256,8 +254,8 @@ public class SphereParticle : ParticleBase
         HighlightRed = SphereParticleMotion.MixChannel(SphereSmokeParticles.TarRed, SphereSmokeParticles.SteamChannel, steamShareOfPale);
         HighlightGreen = SphereParticleMotion.MixChannel(SphereSmokeParticles.TarGreen, SphereSmokeParticles.SteamChannel, steamShareOfPale);
         HighlightBlue = SphereParticleMotion.MixChannel(SphereSmokeParticles.TarBlue, SphereSmokeParticles.SteamChannel, steamShareOfPale);
-        HighlightShare = (byte)(SphereParticleMotion.PaleShare(PersistentDepth, TarShare, remainingSteamDepth) * FullShareByte
-                                + RoundingOffset);
+        HighlightShare = (byte)(SphereParticleMotion.PaleShare(PersistentDepth, TarShare, remainingSteamDepth) * SphereParticleMotion.FullByte
+                                + SphereParticleMotion.RoundingOffset);
     }
 
     private float RemainingSteamDepth()

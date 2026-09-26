@@ -10,7 +10,7 @@ public sealed class SmokeController : IDisposable
 {
     internal const int PhysicsStepMilliseconds = 100;
     internal const int SlowStepMilliseconds = 500;
-    private const float StepSeconds = PhysicsStepMilliseconds / 1000f;
+    internal const float StepSeconds = PhysicsStepMilliseconds / 1000f;
     private const int MaximumCatchUpSteps = 5;
     private const int InteractionSlice = SmokeStepSlices.SliceCount / 2;
     private const int LastSlice = SmokeStepSlices.SliceCount - 1;

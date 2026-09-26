@@ -5,7 +5,8 @@ namespace RealSmoke;
 
 public static class SphereParticleMotion
 {
-    public const float MaximumOpacity = 255f;
+    public const float FullByte = byte.MaxValue;
+    public const float MaximumOpacity = FullByte;
     public const float MaximumRadius = 1.6f;
     public const float SmallestVisibleRadius = 0.02f;
 
@@ -18,7 +19,7 @@ public static class SphereParticleMotion
     private const float FadeInShare = 0.1f;
     private const float FadeOutShare = 0.1f;
     private const float MaximumOpticalDepth = 1e6f;
-    private const float RoundingOffset = 0.5f;
+    internal const float RoundingOffset = 0.5f;
     private static readonly Vec3f UpAxis = new Vec3f(0, 1, 0);
     private static readonly Vec3f SideAxis = new Vec3f(1, 0, 0);
 

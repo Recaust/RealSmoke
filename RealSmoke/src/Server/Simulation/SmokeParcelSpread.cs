@@ -4,7 +4,7 @@ namespace RealSmoke.Smoke.Simulation;
 
 public static class SmokeParcelSpread
 {
-    private const float MinimumSpreadDelay = 3;
+    public const float SettleSeconds = 3;
     private const int SplitAmountDivisor = 3;
     private const double SpreadThreshold = 0.6;
 
@@ -27,11 +27,13 @@ public static class SmokeParcelSpread
         return splitAmount > 0;
     }
 
+    public static bool HasSettled(float timeSinceSpread) => timeSinceSpread >= SettleSeconds;
+
     private static bool CanSpread(float amount, float timeSinceSpread, bool isSemiporous, bool isOutside)
     {
         return float.IsFinite(amount)
             && amount > SmokeParcelDissipation.DissipationThreshold * SplitAmountDivisor
             && float.IsFinite(timeSinceSpread)
-            && (isSemiporous || timeSinceSpread >= MinimumSpreadDelay && isOutside);
+            && (isSemiporous || HasSettled(timeSinceSpread) && isOutside);
     }
 }

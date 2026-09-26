@@ -11,7 +11,7 @@ public class SmokeBlockFieldsTest
     private const int HorizontalReach = 4;
     private const int ClimbGoal = 3;
     private const float Tolerance = 1e-6f;
-    private const float Voxel = 1f / 16;
+    private const float Voxel = 1f / BlockVoxels.PerBlock;
     private const double Clearance = SmokeDisplacement.SurfaceClearance;
 
     private static readonly Cuboidf[] FullBlock = { new Cuboidf(0, 0, 0, 1, 1, 1) };

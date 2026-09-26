@@ -11,7 +11,7 @@ public static class SphereParticleDepth
 
     private const int DepthScaleIndex = 10;
     private const int DepthOffsetIndex = 14;
-    private const int PerspectiveMatrixLength = 16;
+    internal const int Matrix4Length = 16;
 
     public static float NearPlane(float[] projectionMatrix)
     {
@@ -25,7 +25,7 @@ public static class SphereParticleDepth
 
     private static float PlaneAt(float[] projectionMatrix, float scaleShift, float fallback)
     {
-        if (projectionMatrix == null || projectionMatrix.Length < PerspectiveMatrixLength) return fallback;
+        if (projectionMatrix == null || projectionMatrix.Length < Matrix4Length) return fallback;
 
         float depthScale = projectionMatrix[DepthScaleIndex];
         float depthOffset = projectionMatrix[DepthOffsetIndex];

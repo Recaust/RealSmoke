@@ -40,7 +40,7 @@ public struct SphereParticleSpawn
 public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 {
     public const string ShaderName = "particlessphere";
-    public const string AssetDomain = "realsmoke";
+    public const string AssetDomain = ModSystem.ModId;
 
     private const int PuffSubdivisions = 0;
     private const int UpdateBufferCount = 5;

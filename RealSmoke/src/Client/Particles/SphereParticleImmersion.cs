@@ -20,8 +20,7 @@ public static class SphereParticleImmersion
 
     private const float SmallestDivisibleRadius = 0.0001f;
     private const float EyeInsideWithinRadii = 1f;
-    private const float FullByte = 255f;
-    private const int ViewMatrixLength = 16;
+    private const int ViewMatrixLength = SphereParticleDepth.Matrix4Length;
     private const int RightColumn = 0;
     private const int UpColumn = 4;
     private const int ForwardColumn = 8;
@@ -52,7 +51,7 @@ public static class SphereParticleImmersion
             Spheres[offset + 2] = instanceFloats[slot + 2];
             Spheres[offset + 3] = Math.Max(instanceFloats[slot + 3] * 0.5f, SmallestDivisibleRadius);
             int highlight = color + HighlightByteOffset - ColorByteOffset;
-            float highlightShare = instanceBytes[highlight + 3] / FullByte;
+            float highlightShare = instanceBytes[highlight + 3] / SphereParticleMotion.FullByte;
             Tints[offset] = BlendedChannel(instanceBytes[color + 2], instanceBytes[highlight + 2], highlightShare);
             Tints[offset + 1] = BlendedChannel(instanceBytes[color + 1], instanceBytes[highlight + 1], highlightShare);
             Tints[offset + 2] = BlendedChannel(instanceBytes[color], instanceBytes[highlight], highlightShare);
@@ -61,7 +60,7 @@ public static class SphereParticleImmersion
 
         private static float BlendedChannel(byte body, byte highlight, float highlightShare)
         {
-            return (body + (highlight - body) * highlightShare) / FullByte;
+            return (body + (highlight - body) * highlightShare) / SphereParticleMotion.FullByte;
         }
 
         private int FaintestPuff()
@@ -108,7 +107,7 @@ public static class SphereParticleImmersion
             if (!(ratio < FullyVisibleBeyondRadii)) continue;
 
             int color = instance * SphereParticle.BytesPerInstance + ColorByteOffset;
-            float opacity = instanceBytes[color + 3] / FullByte;
+            float opacity = instanceBytes[color + 3] / SphereParticleMotion.FullByte;
             if (!(opacity > 0f)) continue;
 
             if (ratio < EyeInsideWithinRadii) thicknessAtEye += (EyeInsideWithinRadii - ratio) * opacity;

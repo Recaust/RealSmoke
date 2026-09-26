@@ -6,7 +6,7 @@ namespace RealSmoke.Tests;
 public class SmokeCellFacesTest
 {
     private const int Unsealed = 0;
-    private const float Voxel = 1f / 16;
+    private const float Voxel = 1f / BlockVoxels.PerBlock;
 
     private static readonly Cuboidf[] WestWallWithAHole =
     {

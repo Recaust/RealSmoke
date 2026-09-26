@@ -13,11 +13,14 @@ public static class SmokeDisplacement
 {
     // At least two 1/256-block wire steps, so a quantized position can never round into the wall.
     public const double WallMargin = 0.01;
-    private const double VoxelsPerBlock = 16;
+    private const double VoxelsPerBlock = BlockVoxels.PerBlock;
     public const double SurfaceClearance = 2 / VoxelsPerBlock;
     private const double MaximumTravelPerStep = 8;
     // Fraction of the way out to the clearance, per second, that a parcel is eased off a surface.
     private const double SurfaceClearanceRate = 2;
+    // Share of free buoyant travel added sideways along a rising flow, so smoke drifts toward the
+    // way out without that drift ever costing it height.
+    private const double RisingFlowLean = 0.3;
 
     private static readonly int[] AxisOrder = { Axis.Y, Axis.X, Axis.Z };
 
@@ -36,7 +39,9 @@ public static class SmokeDisplacement
         int buoyancySign,
         SmokeFlow flow,
         SmokeBlockField startField,
-        Func<int, int, int, SmokeBlockField> fieldAt)
+        Func<int, int, int, SmokeBlockField> fieldAt,
+        double restingDepth = SurfaceClearance,
+        double flowConversion = 1)
     {
         store.GetPosition(denseIndex, out double x, out double y, out double z);
         store.GetVelocity(denseIndex, out double velocityX, out double velocityY, out double velocityZ);
@@ -47,8 +52,8 @@ public static class SmokeDisplacement
         double travelY = FiniteComponent(velocityY) * deltaTime;
         double travelZ = FiniteComponent(velocityZ) * deltaTime;
         double localX = x - startField.X, localY = y - startField.Y, localZ = z - startField.Z;
-        RedirectBlockedBuoyancy(ref travelX, ref travelY, ref travelZ, buoyancySign, flow, localX, localY, localZ,
-            startField);
+        RedirectBlockedBuoyancy(ref travelX, ref travelY, ref travelZ, out double settleY, buoyancySign, flow,
+            localX, localY, localZ, startField, restingDepth, deltaTime, flowConversion);
         DetourAroundBlockedPassage(ref travelX, ref travelY, ref travelZ, out (double X, double Y, double Z) held,
             out (double X, double Y, double Z) detour, localX, localY, localZ, flow.Face, startField);
         KeepClearOfSurfaces(ref travelX, ref travelY, ref travelZ, out double easeX, out double easeY, out double easeZ,
@@ -59,7 +64,7 @@ public static class SmokeDisplacement
 
         store.SetVelocity(denseIndex, (x - startX + held.X) / deltaTime, (y - startY + held.Y) / deltaTime,
             (z - startZ + held.Z) / deltaTime);
-        TravelThroughOpenFaces(ref x, ref y, ref z, easeX + detour.X, easeY + detour.Y, easeZ + detour.Z, startField,
+        TravelThroughOpenFaces(ref x, ref y, ref z, easeX + detour.X, easeY + settleY + detour.Y, easeZ + detour.Z, startField,
             fieldAt);
         PushOutOfCollisionBoxes(ref x, ref y, ref z, startField, fieldAt);
         store.SetPosition(denseIndex, x, y, z);
@@ -89,34 +94,72 @@ public static class SmokeDisplacement
 
     // Flow is found per cell, so only the buoyant travel that this parcel's cell actually stops is
     // turned; turning all of it would send smoke sideways a block below the ceiling it is fleeing.
+    // Under a closed face the parcel stops at its resting depth in the ceiling layer, and one that
+    // is above it, because the layer deepened or the parcel cooled, is eased back down to it.
+    // Travel left unconverted stays buoyant: it rises into an open dead end, or pools under a seal.
     private static void RedirectBlockedBuoyancy(ref double travelX, ref double travelY, ref double travelZ,
-        int buoyancySign, SmokeFlow flow, double localX, double localY, double localZ, SmokeBlockField field)
+        out double settleY, int buoyancySign, SmokeFlow flow, double localX, double localY, double localZ,
+        SmokeBlockField field, double restingDepth, float deltaTime, double flowConversion)
     {
-        if (buoyancySign == 0 || flow.Face == SmokeEscapeSearch.NoFlow) return;
+        settleY = 0;
+        if (buoyancySign == 0) return;
 
         int sign = Math.Sign(buoyancySign);
         int buoyantFace = SmokeCellFaces.AlongBuoyancy(sign);
-        if (flow.Face == buoyantFace) return;
-
         double travelWithBuoyancy = travelY * sign;
-        double blockedTravel = travelWithBuoyancy - RoomAlongBuoyancy(sign, buoyantFace, localX, localY, localZ, field);
-        if (!(blockedTravel > 0)) return;
+        double conversion = SafeConversion(flowConversion);
+        if (flow.Face == buoyantFace)
+        {
+            if (!(travelWithBuoyancy > 0)) return;
 
-        travelY -= blockedTravel * sign;
-        travelX += flow.X * blockedTravel;
-        travelZ += flow.Z * blockedTravel;
+            travelX += flow.X * travelWithBuoyancy * RisingFlowLean * conversion;
+            travelZ += flow.Z * travelWithBuoyancy * RisingFlowLean * conversion;
+            return;
+        }
+
+        if (!TryFindRoomAlongBuoyancy(sign, buoyantFace, flow.Face != SmokeEscapeSearch.NoFlow, localX, localY,
+                localZ, field, restingDepth, out double room))
+        {
+            return;
+        }
+
+        if (room < 0) settleY = room * sign * Math.Min(1, SurfaceClearanceRate * deltaTime);
+        double blockedTravel = travelWithBuoyancy - Math.Max(0, room);
+        if (!(travelWithBuoyancy > 0) || !(blockedTravel > 0)) return;
+
+        double turnedTravel = blockedTravel * conversion;
+        travelY -= (field.IsOpen(buoyantFace) ? turnedTravel : blockedTravel) * sign;
+        travelX += flow.X * turnedTravel;
+        travelZ += flow.Z * turnedTravel;
     }
 
-    // An open face overhead with a sideways flow is a dead end the search passed over, so smoke is
-    // turned before it can rise into it and pool there.
-    private static double RoomAlongBuoyancy(int sign, int buoyantFace, double localX, double localY, double localZ,
-        SmokeBlockField field)
-    {
-        if (field.IsOpen(buoyantFace)) return 0;
+    private static double SafeConversion(double flowConversion) =>
+        double.IsNaN(flowConversion) ? 0 : Math.Clamp(flowConversion, 0, 1);
 
+    // An open face overhead with a sideways flow is a dead end the search passed over, so smoke is
+    // turned before it can rise into it and pool there; with no flow at all, it is free to rise.
+    // The resting place never leaves the cell, even when the layer is deeper than the room under a
+    // voxel ceiling.
+    private static bool TryFindRoomAlongBuoyancy(int sign, int buoyantFace, bool hasFlow, double localX,
+        double localY, double localZ, SmokeBlockField field, double restingDepth, out double room)
+    {
+        room = 0;
+        if (field.IsOpen(buoyantFace)) return hasFlow;
+
+        double depth = double.IsFinite(restingDepth) ? Math.Max(restingDepth, SurfaceClearance) : SurfaceClearance;
         FindObstructions(Axis.Y, localX, localY, localZ, field, out double lower, out double upper);
-        double room = sign > 0 ? upper - SurfaceClearance - localY : localY - lower - SurfaceClearance;
-        return Math.Max(0, room);
+        if (sign > 0)
+        {
+            double restingY = Math.Max(upper - depth, Math.Max(lower, 0) + SurfaceClearance);
+            room = restingY - localY;
+        }
+        else
+        {
+            double restingY = Math.Min(lower + depth, Math.Min(upper, 1) - SurfaceClearance);
+            room = localY - restingY;
+        }
+
+        return true;
     }
 
     // A parcel under a lip rises into it and is pushed back out every step, so while its voxel column

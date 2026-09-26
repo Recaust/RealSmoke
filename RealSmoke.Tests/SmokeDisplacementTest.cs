@@ -17,9 +17,11 @@ public class SmokeDisplacementTest
     private const int ShaftHeight = 20;
     private const int StepsIntoTheCrack = 10;
     private const double Clearance = SmokeDisplacement.SurfaceClearance;
-    private const float Voxel = 1f / 16;
+    private const float Voxel = 1f / BlockVoxels.PerBlock;
     private const int StepsToPassALintel = 40;
     private const double BuoyantLiftPerStep = 0.1;
+    private const double LayerRestingDepth = 0.4;
+    private const double FullConversion = 1;
 
     private static readonly Cuboidf[] FullBlock = { new Cuboidf(0, 0, 0, 1, 1, 1) };
     private static readonly Cuboidf[] BottomSlab = { new Cuboidf(0, 0, 0, 1, 0.5f, 1) };
@@ -121,18 +123,18 @@ public class SmokeDisplacementTest
         }
 
         public SmokeParcelState Advance(SmokeParcelState state, int flowFace = NoFlow, int buoyancySign = Rising,
-            float deltaTime = DeltaTime)
+            float deltaTime = DeltaTime, double restingDepth = Clearance, double flowConversion = FullConversion)
         {
-            return Advance(state, SmokeFlow.AlongFace(flowFace), buoyancySign, deltaTime);
+            return Advance(state, SmokeFlow.AlongFace(flowFace), buoyancySign, deltaTime, restingDepth, flowConversion);
         }
 
         public SmokeParcelState Advance(SmokeParcelState state, SmokeFlow flow, int buoyancySign = Rising,
-            float deltaTime = DeltaTime)
+            float deltaTime = DeltaTime, double restingDepth = Clearance, double flowConversion = FullConversion)
         {
             (int X, int Y, int Z) start = Cell(state);
             return SingleParcelStore.Run(state, (store, denseIndex) =>
                 SmokeDisplacement.Advance(store, denseIndex, deltaTime, buoyancySign, flow,
-                    FieldAt(start.X, start.Y, start.Z), FieldAt));
+                    FieldAt(start.X, start.Y, start.Z), FieldAt, restingDepth, flowConversion));
         }
 
         private FakeWorld Set(int x, int y, int z, SmokeCell cell)
@@ -279,14 +281,16 @@ public class SmokeDisplacementTest
     }
 
     [Fact]
-    public void A_rising_flow_never_turns_buoyant_travel_sideways()
+    public void A_rising_flow_leans_smoke_toward_its_path_without_slowing_the_rise()
     {
         float diagonal = (float)Math.Sqrt(0.5);
         SmokeFlow upAndEast = new SmokeFlow(BlockFacing.indexUP, diagonal, diagonal, 0);
 
         SmokeParcelState moved = new FakeWorld().Advance(Parcel((0.5, 0.5, 0.5), (0, 2, 0)), upAndEast);
 
-        AssertPosition((0.5, 0.7, 0.5), moved);
+        Assert.Equal(0.7, moved.Position.Y, Tolerance);
+        Assert.InRange(moved.Position.X - 0.5, Tolerance, 0.2 * diagonal - Tolerance);
+        Assert.Equal(0.5, moved.Position.Z, Tolerance);
     }
 
     [Fact]
@@ -313,6 +317,128 @@ public class SmokeDisplacementTest
             BlockFacing.indexNORTH, buoyancySign: -1);
 
         AssertPosition((0.5, 0.3, 0.5), moved);
+    }
+
+    [Fact]
+    public void Smoke_in_a_deep_layer_stops_rising_at_its_resting_depth_below_a_sealed_ceiling()
+    {
+        SmokeParcelState moved = new FakeWorld().Solid(0, 1, 0).Advance(Parcel((0.5, 0.5, 0.5), (0, 2, 0)),
+            restingDepth: LayerRestingDepth);
+
+        AssertPosition((0.5, 1 - LayerRestingDepth, 0.5), moved);
+    }
+
+    [Fact]
+    public void Smoke_in_a_deep_layer_turns_along_the_flow_at_its_resting_depth()
+    {
+        SmokeParcelState moved = new FakeWorld().Solid(0, 1, 0).Advance(
+            Parcel((0.5, 1 - LayerRestingDepth, 0.5), (0, 2, 0)), BlockFacing.indexEAST, restingDepth: LayerRestingDepth);
+
+        AssertPosition((0.7, 1 - LayerRestingDepth, 0.5), moved);
+    }
+
+    [Fact]
+    public void Smoke_above_its_resting_depth_settles_back_down_to_it()
+    {
+        FakeWorld world = new FakeWorld().Solid(0, 1, 0);
+        SmokeParcelState state = Parcel((0.5, 1 - Clearance, 0.5), (0, 0, 0));
+        for (int step = 0; step < SettlingSteps; step++)
+        {
+            state = world.Advance(WithBuoyancy(state), restingDepth: LayerRestingDepth);
+        }
+
+        AssertSettledAt(1 - LayerRestingDepth, state.Position.Y);
+    }
+
+    [Fact]
+    public void Sinking_smoke_in_a_deep_layer_stops_at_its_resting_height_over_a_floor()
+    {
+        SmokeParcelState moved = new FakeWorld().Solid(0, -1, 0).Advance(Parcel((0.5, 0.5, 0.5), (0, -2, 0)),
+            buoyancySign: -1, restingDepth: LayerRestingDepth);
+
+        AssertPosition((0.5, LayerRestingDepth, 0.5), moved);
+    }
+
+    [Fact]
+    public void A_layer_deeper_than_the_room_under_a_voxel_ceiling_never_pushes_smoke_out_of_its_cell()
+    {
+        FakeWorld world = new FakeWorld().Chiseled(0, 1, 0, FullBlock).Partial(0, 0, 0, LintelAtItsTop)
+            .Solid(0, -1, 0);
+        SmokeParcelState state = Parcel((0.5, 0.5, 0.5), (0, 0, 0));
+        for (int step = 0; step < SettlingSteps; step++)
+        {
+            state = world.Advance(WithBuoyancy(state), restingDepth: 1 - Clearance);
+        }
+
+        Assert.Equal((0, 0, 0), Cell(state));
+    }
+
+    [Fact]
+    public void Without_conversion_smoke_under_a_sealed_ceiling_pools_instead_of_following_the_flow()
+    {
+        SmokeParcelState moved = new FakeWorld().Solid(0, 1, 0).Advance(
+            Parcel((0.5, 1 - Clearance, 0.5), (0, 2, 0)), BlockFacing.indexEAST, flowConversion: 0);
+
+        AssertPosition((0.5, 1 - Clearance, 0.5), moved);
+    }
+
+    [Fact]
+    public void Without_conversion_smoke_rises_into_a_dead_end_recess_instead_of_turning()
+    {
+        SmokeParcelState moved = new FakeWorld().Advance(Parcel((0.5, 0.5, 0.5), (0, 2, 0)), BlockFacing.indexEAST,
+            flowConversion: 0);
+
+        AssertPosition((0.5, 0.7, 0.5), moved);
+    }
+
+    [Fact]
+    public void Partial_conversion_below_a_dead_end_recess_both_rises_and_follows_the_flow()
+    {
+        SmokeParcelState moved = new FakeWorld().Advance(Parcel((0.5, 0.5, 0.5), (0, 2, 0)), BlockFacing.indexEAST,
+            flowConversion: 0.5);
+
+        Assert.InRange(moved.Position.X, 0.5 + Tolerance, 0.7 - Tolerance);
+        Assert.InRange(moved.Position.Y, 0.5 + Tolerance, 0.7 - Tolerance);
+    }
+
+    [Fact]
+    public void Lower_conversion_carries_smoke_less_far_along_the_flow()
+    {
+        FakeWorld world = new FakeWorld().Solid(0, 1, 0);
+        SmokeParcelState start = Parcel((0.5, 1 - Clearance, 0.5), (0, 2, 0));
+
+        double weakTravel = world.Advance(start, BlockFacing.indexEAST, flowConversion: 0.3).Position.X - 0.5;
+        double strongTravel = world.Advance(start, BlockFacing.indexEAST, flowConversion: 0.8).Position.X - 0.5;
+
+        Assert.InRange(weakTravel, Tolerance, strongTravel - Tolerance);
+    }
+
+    [Fact]
+    public void Without_conversion_a_rising_flow_does_not_lean_smoke()
+    {
+        float diagonal = (float)Math.Sqrt(0.5);
+        SmokeFlow upAndEast = new SmokeFlow(BlockFacing.indexUP, diagonal, diagonal, 0);
+
+        SmokeParcelState moved = new FakeWorld().Advance(Parcel((0.5, 0.5, 0.5), (0, 2, 0)), upAndEast,
+            flowConversion: 0);
+
+        AssertPosition((0.5, 0.7, 0.5), moved);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(-1.0)]
+    [InlineData(2.0)]
+    [InlineData(double.PositiveInfinity)]
+    public void An_out_of_range_conversion_keeps_smoke_between_no_turning_and_full_turning(double flowConversion)
+    {
+        SmokeParcelState moved = new FakeWorld().Solid(0, 1, 0).Advance(
+            Parcel((0.5, 1 - Clearance, 0.5), (0, 2, 0)), BlockFacing.indexEAST, flowConversion: flowConversion);
+
+        Assert.InRange(moved.Position.X, 0.5 - Tolerance, 0.7 + Tolerance);
+        Assert.Equal(1 - Clearance, moved.Position.Y, Tolerance);
+        Assert.Equal(0.5, moved.Position.Z, Tolerance);
     }
 
     [Fact]

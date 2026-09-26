@@ -187,8 +187,8 @@ float softEdgeAgainstTerrain()
 }
 
 
-// Produces smoothly changing coordinates. The independent movement on each
-// axis changes the shape instead of merely scrolling the noise field.
+// The independent movement on each axis changes the shape instead of merely
+// scrolling the noise field.
 vec3 warpedSmokePosition(
 vec3 position,
 vec3 seedOffset
@@ -356,13 +356,11 @@ void drawPuffSurface()
 	seedOffset
 	);
 
-	// Broad billows control the overall silhouette.
 	float largeShape = smokeNoise(
 	shapePosition * 0.82 +
 	seedOffset
 	);
 
-	// Independently moving detail breaks up the outer edge.
 	float edgeDetail = noise01(
 	shapePosition * 3.10 +
 	seedOffset * 0.47 +
@@ -403,7 +401,6 @@ void drawPuffSurface()
 		discard;
 	}
 
-	// Internal density evolves independently from the silhouette.
 	float internalNoise = smokeNoise(
 	shapePosition * 1.85 +
 	seedOffset * 0.23 +

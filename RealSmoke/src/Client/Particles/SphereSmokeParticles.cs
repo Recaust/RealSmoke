@@ -36,7 +36,7 @@ public struct SpherePuffPlan
 public static class SphereSmokeParticles
 {
     public const int MaximumSpheresPerTick = 24;
-    public const float MaximumSpeed = 0.7f;
+    public const float MaximumSpeed = 0.9f;
     public const float InitialSpawnElapsed = 0.75f;
     public const float MaximumPuffSeconds = 8f;
     public const byte SootChannel = 75;
@@ -57,7 +57,6 @@ public static class SphereSmokeParticles
 
     private const float SteamVisibleBelow = 100f;
     private const float SteamFullyCondensedAt = 60f;
-    private const float VolumePerAmount = 0.012f;
     private const float SmallestAbsoluteTemperature = 1f;
     private const float TarExtinctionShare = 0.6f;
 
@@ -82,9 +81,9 @@ public static class SphereSmokeParticles
     private const float ShortestPuffSeconds = 1f;
     private const int LifeSearchSteps = 12;
 
-    private const float IndoorDriftCap = 0.2f;
-    private const float OutdoorDriftCap = 0.6f;
-    private const float BuoyancyToRise = 1f / 100f;
+    private const float IndoorDriftCap = 0.4f;
+    private const float OutdoorDriftCap = 0.9f;
+    private const float FullRiseSmokeTemperature = 300f;
     private const float BuoyancyAccelerationScale = 1f / 2200f;
 
     public static bool ShouldSpawn(ref float elapsed, float deltaTime)
@@ -102,7 +101,8 @@ public static class SphereSmokeParticles
     {
         SmokeParcelAppearance appearance = Appear(replica, thickness);
         float buoyancy = replica.IsSemiporous ? appearance.Buoyancy * SemiporousBuoyancyShare : appearance.Buoyancy;
-        Velocity(replica.VelocityX, replica.VelocityY, replica.VelocityZ, buoyancy, replica.IsOutside, 0f,
+        Velocity(replica.VelocityX, replica.VelocityY, replica.VelocityZ, buoyancy, replica.EnvironmentTemperature,
+            replica.IsOutside, 0f,
             out float velocityX, out float velocityY, out float velocityZ);
         float confinement = replica.IsOutside ? 1f : IndoorGrowthShare;
 
@@ -149,7 +149,7 @@ public static class SphereSmokeParticles
         {
             Temperature = temperature,
             Buoyancy = FiniteOrZero(SmokeThermodynamics.Buoyancy(amount, replica.Energy, environment)),
-            Volume = amount * VolumePerAmount * AbsoluteTemperature(temperature) / AbsoluteTemperature(environment),
+            Volume = amount * SmokeParcelLimits.VolumePerAmount * AbsoluteTemperature(temperature) / AbsoluteTemperature(environment),
             PersistentMatter = Math.Min(matterScale * (soot + tar), float.MaxValue),
             SteamMatter = Math.Min(matterScale * steam, float.MaxValue),
             SteamEvaporationSeconds = EvaporationSeconds(environment, replica.IsOutside),
@@ -291,14 +291,15 @@ public static class SphereSmokeParticles
         return Math.Max(baseValue + offset, 0f);
     }
 
-    public static void Velocity(double motionX, double motionY, double motionZ, float buoyancy, bool outside, float spread,
+    public static void Velocity(double motionX, double motionY, double motionZ, float buoyancy,
+        float environmentTemperature, bool outside, float spread,
         out float velocityX, out float velocityY, out float velocityZ)
     {
         float driftCap = outside ? OutdoorDriftCap : IndoorDriftCap;
         float clampedSpread = float.IsFinite(spread) ? spread : 0f;
 
         velocityX = Drift(motionX, driftCap) + clampedSpread;
-        velocityY = Math.Clamp(Drift(motionY, MaximumSpeed) + Rise(buoyancy), -MaximumSpeed, MaximumSpeed);
+        velocityY = StrongerAlongBuoyancy(Drift(motionY, MaximumSpeed), Rise(buoyancy, environmentTemperature));
         velocityZ = Drift(motionZ, driftCap) + clampedSpread;
     }
 
@@ -313,9 +314,20 @@ public static class SphereSmokeParticles
         return (float)Math.Clamp(component, -cap, cap);
     }
 
-    private static float Rise(float buoyancy)
+    private static float Rise(float buoyancy, float environmentTemperature)
     {
         if (!float.IsFinite(buoyancy)) return 0f;
-        return Math.Clamp(buoyancy * BuoyancyToRise, -MaximumSpeed, MaximumSpeed);
+
+        float fullRiseBuoyancy = (FullRiseSmokeTemperature - environmentTemperature) / SmokeThermodynamics.Density;
+        if (!(fullRiseBuoyancy > 0f)) return Math.Sign(buoyancy) * MaximumSpeed;
+        return Math.Clamp(MaximumSpeed * buoyancy / fullRiseBuoyancy, -MaximumSpeed, MaximumSpeed);
+    }
+
+    // The parcel's own velocity already carries its buoyancy, so adding the rise on top would count it
+    // twice and pin every vent to the cap; the puff takes whichever is further along the rise.
+    private static float StrongerAlongBuoyancy(float drift, float rise)
+    {
+        if (rise == 0f) return drift;
+        return rise > 0f ? Math.Max(drift, rise) : Math.Min(drift, rise);
     }
 }

@@ -68,7 +68,6 @@ public class EntityBehaviorAsphyxiate : EntityBehavior
                 : _accumulatedTickTime < _tickTime) return;
         _accumulatedTickTime = 0;
         
-        // check for gas entities around the player
         Vec3d eyePos = entity.Pos.XYZ + entity.LocalEyePos;
         Vec3d eyeBlock = new Vec3d(
             Math.Ceiling(eyePos.X) - 0.5f,
@@ -78,7 +77,6 @@ public class EntityBehaviorAsphyxiate : EntityBehavior
         float gasRange = _isInGas ? 1 : 0.5f;
         int totalGas = smokeController.GetSmokeAmount(eyeBlock, gasRange, gasRange);
         
-        // not much gas nearby
         if (totalGas < 8)
         {
             if (_isInGas)

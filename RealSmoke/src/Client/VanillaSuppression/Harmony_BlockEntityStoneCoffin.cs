@@ -15,15 +15,12 @@ public class BlockEntityStoneCoffin_Patch
             
         for (int i = 0; i < codes.Count - 1; i++)
         {
-            // Look for: ldc.i4.6 followed by blt
             if (codes[i].opcode == OpCodes.Ldc_I4_6 &&
                 codes[i + 1].opcode == OpCodes.Blt)
             {
-                // Get the target label from the blt instruction (IL_0199)
                 var skipLabel = codes[i + 1].operand;
                     
-                // Insert an unconditional branch right after blt
-                // This will always jump to IL_0199, skipping the smoke particle code
+                // Always jumps past the smoke particle code.
                 codes.Insert(i + 2, new CodeInstruction(OpCodes.Br, skipLabel));
                     
                 break;

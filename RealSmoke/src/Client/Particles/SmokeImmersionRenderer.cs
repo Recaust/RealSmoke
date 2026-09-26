@@ -13,7 +13,7 @@ public sealed class SmokeImmersionRenderer : IRenderer
 
     // Decals draw in the same stage at 0.5; smoke in front of a decal hides it.
     private const double AfterDecals = 1.0;
-    private const int MatrixLength = 16;
+    private const int MatrixLength = SphereParticleDepth.Matrix4Length;
 
     // One noise feature spans roughly 1 / NoiseScale blocks.
     private const float NoiseScale = 0.35f;

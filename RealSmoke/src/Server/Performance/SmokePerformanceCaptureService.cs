@@ -85,7 +85,7 @@ public sealed class SmokePerformanceCaptureService
                 capture.Name,
                 smokeController.ParcelCount,
                 GameVersion.ShortGameVersion,
-                serverApi.ModLoader.GetMod("realsmoke")?.Info?.Version ?? "unknown",
+                serverApi.ModLoader.GetMod(ModSystem.ModId)?.Info?.Version ?? "unknown",
                 UnavailableGitCommit,
                 SampleCadenceMilliseconds);
             string captureDirectory = writer.Write(

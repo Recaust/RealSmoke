@@ -1,21 +1,20 @@
 using System;
 using System.Collections.Generic;
+using Vintagestory.API.Config;
 
 namespace RealSmoke.Smoke.Simulation;
 
 public readonly record struct BlockBox(int MinX, int MinY, int MinZ, int MaxX, int MaxY, int MaxZ)
 {
-    public const int ChunkSize = 32;
-
     public static BlockBox OfBlock(int x, int y, int z) => new BlockBox(x, y, z, x, y, z);
 
     public static BlockBox OfChunk(int chunkX, int chunkY, int chunkZ) => new BlockBox(
-        chunkX * ChunkSize, chunkY * ChunkSize, chunkZ * ChunkSize,
-        chunkX * ChunkSize + ChunkSize - 1, chunkY * ChunkSize + ChunkSize - 1, chunkZ * ChunkSize + ChunkSize - 1);
+        chunkX * GlobalConstants.ChunkSize, chunkY * GlobalConstants.ChunkSize, chunkZ * GlobalConstants.ChunkSize,
+        chunkX * GlobalConstants.ChunkSize + GlobalConstants.ChunkSize - 1, chunkY * GlobalConstants.ChunkSize + GlobalConstants.ChunkSize - 1, chunkZ * GlobalConstants.ChunkSize + GlobalConstants.ChunkSize - 1);
 
     public static BlockBox OfChunkColumn(int chunkX, int chunkZ) => new BlockBox(
-        chunkX * ChunkSize, int.MinValue, chunkZ * ChunkSize,
-        chunkX * ChunkSize + ChunkSize - 1, int.MaxValue, chunkZ * ChunkSize + ChunkSize - 1);
+        chunkX * GlobalConstants.ChunkSize, int.MinValue, chunkZ * GlobalConstants.ChunkSize,
+        chunkX * GlobalConstants.ChunkSize + GlobalConstants.ChunkSize - 1, int.MaxValue, chunkZ * GlobalConstants.ChunkSize + GlobalConstants.ChunkSize - 1);
 
     public bool IsSingleBlock => MinX == MaxX && MinY == MaxY && MinZ == MaxZ;
 

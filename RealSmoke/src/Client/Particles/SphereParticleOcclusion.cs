@@ -19,7 +19,7 @@ public static class SphereParticleOcclusion
     public const int FaceCellCount = 6;
     public const int EdgeCellCount = 12;
     public const float SpawnOpeningVoxels = 4f;
-    public const float VoxelsPerBlock = 16f;
+    public const float VoxelsPerBlock = BlockVoxels.PerBlock;
     public const float MinimumSpawnRadius = SpawnOpeningVoxels / VoxelsPerBlock / 2f;
     public const int TrackedCellCount = FaceCellCount + EdgeCellCount;
 

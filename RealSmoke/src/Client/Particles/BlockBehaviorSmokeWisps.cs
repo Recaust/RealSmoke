@@ -10,7 +10,7 @@ namespace RealSmoke;
 // lifecycle to register from, so it is sighted from the engine's client particle ticks instead.
 public class BlockBehaviorSmokeWisps : BlockBehavior
 {
-    private const float VoxelsPerBlock = 16f;
+    private const float VoxelsPerBlock = BlockVoxels.PerBlock;
     private const float DefaultHeight = 0.45f;
     private const int WispsPerWick = 1;
     private const float WickSpread = 0f;

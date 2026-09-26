@@ -19,7 +19,7 @@ public readonly struct SmokeParcelTransferResult
 
 public static class SmokeParcelOperations
 {
-    private const float EnvironmentalTemperatureRate = 0.05f;
+    private const float EnvironmentalTemperatureRate = 0.07f;
     private const float CarbonLossRate = 0.15f;
     private const float MinimumCarbonLossTemperature = 70;
     private const float MaximumCarbonLossTemperature = 350;

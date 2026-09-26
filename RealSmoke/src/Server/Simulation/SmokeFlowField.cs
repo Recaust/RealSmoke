@@ -16,7 +16,6 @@ namespace RealSmoke.Smoke.Simulation;
 /// carrying a gas pump that draws from below is marked so the flow can route smoke into it.
 /// Readings are kept until the engine reports a change: <c>ChunkDirty</c> for blocks set and chunks
 /// loaded, <c>ChunkColumnUnloaded</c>, and <see cref="Harmony_ServerWorldMap"/> for block entities.
-/// Engine-bound, so it has no unit test; the caches, search and movement it feeds are tested alone.
 /// </summary>
 public sealed class SmokeFlowField : IDisposable
 {

@@ -25,7 +25,6 @@ public sealed class SmokeParcelSimulator : IDisposable
         nextRandom = random.NextDouble;
     }
 
-    // Engine-bound (EnvironmentSampler, SmokeFlowField): no unit test, validated in game.
     public void BeginStep()
     {
         environmentSampler.BeginStep();
@@ -36,6 +35,7 @@ public sealed class SmokeParcelSimulator : IDisposable
         SmokeParcelStore store,
         int denseIndex,
         float deltaTime,
+        long physicsStepIndex,
         bool slowWorkDue,
         bool hasRecentInteraction,
         SmokeSpatialIndex spatialIndex,
@@ -54,6 +54,7 @@ public sealed class SmokeParcelSimulator : IDisposable
             random.NextDouble(),
             random.NextDouble());
         Move(store, denseIndex, deltaTime, spatialIndex);
+        store.UpdateAnchor(denseIndex, physicsStepIndex);
         SmokeParcelStep.Complete(store, denseIndex, deltaTime, environment);
         if (!slowWorkDue) return;
 
@@ -84,6 +85,25 @@ public sealed class SmokeParcelSimulator : IDisposable
             flowField.FieldAtLookup);
     }
 
+    public bool IsTrapped(SmokeParcelState state, long physicsStepIndex)
+    {
+        if (SmokeParcelStagnation.IsStagnant(state.AnchoredAtStep, physicsStepIndex, SmokeController.StepSeconds))
+        {
+            return true;
+        }
+
+        Vec3d position = state.Position;
+        int cellX = (int)Math.Floor(position.X), cellY = (int)Math.Floor(position.Y), cellZ = (int)Math.Floor(position.Z);
+        SmokeBlockField field = flowField.FieldAt(cellX, cellY, cellZ);
+        int buoyancySign = SmokeMotion.BuoyancySign(
+            SmokeThermodynamics.Buoyancy(state.Amount, state.Energy, state.EnvironmentTemperature));
+        if (buoyancySign == 0) return false;
+
+        int region = field.RegionAt(position.X - cellX, position.Y - cellY, position.Z - cellZ);
+        return SmokeParcelInteraction.IsTrapped(buoyancySign, flowField.FlowOf(field, buoyancySign, region).Face,
+            isStagnant: false);
+    }
+
     private void Move(SmokeParcelStore store, int denseIndex, float deltaTime, SmokeSpatialIndex spatialIndex)
     {
         store.GetPosition(denseIndex, out double positionX, out double positionY, out double positionZ);
@@ -99,16 +119,19 @@ public sealed class SmokeParcelSimulator : IDisposable
             neighborAmounts[face] = spatialIndex.AmountInCell(cellX + normal.X, cellY + normal.Y, cellZ + normal.Z);
         }
 
-        SmokeMotion.ApplyDensityPush(deltaTime, neighborAmounts, field.OpenFaces,
+        float ownCellAmount = spatialIndex.AmountInCell(cellX, cellY, cellZ);
+        SmokeMotion.ApplyDensityPush(deltaTime, neighborAmounts, field.OpenFaces, ownCellAmount,
             ref velocityX, ref velocityY, ref velocityZ);
         if (field.Cell.IsSemiporous) SmokeCollisionRules.ClampSemiporousVelocity(ref velocityX, ref velocityY, ref velocityZ);
         store.SetVelocity(denseIndex, velocityX, velocityY, velocityZ);
 
-        int buoyancySign = SmokeMotion.BuoyancySign(SmokeThermodynamics.Buoyancy(
-            store.Amounts[denseIndex], store.Energies[denseIndex], store.EnvironmentTemperatures[denseIndex]));
+        float buoyancy = SmokeThermodynamics.Buoyancy(
+            store.Amounts[denseIndex], store.Energies[denseIndex], store.EnvironmentTemperatures[denseIndex]);
+        int buoyancySign = SmokeMotion.BuoyancySign(buoyancy);
         int region = field.RegionAt(positionX - cellX, positionY - cellY, positionZ - cellZ);
         SmokeDisplacement.Advance(store, denseIndex, deltaTime, buoyancySign,
-            flowField.FlowOf(field, buoyancySign, region), field, flowField.FieldAtLookup);
+            flowField.FlowOf(field, buoyancySign, region), field, flowField.FieldAtLookup,
+            SmokeCeilingLayer.RestingDepth(ownCellAmount, buoyancy), RealSmokeConfig.Instance.BuoyancyToFlowConversion);
     }
 
     public void RecordEnvironmentMetrics()
