@@ -22,8 +22,13 @@ public sealed class SmokeFlowField : IDisposable
     private const int EscapeHorizontalReach = 8;
     private const int EscapeClimbGoal = 3;
     private const float SealingBarrierHeight = 1f;
+    // Readings are corrected by change reports, so the lifetime only bounds memory and how long a
+    // change the engine never reports can go unnoticed.
+    private const int ReadingLifetimeMilliseconds = 3000;
+    private const int ReadingLifetimeSteps = ReadingLifetimeMilliseconds / SmokeController.PhysicsStepMilliseconds;
 
     private readonly IBlockAccessor blockAccessor;
+    private readonly SmokeChunkReads chunkReads;
     private readonly TagSet porousTags;
     private readonly TagSet semiporousTags;
     private readonly BlockPos probe = new BlockPos(0);
@@ -32,14 +37,15 @@ public sealed class SmokeFlowField : IDisposable
     private readonly SmokeCellCache cells;
     private readonly SmokeBlockFields fields;
 
-    public SmokeFlowField(ICoreServerAPI serverApi)
+    public SmokeFlowField(ICoreServerAPI serverApi, SmokeChunkReads chunkReads)
     {
         if (serverApi == null) throw new ArgumentNullException(nameof(serverApi));
+        this.chunkReads = chunkReads ?? throw new ArgumentNullException(nameof(chunkReads));
 
         blockAccessor = serverApi.World.BlockAccessor;
         porousTags = serverApi.CollectibleTagRegistry.CreateTagSet("porous");
         semiporousTags = serverApi.CollectibleTagRegistry.CreateTagSet("semiporous");
-        cells = new SmokeCellCache(ReadCell);
+        cells = new SmokeCellCache(ReadCell, ReadingLifetimeSteps);
         fields = new SmokeBlockFields(cells.CellAt, cells.Changes, EscapeHorizontalReach, EscapeClimbGoal);
         FieldAtLookup = fields.FieldAt;
 
@@ -74,8 +80,10 @@ public sealed class SmokeFlowField : IDisposable
         Harmony_ServerWorldMap.BlockEntityMarkedDirty -= OnBlockEntityMarkedDirty;
     }
 
-    private void OnChunkDirty(Vec3i chunkCoord, IWorldChunk chunk, EnumChunkDirtyReason reason) =>
+    private void OnChunkDirty(Vec3i chunkCoord, IWorldChunk chunk, EnumChunkDirtyReason reason)
+    {
         cells.Report(BlockBox.OfChunk(chunkCoord.X, chunkCoord.Y, chunkCoord.Z));
+    }
 
     private void OnChunkColumnUnloaded(Vec3i chunkCoord) =>
         cells.Report(BlockBox.OfChunkColumn(chunkCoord.X, chunkCoord.Z));
@@ -85,9 +93,9 @@ public sealed class SmokeFlowField : IDisposable
     private SmokeCell ReadCell(int x, int y, int z)
     {
         BlockPos position = probe.Set(x, y, z);
-        if (blockAccessor.GetChunkAtBlockPos(position) == null) return SmokeCell.Unloaded;
+        if (chunkReads.PrepareChunkAt(x, y, z) == null) return SmokeCell.Unloaded;
 
-        Block block = blockAccessor.GetMostSolidBlock(position);
+        Block block = chunkReads.BlocksOfPreparedChunks.GetMostSolidBlock(position);
         Block tagged = block is BlockMultiblock multiblock ? ControlBlockOf(multiblock, position) : block;
         bool isSemiporous = semiporousTags.Overlaps(tagged.Tags);
         if (isSemiporous || porousTags.Overlaps(tagged.Tags)) return new SmokeCell(0, null, isSemiporous);
@@ -117,6 +125,7 @@ public sealed class SmokeFlowField : IDisposable
     private Block ControlBlockOf(BlockMultiblock multiblock, BlockPos partPosition)
     {
         controlProbe.Set(partPosition.X, partPosition.Y, partPosition.Z).Add(multiblock.OffsetInv);
-        return blockAccessor.GetBlock(controlProbe);
+        chunkReads.PrepareChunkAt(controlProbe.X, controlProbe.Y, controlProbe.Z);
+        return chunkReads.BlocksOfPreparedChunks.GetBlock(controlProbe);
     }
 }

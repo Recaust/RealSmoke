@@ -28,8 +28,8 @@ public static class SmokeParcelOperations
     private const float UnburntTemperatureDivisor = 600;
 
     public static SmokeParcelState Create(
-        Vec3d position,
-        Vec3d velocity,
+        FastVec3d position,
+        FastVec3d velocity,
         int amount,
         float temperature,
         SmokeContent content,
@@ -186,8 +186,8 @@ public static class SmokeParcelOperations
     public static bool TrySplit(
         SmokeParcelState source,
         int requestedAmount,
-        Vec3d destination,
-        Vec3d destinationVelocity,
+        FastVec3d destination,
+        FastVec3d destinationVelocity,
         out SmokeParcelState remaining,
         out SmokeParcelState created)
     {
@@ -261,7 +261,7 @@ public static class SmokeParcelOperations
             && IsFinite(incoming.PreviousPosition);
     }
 
-    private static bool CanSplit(SmokeParcelState source, int requestedAmount, Vec3d destination, Vec3d destinationVelocity)
+    private static bool CanSplit(SmokeParcelState source, int requestedAmount, FastVec3d destination, FastVec3d destinationVelocity)
     {
         return requestedAmount > 0
             && float.IsFinite(source.Amount)
@@ -284,9 +284,9 @@ public static class SmokeParcelOperations
             WeightedValue(target.Unburnt, incoming.Unburnt, targetAmount, incomingAmount, totalAmount));
     }
 
-    private static Vec3d WeightedVector(Vec3d target, Vec3d incoming, float targetAmount, float incomingAmount, float totalAmount)
+    private static FastVec3d WeightedVector(FastVec3d target, FastVec3d incoming, float targetAmount, float incomingAmount, float totalAmount)
     {
-        return new Vec3d(
+        return new FastVec3d(
             WeightedValue((float)target.X, (float)incoming.X, targetAmount, incomingAmount, totalAmount),
             WeightedValue((float)target.Y, (float)incoming.Y, targetAmount, incomingAmount, totalAmount),
             WeightedValue((float)target.Z, (float)incoming.Z, targetAmount, incomingAmount, totalAmount));
@@ -297,7 +297,7 @@ public static class SmokeParcelOperations
         return (target * targetAmount + incoming * incomingAmount) / totalAmount;
     }
 
-    private static bool IsFinite(Vec3d vector)
+    private static bool IsFinite(FastVec3d vector)
     {
         return double.IsFinite(vector.X) && double.IsFinite(vector.Y) && double.IsFinite(vector.Z);
     }

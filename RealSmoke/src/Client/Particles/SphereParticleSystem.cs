@@ -381,7 +381,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
             Vec3d cameraPos = capi.World.Player?.Entity?.CameraPos;
             if (cameraPos == null) continue;
 
-            SimulateOffThread(SimulationStepSeconds, cameraPos.Clone());
+            SimulateOffThread(SimulationStepSeconds, cameraPos);
         }
     }
 

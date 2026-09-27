@@ -125,32 +125,6 @@ public class SmokeEmitterRulesTest
     }
 
     [Fact]
-    public void An_emitter_runs_only_while_a_player_is_well_inside_the_smoke_range()
-    {
-        const int maxSmokeDistance = 500;
-
-        Assert.True(SmokeUtils.IsPlayerInEmissionRange(300, 100, -200, maxSmokeDistance));
-        Assert.False(SmokeUtils.IsPlayerInEmissionRange(maxSmokeDistance, 0, 0, maxSmokeDistance));
-        Assert.False(SmokeUtils.IsPlayerInEmissionRange(0, 0, -maxSmokeDistance, maxSmokeDistance));
-    }
-
-    [Fact]
-    public void A_tiny_configured_smoke_range_still_covers_a_player_beside_the_emitter()
-    {
-        Assert.True(SmokeUtils.IsPlayerInEmissionRange(1, 0, 1, maxSmokeDistanceToPlayer: 0));
-        Assert.True(SmokeUtils.IsPlayerInEmissionRange(1, 0, 1, maxSmokeDistanceToPlayer: int.MinValue));
-    }
-
-    [Theory]
-    [InlineData(double.NaN, 0, 0)]
-    [InlineData(0, double.PositiveInfinity, 0)]
-    [InlineData(0, 0, double.NegativeInfinity)]
-    public void A_player_with_a_broken_position_is_never_in_range(double offsetX, double offsetY, double offsetZ)
-    {
-        Assert.False(SmokeUtils.IsPlayerInEmissionRange(offsetX, offsetY, offsetZ, int.MaxValue));
-    }
-
-    [Fact]
     public void Smoke_vented_upward_rises_from_the_middle_of_the_opening()
     {
         BlockPos source = new BlockPos(10, 64, -20);
@@ -197,12 +171,10 @@ public class SmokeEmitterRulesTest
         BlockPos target = source.EastCopy();
         SmokeUtils.VentPosition(source, target, out _, out _, out _);
         SmokeUtils.VentVelocity(source, target, out _, out _, out _);
-        SmokeUtils.IsPlayerInEmissionRange(1, 2, 3, 500);
 
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         SmokeUtils.VentPosition(source, target, out _, out _, out _);
         SmokeUtils.VentVelocity(source, target, out _, out _, out _);
-        SmokeUtils.IsPlayerInEmissionRange(1, 2, 3, 500);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
         Assert.Equal(0, allocated);

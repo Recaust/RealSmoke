@@ -128,8 +128,8 @@ public class SmokeParcelOperationsTest
             carbon: 1,
             moisture: 0,
             unburnt: 0,
-            position: new Vec3d(2, 4, 6),
-            velocity: new Vec3d(1, 2, 3),
+            position: new FastVec3d(2, 4, 6),
+            velocity: new FastVec3d(1, 2, 3),
             sourceBlockHeight: 8,
             highestBlockHeight: 9);
         SmokeParcelState incoming = CreateState(
@@ -138,8 +138,8 @@ public class SmokeParcelOperationsTest
             carbon: 0,
             moisture: 1,
             unburnt: 1,
-            position: new Vec3d(6, 8, 10),
-            velocity: new Vec3d(5, 6, 7),
+            position: new FastVec3d(6, 8, 10),
+            velocity: new FastVec3d(5, 6, 7),
             sourceBlockHeight: 3,
             highestBlockHeight: 12);
 
@@ -185,10 +185,10 @@ public class SmokeParcelOperationsTest
             carbon: 0.2f,
             moisture: 0.4f,
             unburnt: 0.6f,
-            position: new Vec3d(1, 2, 3),
-            velocity: new Vec3d(4, 5, 6));
-        Vec3d destination = new Vec3d(7, 8, 9);
-        Vec3d destinationVelocity = new Vec3d(-1, 0, 1);
+            position: new FastVec3d(1, 2, 3),
+            velocity: new FastVec3d(4, 5, 6));
+        FastVec3d destination = new FastVec3d(7, 8, 9);
+        FastVec3d destinationVelocity = new FastVec3d(-1, 0, 1);
 
         bool split = SmokeParcelOperations.TrySplit(source, 5, destination, destinationVelocity, out SmokeParcelState remaining, out SmokeParcelState created);
 
@@ -209,11 +209,11 @@ public class SmokeParcelOperationsTest
     public void Split_merge_and_transfer_carry_every_untouched_field_through_unchanged()
     {
         SmokeParcelState source = new SmokeParcelState(
-            new Vec3d(1, 2, 3), new Vec3d(4, 5, 6), new Vec3d(0, 1, 2), 20, 600, 0.2f, 0.4f, 0.6f,
+            new FastVec3d(1, 2, 3), new FastVec3d(4, 5, 6), new FastVec3d(0, 1, 2), 20, 600, 0.2f, 0.4f, 0.6f,
             lifetime: 7, sourceBlockHeight: 8, highestBlockHeightReached: 9, isOutside: true, isSemiporous: true,
             environmentTemperature: 11, hasCollided: true, timeSinceDissipation: 12, timeSinceSpread: 13);
 
-        SmokeParcelOperations.TrySplit(source, 5, new Vec3d(7, 8, 9), new Vec3d(), out SmokeParcelState remaining,
+        SmokeParcelOperations.TrySplit(source, 5, new FastVec3d(7, 8, 9), new FastVec3d(), out SmokeParcelState remaining,
             out SmokeParcelState created);
         SmokeParcelOperations.TryMerge(remaining, created, out SmokeParcelState merged);
         SmokeParcelState transferred = SmokeParcelOperations.TransferInto(source, 4, 100, new SmokeContent(0, 0, 0)).State;
@@ -221,7 +221,7 @@ public class SmokeParcelOperationsTest
         Assert.Equal(source.Position, remaining.Position);
         Assert.Equal(source.Velocity, remaining.Velocity);
         Assert.Equal(source.PreviousPosition, remaining.PreviousPosition);
-        Assert.Equal(new Vec3d(7, 8, 9), created.PreviousPosition);
+        Assert.Equal(new FastVec3d(7, 8, 9), created.PreviousPosition);
         Assert.False(created.HasCollided);
         Assert.True(merged.HasCollided);
         Assert.Equal(source.Position, transferred.Position);
@@ -244,8 +244,8 @@ public class SmokeParcelOperationsTest
     {
         SmokeParcelState source = CreateState(amount: 10, energy: 100);
 
-        Assert.False(SmokeParcelOperations.TrySplit(source, 0, new Vec3d(), new Vec3d(), out SmokeParcelState zero, out _));
-        Assert.False(SmokeParcelOperations.TrySplit(source, 11, new Vec3d(), new Vec3d(), out SmokeParcelState excessive, out _));
+        Assert.False(SmokeParcelOperations.TrySplit(source, 0, new FastVec3d(), new FastVec3d(), out SmokeParcelState zero, out _));
+        Assert.False(SmokeParcelOperations.TrySplit(source, 11, new FastVec3d(), new FastVec3d(), out SmokeParcelState excessive, out _));
         Assert.Equal(source.Amount, zero.Amount);
         Assert.Equal(source.Energy, zero.Energy);
         Assert.Equal(source.Amount, excessive.Amount);
@@ -289,13 +289,13 @@ public class SmokeParcelOperationsTest
         float moisture = 0,
         float unburnt = 0,
         float environmentTemperature = 0,
-        Vec3d position = null,
-        Vec3d velocity = null,
+        FastVec3d position = default,
+        FastVec3d velocity = default,
         float sourceBlockHeight = 0,
         int highestBlockHeight = 0)
     {
         return new SmokeParcelState(
-            position ?? new Vec3d(), velocity ?? new Vec3d(), new Vec3d(), amount, energy, carbon, moisture, unburnt,
+            position, velocity, default, amount, energy, carbon, moisture, unburnt,
             0, sourceBlockHeight, highestBlockHeight, false, false,
             environmentTemperature);
     }

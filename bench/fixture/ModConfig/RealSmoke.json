@@ -3,7 +3,7 @@
   "SmokeMultiplier": 4.0,
   "MaxChimneyHeight": 16,
   "DissipationRate": 0.05,
-  "MaxSmokeEntities": 20000,
+  "MaxSmokeParcels": 20000,
   "MaxSmokeDistanceToPlayer": 500,
   "Asphyxiation": true,
   "DisableSmallEmitters": false

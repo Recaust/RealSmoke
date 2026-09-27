@@ -27,9 +27,9 @@ public sealed class SmokeController : IDisposable
     public SmokeController(ICoreServerAPI serverApi)
     {
         this.serverApi = serverApi ?? throw new ArgumentNullException(nameof(serverApi));
-        parcelAuthority = new SmokeParcelAuthority(Math.Max(RealSmokeConfig.Instance.MaxSmokeEntities, 1));
+        parcelAuthority = new SmokeParcelAuthority(Math.Max(RealSmokeConfig.Instance.MaxSmokeParcels, 1));
         parcelSimulator = new SmokeParcelSimulator(serverApi);
-        createdParcels = new List<SmokeParcelHandle>(Math.Max(RealSmokeConfig.Instance.MaxSmokeEntities, 1));
+        createdParcels = new List<SmokeParcelHandle>(Math.Max(RealSmokeConfig.Instance.MaxSmokeParcels, 1));
         tickListenerId = serverApi.Event.RegisterGameTickListener(OnServerTick, SmokeStepSlices.SliceMilliseconds);
     }
 
@@ -37,7 +37,6 @@ public sealed class SmokeController : IDisposable
     public long SliceCount { get; private set; }
     public int ParcelCount => parcelAuthority.Count;
     public int CapacityLimit => parcelAuthority.CapacityLimit;
-    public void SetCapacityLimit(int capacity) => parcelAuthority.SetCapacityLimit(capacity);
 
     public bool TryFindNearestParcel(
         Vec3d center,
@@ -88,12 +87,14 @@ public sealed class SmokeController : IDisposable
             return false;
         }
 
+        FastVec3d destination = new FastVec3d(position.X, position.Y, position.Z);
+        FastVec3d destinationVelocity = new FastVec3d(velocity.X, velocity.Y, velocity.Z);
         if (amount == sourceAmount)
         {
-            return parcelAuthority.TryRelocate(source, position, velocity);
+            return parcelAuthority.TryRelocate(source, destination, destinationVelocity);
         }
 
-        return parcelAuthority.TrySplit(source, amount, position, velocity, out _);
+        return parcelAuthority.TrySplit(source, amount, destination, destinationVelocity, out _);
     }
 
     public bool TryTransferIntoNearestParcel(
@@ -127,10 +128,7 @@ public sealed class SmokeController : IDisposable
         return GetSmokeAmount(center, horizontalRange, verticalRange) > limit;
     }
 
-    public int DespawnSmoke(Vec3d center, float horizontalRange, float verticalRange)
-    {
-        return parcelAuthority.ClearRange(center, horizontalRange, verticalRange);
-    }
+    public int DespawnAllSmoke() => parcelAuthority.Clear();
 
     public void Dispose()
     {
@@ -138,8 +136,11 @@ public sealed class SmokeController : IDisposable
         parcelSimulator.Dispose();
     }
 
+    // Config editors such as AutoConfigLib mutate RealSmokeConfig.Instance in place, so the file
+    // poll never sees a change; the limit is therefore applied from the live instance every tick.
     private void OnServerTick(float elapsedSeconds)
     {
+        ApplyConfiguredCapacityLimit();
         if (!RealSmokeConfig.Instance.Enabled)
         {
             if (parcelAuthority.Count > 0) parcelAuthority.Clear();
@@ -147,6 +148,12 @@ public sealed class SmokeController : IDisposable
         }
 
         sliceSchedule.Advance(elapsedSeconds, AdvanceSlice);
+    }
+
+    private void ApplyConfiguredCapacityLimit()
+    {
+        int configuredLimit = Math.Max(RealSmokeConfig.Instance.MaxSmokeParcels, 0);
+        if (configuredLimit != parcelAuthority.CapacityLimit) parcelAuthority.SetCapacityLimit(configuredLimit);
     }
 
     // The step's fixed work is spread too: cache expiry opens it, the merge share sits mid-step,

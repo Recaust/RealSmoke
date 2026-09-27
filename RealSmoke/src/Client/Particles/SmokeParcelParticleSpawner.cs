@@ -37,6 +37,8 @@ public sealed class SmokeParcelParticleSpawner
     private float cycleElapsedSeconds;
     private float cycleStepSeconds;
 
+    public int ReplicaCount => replicas.Count;
+
     public SmokeParcelParticleSpawner(ICoreClientAPI clientApi, float cycleSeconds)
     {
         this.clientApi = clientApi;

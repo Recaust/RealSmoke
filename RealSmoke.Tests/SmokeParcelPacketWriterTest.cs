@@ -45,22 +45,49 @@ public class SmokeParcelPacketWriterTest
     }
 
     [Fact]
-    public void New_physics_step_encodes_the_current_state()
+    public void A_parcel_is_encoded_again_only_once_its_state_has_changed()
     {
         SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter();
-        (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(1);
+        (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(2);
         List<byte[]> packets = new List<byte[]>();
-        writer.SyncToSimulationSlice(1);
         writer.Write(1, EffectiveDistance, handles, sources, packets);
 
         sources[0] = Source(42);
-        writer.SyncToSimulationSlice(1);
         writer.Write(2, EffectiveDistance, handles, sources, packets);
-        Assert.NotEqual(42, PackedRecords.Unpack(Decode(packets[0]))[0].PositionX);
 
-        writer.SyncToSimulationSlice(2);
-        writer.Write(3, EffectiveDistance, handles, sources, packets);
         Assert.Equal(42, PackedRecords.Unpack(Decode(packets[0]))[0].PositionX);
+        Assert.Equal(handles.Count + 1, writer.EncodedRecordCount);
+    }
+
+    [Fact]
+    public void A_reused_slot_is_encoded_for_its_new_parcel_even_with_the_same_state()
+    {
+        SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter();
+        List<SmokeParcelReplicationSource> sources = new List<SmokeParcelReplicationSource> { Source(1) };
+        List<byte[]> packets = new List<byte[]>();
+        writer.Write(1, EffectiveDistance, new List<SmokeParcelHandle> { new SmokeParcelHandle(4, 1) }, sources, packets);
+
+        SmokeParcelHandle reused = new SmokeParcelHandle(4, 2);
+        writer.Write(2, EffectiveDistance, new List<SmokeParcelHandle> { reused }, sources, packets);
+
+        Assert.Equal(reused, PackedRecords.Unpack(Decode(packets[0]))[0].Handle);
+    }
+
+    [Fact]
+    public void A_parcel_with_an_unknown_environment_temperature_is_not_encoded_again_while_unchanged()
+    {
+        SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter();
+        List<SmokeParcelHandle> handles = new List<SmokeParcelHandle> { new SmokeParcelHandle(1, 1) };
+        List<SmokeParcelReplicationSource> sources = new List<SmokeParcelReplicationSource>
+        {
+            new SmokeParcelReplicationSource(1, 2, 3, 0, 0, 0, 10, 100, 0, 0, 0, false, float.NaN)
+        };
+        List<byte[]> packets = new List<byte[]>();
+
+        writer.Write(1, EffectiveDistance, handles, sources, packets);
+        writer.Write(2, EffectiveDistance, handles, sources, packets);
+
+        Assert.Equal(1, writer.EncodedRecordCount);
     }
 
     [Fact]
@@ -103,35 +130,33 @@ public class SmokeParcelPacketWriterTest
     }
 
     [Fact]
-    public void Encoding_allocates_only_the_packet_it_returns()
+    public void A_revision_of_the_same_size_reuses_its_packets_and_allocates_nothing()
     {
-        const int SmallRevision = 100;
-        const int LargeRevision = 2 * SmallRevision;
-        const int ArrayRoundingBytes = 16;
-        // The minimum over several runs discards one-off runtime allocation (JIT, lazy caches).
-        const int MeasurementAttempts = 5;
-        SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter();
-        (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(LargeRevision);
+        const int PartCount = 3;
+        SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter(partRecordByteBudget: SmokeParcelRecordCodec.RecordLength * 2);
+        (List<SmokeParcelHandle> handles, _) = Parcels(2 * PartCount);
         List<byte[]> packets = new List<byte[]>();
-        writer.SyncToSimulationSlice(0);
+        const int SecondStateShift = 2;
+        MeasureFreshStates(writer, SecondStateShift - 1, handles, packets);
+
+        long allocated = MeasureFreshStates(writer, SecondStateShift, handles, packets);
+
+        Assert.Equal(PartCount, packets.Count);
+        Assert.Equal(0, allocated);
+        Assert.Equal(handles[0].SlotId + SecondStateShift, PackedRecords.Unpack(Decode(packets[0]))[0].PositionX);
+    }
+
+    [Fact]
+    public void A_part_whose_size_changed_still_decodes_whole()
+    {
+        SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter();
+        (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(4);
+        List<byte[]> packets = new List<byte[]>();
         writer.Write(1, EffectiveDistance, handles, sources, packets);
 
-        List<SmokeParcelHandle> smallHandles = handles.GetRange(0, SmallRevision);
-        List<SmokeParcelReplicationSource> smallSources = sources.GetRange(0, SmallRevision);
-        long smallAllocated = long.MaxValue;
-        long largeAllocated = long.MaxValue;
-        int smallPacketBytes = 0;
-        int largePacketBytes = 0;
-        for (int attempt = 1; attempt <= MeasurementAttempts; attempt++)
-        {
-            (long small, smallPacketBytes) = MeasureFreshStep(writer, 2 * attempt, smallHandles, smallSources, packets);
-            (long large, largePacketBytes) = MeasureFreshStep(writer, 2 * attempt + 1, handles, sources, packets);
-            smallAllocated = Math.Min(smallAllocated, small);
-            largeAllocated = Math.Min(largeAllocated, large);
-        }
+        writer.Write(2, EffectiveDistance, handles.GetRange(0, 2), sources.GetRange(0, 2), packets);
 
-        Assert.Single(packets);
-        Assert.InRange(largeAllocated - smallAllocated - (largePacketBytes - smallPacketBytes), -ArrayRoundingBytes, ArrayRoundingBytes);
+        Assert.Equal(handles.GetRange(0, 2), PackedRecords.Unpack(Decode(Assert.Single(packets))).ConvertAll(record => record.Handle));
     }
 
     [Fact]
@@ -168,14 +193,13 @@ public class SmokeParcelPacketWriterTest
         Assert.Throws<ArgumentException>(() => writer.Write(1, EffectiveDistance, handles, sources, new List<byte[]>()));
     }
 
-    private static (long Allocated, int PacketBytes) MeasureFreshStep(SmokeParcelPacketWriter writer, long physicsStep,
-        List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources, List<byte[]> packets)
+    private static long MeasureFreshStates(SmokeParcelPacketWriter writer, int stateShift,
+        List<SmokeParcelHandle> handles, List<byte[]> packets)
     {
-        writer.SyncToSimulationSlice(physicsStep);
+        List<SmokeParcelReplicationSource> sources = handles.ConvertAll(handle => Source(handle.SlotId + stateShift));
         long before = GC.GetAllocatedBytesForCurrentThread();
         writer.Write(2, EffectiveDistance, handles, sources, packets);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        return (allocated, packets[0].Length);
+        return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 
     private static SmokeParcelReplicationBatch Decode(byte[] packet)

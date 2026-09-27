@@ -48,6 +48,24 @@ public class GasPumpOutputSelectionTest
         Assert.True(BlockEntityBehaviorRealGasPump.DrawsFromBelow(new[] { other, PumpBehavior(null) }));
     }
 
+    [Fact]
+    public void Checking_whether_a_pump_draws_from_below_allocates_nothing()
+    {
+        JObject properties = new JObject
+        {
+            ["inputLocation"] = "below",
+            ["outputLocations"] = new JArray("above", "north")
+        };
+        BlockEntityBehaviorType[] behaviors = { PumpBehavior(new JsonObject(properties)) };
+        BlockEntityBehaviorRealGasPump.DrawsFromBelow(behaviors);
+
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+        BlockEntityBehaviorRealGasPump.DrawsFromBelow(behaviors);
+        long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(0, allocated);
+    }
+
     private static BlockEntityBehaviorType PumpBehavior(JsonObject properties) =>
         new BlockEntityBehaviorType { Name = BlockEntityBehaviorRealGasPump.ClassName, properties = properties };
 }

@@ -13,7 +13,7 @@ public class SmokeSlowWorkScheduleTest
         List<SmokeParcelHandle> parcels = new List<SmokeParcelHandle>();
         for (int parcelIndex = 0; parcelIndex < 12; parcelIndex++)
         {
-            store.TryCreate(new SmokeParcelState(new Vec3d()), out SmokeParcelHandle parcel);
+            store.TryCreate(new SmokeParcelState(new FastVec3d()), out SmokeParcelHandle parcel);
             parcels.Add(parcel);
         }
 

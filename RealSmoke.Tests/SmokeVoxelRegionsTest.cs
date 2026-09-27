@@ -1,3 +1,4 @@
+using System;
 using RealSmoke.Smoke.Simulation;
 using Vintagestory.API.MathTools;
 
@@ -30,6 +31,26 @@ public class SmokeVoxelRegionsTest
         new Cuboidf(0.25f, 0.25f, 0, 0.75f, 0.75f, 0.25f),
         new Cuboidf(0.25f, 0.25f, 0.75f, 0.75f, 0.75f, 1)
     };
+
+    [Fact]
+    public void A_box_array_read_again_is_divided_once()
+    {
+        Assert.Same(SmokeVoxelRegions.Of(MidWallAcrossX), SmokeVoxelRegions.Of(MidWallAcrossX));
+    }
+
+    [Fact]
+    public void Reading_a_box_array_again_allocates_nothing()
+    {
+        Cuboidf[] partition = (Cuboidf[])LShapedPartition.Clone();
+        SmokeVoxelRegions.Of(partition);
+        SmokeVoxelRegions.Of(BottomSlab);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        SmokeVoxelRegions.Of(partition);
+        SmokeVoxelRegions.Of(BottomSlab);
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
 
     [Fact]
     public void A_block_without_boxes_or_with_one_open_space_is_not_divided()

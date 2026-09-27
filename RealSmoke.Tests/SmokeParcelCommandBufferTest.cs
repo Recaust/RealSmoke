@@ -14,8 +14,8 @@ public class SmokeParcelCommandBufferTest
         SmokeParcelCommandBuffer buffer = new SmokeParcelCommandBuffer();
         List<SmokeParcelHandle> created = new List<SmokeParcelHandle>();
 
-        buffer.QueueCreate(new SmokeParcelState(new Vec3d(1, 0, 0)));
-        buffer.QueueCreate(new SmokeParcelState(new Vec3d(2, 0, 0)));
+        buffer.QueueCreate(new SmokeParcelState(new FastVec3d(1, 0, 0)));
+        buffer.QueueCreate(new SmokeParcelState(new FastVec3d(2, 0, 0)));
         buffer.Drain(store, created);
 
         Assert.Equal(2, store.Count);
@@ -28,8 +28,8 @@ public class SmokeParcelCommandBufferTest
     public void Draining_applies_every_queued_removal_to_the_store()
     {
         SmokeParcelStore store = new SmokeParcelStore(2);
-        store.TryCreate(new SmokeParcelState(new Vec3d(1, 0, 0)), out SmokeParcelHandle first);
-        store.TryCreate(new SmokeParcelState(new Vec3d(2, 0, 0)), out SmokeParcelHandle second);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(1, 0, 0)), out SmokeParcelHandle first);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(2, 0, 0)), out SmokeParcelHandle second);
         SmokeParcelCommandBuffer buffer = new SmokeParcelCommandBuffer();
 
         buffer.QueueRemove(first);
@@ -44,12 +44,12 @@ public class SmokeParcelCommandBufferTest
     public void A_removal_frees_its_slot_for_a_creation_queued_in_the_same_drain()
     {
         SmokeParcelStore store = new SmokeParcelStore(1);
-        store.TryCreate(new SmokeParcelState(new Vec3d(1, 0, 0)), out SmokeParcelHandle existing);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(1, 0, 0)), out SmokeParcelHandle existing);
         SmokeParcelCommandBuffer buffer = new SmokeParcelCommandBuffer();
         List<SmokeParcelHandle> created = new List<SmokeParcelHandle>();
 
         buffer.QueueRemove(existing);
-        buffer.QueueCreate(new SmokeParcelState(new Vec3d(2, 0, 0)));
+        buffer.QueueCreate(new SmokeParcelState(new FastVec3d(2, 0, 0)));
         buffer.Drain(store, created);
 
         Assert.Equal(1, store.Count);
@@ -63,7 +63,7 @@ public class SmokeParcelCommandBufferTest
     {
         SmokeParcelStore store = new SmokeParcelStore(2);
         SmokeParcelCommandBuffer buffer = new SmokeParcelCommandBuffer();
-        buffer.QueueCreate(new SmokeParcelState(new Vec3d(1, 0, 0)));
+        buffer.QueueCreate(new SmokeParcelState(new FastVec3d(1, 0, 0)));
 
         buffer.Drain(store, null);
         buffer.Drain(store, null);
@@ -78,8 +78,8 @@ public class SmokeParcelCommandBufferTest
         SmokeParcelCommandBuffer buffer = new SmokeParcelCommandBuffer();
         List<SmokeParcelHandle> created = new List<SmokeParcelHandle>();
 
-        buffer.QueueCreate(new SmokeParcelState(new Vec3d(1, 0, 0)));
-        buffer.QueueCreate(new SmokeParcelState(new Vec3d(2, 0, 0)));
+        buffer.QueueCreate(new SmokeParcelState(new FastVec3d(1, 0, 0)));
+        buffer.QueueCreate(new SmokeParcelState(new FastVec3d(2, 0, 0)));
         buffer.Drain(store, created);
 
         Assert.Equal(1, store.Count);

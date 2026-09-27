@@ -9,9 +9,9 @@ public class SmokeParcelLifecycleTest
     public void Advance_tracks_lifetime_timers_and_the_highest_reached_block()
     {
         SmokeParcelState state = new SmokeParcelState(
-            new Vec3d(0, 12.75, 0),
-            new Vec3d(),
-            new Vec3d(),
+            new FastVec3d(0, 12.75, 0),
+            new FastVec3d(),
+            new FastVec3d(),
             10,
             100,
             0,
@@ -38,9 +38,9 @@ public class SmokeParcelLifecycleTest
     public void Advance_ignores_invalid_duration_without_producing_non_finite_state()
     {
         SmokeParcelState state = new SmokeParcelState(
-            new Vec3d(0, double.NaN, 0),
-            new Vec3d(),
-            new Vec3d(),
+            new FastVec3d(0, double.NaN, 0),
+            new FastVec3d(),
+            new FastVec3d(),
             10,
             100,
             0,
@@ -67,7 +67,7 @@ public class SmokeParcelLifecycleTest
     public void The_store_overload_allocates_no_garbage()
     {
         SmokeParcelStore store = new SmokeParcelStore(1);
-        store.TryCreate(new SmokeParcelState(new Vec3d(0, 12.75, 0)), out _);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(0, 12.75, 0)), out _);
         SmokeParcelLifecycle.Advance(store, 0, 0.5f);
 
         long allocatedBefore = System.GC.GetAllocatedBytesForCurrentThread();

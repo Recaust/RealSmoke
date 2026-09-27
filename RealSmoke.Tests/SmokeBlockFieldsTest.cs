@@ -28,9 +28,20 @@ public class SmokeBlockFieldsTest
     private sealed class FakeWorld
     {
         private readonly Dictionary<(int X, int Y, int Z), SmokeCell> cells = new Dictionary<(int X, int Y, int Z), SmokeCell>();
+        private readonly HashSet<(int X, int Y, int Z)> cellsRead = new HashSet<(int X, int Y, int Z)>();
 
         public int CellReads { get; private set; }
-        public SmokeBlockChanges Changes { get; } = new SmokeBlockChanges();
+        public int DistinctCellsRead => cellsRead.Count;
+
+        public void ForgetReads()
+        {
+            CellReads = 0;
+            cellsRead.Clear();
+        }
+        public FakeWorld(int changeLifetimeSteps = BlockCohortCache<SmokeBlockField>.VisitIntervalSteps) =>
+            Changes = new SmokeBlockChanges(changeLifetimeSteps);
+
+        public SmokeBlockChanges Changes { get; }
 
         public FakeWorld Set(int x, int y, int z, int sealedFaces, params Cuboidf[] boxes)
         {
@@ -89,6 +100,7 @@ public class SmokeBlockFieldsTest
         private SmokeCell CellAt(int x, int y, int z)
         {
             CellReads++;
+            cellsRead.Add((x, y, z));
             return cells.TryGetValue((x, y, z), out SmokeCell cell) ? cell : default;
         }
     }
@@ -241,7 +253,22 @@ public class SmokeBlockFieldsTest
         SmokeBlockFields fields = new FakeWorld().CreateFields();
         SmokeBlockField first = fields.FieldAt(0, 0, 0);
 
-        for (int step = 0; step < 2 * BlockCohortCache<SmokeBlockField>.LifetimeSteps; step++) fields.BeginStep();
+        int evictionDeadlineSteps = BlockCohortCache<SmokeBlockField>.IdleStepsBeforeEviction
+            + BlockCohortCache<SmokeBlockField>.VisitIntervalSteps;
+        for (int step = 0; step < evictionDeadlineSteps; step++) fields.BeginStep();
+
+        Assert.NotSame(first, fields.FieldAt(0, 0, 0));
+    }
+
+    [Fact]
+    public void A_record_checked_against_long_remembered_changes_is_still_dropped_once_idle()
+    {
+        const int longChangeLifetimeSteps = 3 * BlockCohortCache<SmokeBlockField>.VisitIntervalSteps;
+        const int evictionDeadlineSteps = BlockCohortCache<SmokeBlockField>.IdleStepsBeforeEviction + longChangeLifetimeSteps;
+        SmokeBlockFields fields = new FakeWorld(longChangeLifetimeSteps).CreateFields();
+        SmokeBlockField first = fields.FieldAt(0, 0, 0);
+
+        for (int step = 0; step < evictionDeadlineSteps; step++) fields.BeginStep();
 
         Assert.NotSame(first, fields.FieldAt(0, 0, 0));
     }
@@ -340,6 +367,20 @@ public class SmokeBlockFieldsTest
     }
 
     [Fact]
+    public void A_flow_search_reads_each_cell_it_visits_only_once()
+    {
+        FakeWorld world = CorridorWithOpeningsAtEitherEnd();
+        SmokeBlockFields fields = world.CreateFields();
+        SmokeBlockField field = fields.FieldAt(0, 0, 0);
+        world.ForgetReads();
+
+        Assert.Equal(BlockFacing.indexEAST, fields.FlowOf(field, 1).Face);
+
+        Assert.True(world.DistinctCellsRead > 0);
+        Assert.Equal(world.DistinctCellsRead, world.CellReads);
+    }
+
+    [Fact]
     public void Each_side_of_a_voxel_wall_inside_a_block_has_its_own_flow()
     {
         SmokeBlockFields fields = CorridorWithOpeningsAtEitherEnd().Chiseled(1, 0, 0, MidWallAcrossX).CreateFields();
@@ -354,7 +395,7 @@ public class SmokeBlockFieldsTest
 
     private static void StepThroughLifetimesWhileUsing(FakeWorld world, SmokeBlockFields fields, int lifetimes)
     {
-        for (int step = 0; step < lifetimes * BlockCohortCache<SmokeBlockField>.LifetimeSteps; step++)
+        for (int step = 0; step < lifetimes * BlockCohortCache<SmokeBlockField>.VisitIntervalSteps; step++)
         {
             world.Changes.BeginStep();
             fields.BeginStep();

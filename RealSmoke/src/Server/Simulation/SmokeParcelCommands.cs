@@ -34,8 +34,8 @@ public sealed class SmokeParcelCommands
     public bool TrySplit(
         SmokeParcelHandle source,
         int requestedAmount,
-        Vec3d destination,
-        Vec3d destinationVelocity,
+        FastVec3d destination,
+        FastVec3d destinationVelocity,
         out SmokeParcelHandle created)
     {
         created = SmokeParcelHandle.Invalid;

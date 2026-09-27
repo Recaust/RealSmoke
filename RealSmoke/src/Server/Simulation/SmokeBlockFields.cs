@@ -63,6 +63,7 @@ public sealed class SmokeBlockFields
     private readonly Func<int, int, int, SmokeCell> cellAt;
     private readonly SmokeBlockChanges changes;
     private readonly SmokeEscapeSearch escapeSearch;
+    private readonly SearchWindowCells searchCells;
     private readonly BlockCohortCache<SmokeBlockField> fields;
     private readonly int horizontalChangeReach;
     private readonly int verticalChangeReach;
@@ -74,7 +75,8 @@ public sealed class SmokeBlockFields
         this.cellAt = cellAt ?? throw new ArgumentNullException(nameof(cellAt));
         this.changes = changes ?? throw new ArgumentNullException(nameof(changes));
         escapeSearch = new SmokeEscapeSearch(IsFaceOpenToFlow, RegionsOnFace, horizontalReach, climbGoal);
-        fields = new BlockCohortCache<SmokeBlockField>(KeepUnlessChanged);
+        searchCells = new SearchWindowCells(cellAt, horizontalReach + 1, climbGoal + 1);
+        fields = new BlockCohortCache<SmokeBlockField>(KeepUnlessChanged, changes.LifetimeSteps);
         horizontalChangeReach = horizontalReach + 1;
         verticalChangeReach = climbGoal + 1;
     }
@@ -94,8 +96,8 @@ public sealed class SmokeBlockFields
     {
         if (buoyancySign == 0) return SmokeFlow.None;
         if (field.Cell.Regions != null) return FlowOfRegion(field, Math.Sign(buoyancySign), region);
-        if (buoyancySign > 0) return field.RisingFlow ??= escapeSearch.FindFlow(field.X, field.Y, field.Z, 1);
-        return field.SinkingFlow ??= escapeSearch.FindFlow(field.X, field.Y, field.Z, -1);
+        if (buoyancySign > 0) return field.RisingFlow ??= FindFlow(field, 1);
+        return field.SinkingFlow ??= FindFlow(field, -1);
     }
 
     private SmokeFlow FlowOfRegion(SmokeBlockField field, int buoyancySign, int region)
@@ -104,7 +106,13 @@ public sealed class SmokeBlockFields
 
         field.FlowByRegion ??= new SmokeFlow?[2 * SmokeVoxelRegions.MaximumRegions];
         int slot = 2 * region + (buoyancySign > 0 ? 1 : 0);
-        return field.FlowByRegion[slot] ??= escapeSearch.FindFlow(field.X, field.Y, field.Z, buoyancySign, region);
+        return field.FlowByRegion[slot] ??= FindFlow(field, buoyancySign, region);
+    }
+
+    private SmokeFlow FindFlow(SmokeBlockField field, int buoyancySign, int region = 0)
+    {
+        searchCells.BeginSearch(field.X, field.Y, field.Z);
+        return escapeSearch.FindFlow(field.X, field.Y, field.Z, buoyancySign, region);
     }
 
     private SmokeBlockField Build(int x, int y, int z)
@@ -196,11 +204,74 @@ public sealed class SmokeBlockFields
         }
     }
 
-    private int RegionsOnFace(int x, int y, int z, int face) => cellAt(x, y, z).RegionsOnFace(face);
+    private int RegionsOnFace(int x, int y, int z, int face) => searchCells.CellAt(x, y, z).RegionsOnFace(face);
 
-    private bool IsFaceOpenToFlow(int x, int y, int z, int face) =>
-        SmokeCellFaces.IsOpenToFlow(cellAt(x, y, z), NeighborOf(x, y, z, face), face);
+    private bool IsFaceOpenToFlow(int x, int y, int z, int face)
+    {
+        Vec3i normal = BlockFacing.ALLFACES[face].Normali;
+        return SmokeCellFaces.IsOpenToFlow(searchCells.CellAt(x, y, z),
+            searchCells.CellAt(x + normal.X, y + normal.Y, z + normal.Z), face);
+    }
 
     private static float AlongNormal(Vec3i normal, float x, float y, float z) =>
         normal.X != 0 ? x : normal.Y != 0 ? y : z;
+}
+
+/// <summary>
+/// The cells one flow search has read, since it asks after each cell once per face it tries. The
+/// window reaches one cell past the search so the neighbors of its edge cells are kept too.
+/// </summary>
+internal sealed class SearchWindowCells
+{
+    private readonly Func<int, int, int, SmokeCell> cellAt;
+    private readonly int horizontalRadius;
+    private readonly int verticalRadius;
+    private readonly int horizontalSpan;
+    private readonly SmokeCell[] cells;
+    private readonly int[] readStamps;
+    private int searchStamp;
+    private int originX, originY, originZ;
+
+    public SearchWindowCells(Func<int, int, int, SmokeCell> cellAt, int horizontalRadius, int verticalRadius)
+    {
+        this.cellAt = cellAt;
+        this.horizontalRadius = horizontalRadius;
+        this.verticalRadius = verticalRadius;
+        horizontalSpan = 2 * horizontalRadius + 1;
+        int windowSize = horizontalSpan * horizontalSpan * (2 * verticalRadius + 1);
+        cells = new SmokeCell[windowSize];
+        readStamps = new int[windowSize];
+    }
+
+    public void BeginSearch(int x, int y, int z)
+    {
+        if (searchStamp == int.MaxValue)
+        {
+            Array.Clear(readStamps);
+            searchStamp = 0;
+        }
+
+        searchStamp++;
+        originX = x;
+        originY = y;
+        originZ = z;
+    }
+
+    public SmokeCell CellAt(int x, int y, int z)
+    {
+        int offsetX = x - originX, offsetY = y - originY, offsetZ = z - originZ;
+        if (Math.Abs(offsetX) > horizontalRadius || Math.Abs(offsetZ) > horizontalRadius
+            || Math.Abs(offsetY) > verticalRadius)
+        {
+            return cellAt(x, y, z);
+        }
+
+        int index = ((offsetY + verticalRadius) * horizontalSpan + offsetZ + horizontalRadius) * horizontalSpan
+            + offsetX + horizontalRadius;
+        if (readStamps[index] == searchStamp) return cells[index];
+
+        cells[index] = cellAt(x, y, z);
+        readStamps[index] = searchStamp;
+        return cells[index];
+    }
 }

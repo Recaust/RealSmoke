@@ -4,7 +4,7 @@ namespace RealSmoke.Tests;
 
 public class SmokeBlockChangesTest
 {
-    private const int LifetimeSteps = BlockCohortCache<SmokeCell>.LifetimeSteps;
+    private const int LifetimeSteps = BlockCohortCache<SmokeCell>.VisitIntervalSteps;
 
     [Theory]
     [InlineData(10, 0, 0, 1, 0, false)]
@@ -29,6 +29,24 @@ public class SmokeBlockChangesTest
         changes.Add(BlockBox.OfBlock(0, 0, 0));
 
         for (int step = 1; step < LifetimeSteps; step++)
+        {
+            changes.BeginStep();
+            Assert.True(changes.IsNear(0, 0, 0, 0, 0));
+        }
+
+        changes.BeginStep();
+        Assert.False(changes.IsNear(0, 0, 0, 0, 0));
+    }
+
+    [Fact]
+    public void A_change_is_remembered_for_exactly_the_lifetime_it_was_given()
+    {
+        const int longLifetimeSteps = 3 * LifetimeSteps;
+        SmokeBlockChanges changes = new SmokeBlockChanges(longLifetimeSteps);
+        changes.BeginStep();
+        changes.Add(BlockBox.OfBlock(0, 0, 0));
+
+        for (int step = 1; step < longLifetimeSteps; step++)
         {
             changes.BeginStep();
             Assert.True(changes.IsNear(0, 0, 0, 0, 0));

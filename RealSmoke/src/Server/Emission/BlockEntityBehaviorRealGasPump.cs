@@ -128,7 +128,7 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
         {
             if (behaviorType.Name != ClassName) continue;
 
-            return new GasPumpJsonConfig(behaviorType.properties ?? new JsonObject(null)).DrawsFromBelow;
+            return GasPumpJsonConfig.DrawsFromBelowIn(behaviorType.properties);
         }
 
         return false;

@@ -7,7 +7,8 @@ namespace RealSmoke.Tests;
 
 public class SmokeCellCacheTest
 {
-    private const int LifetimeSteps = BlockCohortCache<SmokeCell>.LifetimeSteps;
+    private const int LifetimeSteps = BlockCohortCache<SmokeCell>.VisitIntervalSteps;
+    private const int EvictionDeadlineSteps = BlockCohortCache<SmokeCell>.IdleStepsBeforeEviction + LifetimeSteps;
     private static readonly Cuboidf[] Slab = { new Cuboidf(0, 0, 0, 1, 0.5f, 1) };
     private static readonly SmokeCell OpenDoor =
         new SmokeCell(SmokeCellFaces.SealedBit(BlockFacing.indexEAST), new[] { new Cuboidf(0.875f, 0, 0, 1, 1, 1) }, false);
@@ -170,9 +171,22 @@ public class SmokeCellCacheTest
         SmokeCellCache cache = new SmokeCellCache(new FakeWorld().Read);
         cache.CellAt(1, 2, 3);
 
-        for (int step = 0; step < 2 * LifetimeSteps; step++) cache.BeginStep();
+        for (int step = 0; step < EvictionDeadlineSteps; step++) cache.BeginStep();
 
         Assert.Equal(0, cache.Count);
+    }
+
+    [Fact]
+    public void Cells_and_their_changes_share_the_lifetime_the_cache_was_given()
+    {
+        const int longLifetimeSteps = 3 * LifetimeSteps;
+        SmokeCellCache cache = new SmokeCellCache(new FakeWorld().Read, longLifetimeSteps);
+        cache.CellAt(1, 2, 3);
+
+        for (int step = 0; step < longLifetimeSteps; step++) cache.BeginStep();
+
+        Assert.Equal(1, cache.Count);
+        Assert.Equal(longLifetimeSteps, cache.Changes.LifetimeSteps);
     }
 
     private static void StepWhileReading(SmokeCellCache cache, int steps, int x, int y, int z)

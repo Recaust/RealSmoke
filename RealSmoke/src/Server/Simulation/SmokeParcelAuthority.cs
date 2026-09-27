@@ -14,13 +14,10 @@ public sealed class SmokeParcelAuthority
     private readonly HashSet<SmokeParcelHandle>[] interactedParcelsByCohort =
         new HashSet<SmokeParcelHandle>[SmokeSlowWorkSchedule.CohortCount];
     private readonly Action<SmokeParcelHandle, SmokeParcelHandle> interactionVisitor;
-    private readonly HashSet<SmokeParcelHandle> pendingSpatialChanges = new HashSet<SmokeParcelHandle>();
-    private readonly Vec3d firstInteractionPosition = new Vec3d();
-    private readonly Vec3d firstInteractionVelocity = new Vec3d();
-    private readonly Vec3d firstInteractionPreviousPosition = new Vec3d();
-    private readonly Vec3d secondInteractionPosition = new Vec3d();
-    private readonly Vec3d secondInteractionVelocity = new Vec3d();
-    private readonly Vec3d secondInteractionPreviousPosition = new Vec3d();
+    private readonly SmokeSpatialIndex createdSinceRebuild = new SmokeSpatialIndex();
+    private readonly List<SmokeParcelHandle> createdQueryResults = new List<SmokeParcelHandle>();
+    private readonly HashSet<SmokeParcelHandle> relocatedSinceRebuild = new HashSet<SmokeParcelHandle>();
+    private readonly Predicate<SmokeParcelHandle> wasRelocated;
     private bool maintenancePending;
     private SmokeParcelSimulator interactingSimulator;
     private long interactingStepIndex;
@@ -38,13 +35,17 @@ public sealed class SmokeParcelAuthority
         }
 
         interactionVisitor = Interact;
+        wasRelocated = relocatedSinceRebuild.Contains;
         isPairObstructed = (first, second) => interactingSimulator.IsObstructed(first, second);
         isParcelTrapped = state => interactingSimulator.IsTrapped(state, interactingStepIndex);
     }
 
     public int Count => store.Count;
     public int CapacityLimit => store.CapacityLimit;
-    public void SetCapacityLimit(int capacity) => store.SetCapacityLimit(capacity);
+    public void SetCapacityLimit(int capacity)
+    {
+        if (store.SetCapacityLimit(capacity) > 0) maintenancePending = true;
+    }
     public int MaintenancePassCount { get; private set; }
 
     public bool TryCreate(SmokeParcelState state, out SmokeParcelHandle parcel)
@@ -56,7 +57,7 @@ public sealed class SmokeParcelAuthority
         }
 
         maintenancePending = true;
-        pendingSpatialChanges.Add(parcel);
+        createdSinceRebuild.Add(store, parcel);
         return true;
     }
 
@@ -68,25 +69,8 @@ public sealed class SmokeParcelAuthority
         }
 
         maintenancePending = true;
-        pendingSpatialChanges.Remove(parcel);
+        relocatedSinceRebuild.Remove(parcel);
         return true;
-    }
-
-    public int ClearRange(Vec3d center, double horizontalRange, double verticalRange)
-    {
-        QueryRange(center, horizontalRange, verticalRange, queryResults);
-        int removedCount = 0;
-        for (int parcelIndex = 0; parcelIndex < queryResults.Count; parcelIndex++)
-        {
-            if (store.Remove(queryResults[parcelIndex]))
-            {
-                pendingSpatialChanges.Remove(queryResults[parcelIndex]);
-                removedCount++;
-            }
-        }
-
-        if (removedCount > 0) maintenancePending = true;
-        return removedCount;
     }
 
     public int Clear()
@@ -97,7 +81,7 @@ public sealed class SmokeParcelAuthority
             store.Remove(store.GetHandleAtDenseIndex(store.Count - 1));
         }
 
-        pendingSpatialChanges.Clear();
+        relocatedSinceRebuild.Clear();
         foreach (HashSet<SmokeParcelHandle> interacted in interactedParcelsByCohort) interacted.Clear();
         maintenancePending = true;
         FlushMaintenance();
@@ -196,7 +180,7 @@ public sealed class SmokeParcelAuthority
             && commands.TryTransferInto(nearest, offeredAmount, temperature, arrivingContent, out transferredAmount, out remainingAmount);
     }
 
-    public bool TryRelocate(SmokeParcelHandle parcel, Vec3d position, Vec3d velocity)
+    public bool TryRelocate(SmokeParcelHandle parcel, FastVec3d position, FastVec3d velocity)
     {
         if (!store.TryGet(parcel, out SmokeParcelState state))
         {
@@ -209,15 +193,15 @@ public sealed class SmokeParcelAuthority
         }
 
         maintenancePending = true;
-        pendingSpatialChanges.Add(parcel);
+        relocatedSinceRebuild.Add(parcel);
         return true;
     }
 
     public bool TrySplit(
         SmokeParcelHandle source,
         int amount,
-        Vec3d position,
-        Vec3d velocity,
+        FastVec3d position,
+        FastVec3d velocity,
         out SmokeParcelHandle created)
     {
         created = SmokeParcelHandle.Invalid;
@@ -227,7 +211,7 @@ public sealed class SmokeParcelAuthority
         }
 
         maintenancePending = true;
-        pendingSpatialChanges.Add(created);
+        createdSinceRebuild.Add(store, created);
         return true;
     }
 
@@ -247,10 +231,8 @@ public sealed class SmokeParcelAuthority
 
     private void Interact(SmokeParcelHandle first, SmokeParcelHandle second)
     {
-        if (!store.TryGetInto(first, firstInteractionPosition, firstInteractionVelocity,
-                firstInteractionPreviousPosition, out SmokeParcelState firstState)
-            || !store.TryGetInto(second, secondInteractionPosition, secondInteractionVelocity,
-                secondInteractionPreviousPosition, out SmokeParcelState secondState))
+        if (!store.TryGet(first, out SmokeParcelState firstState)
+            || !store.TryGet(second, out SmokeParcelState secondState))
         {
             return;
         }
@@ -282,8 +264,8 @@ public sealed class SmokeParcelAuthority
     }
 
     /// <summary>
-    /// Parcels created meanwhile are found by queries through the pending set until the step's
-    /// maintenance pass.
+    /// Parcels created meanwhile are found by queries through the index of new parcels until the
+    /// step's maintenance pass.
     /// </summary>
     public int AdvanceSlice(
         SmokeParcelSimulator simulator,
@@ -309,7 +291,7 @@ public sealed class SmokeParcelAuthority
 
         createdParcels.Clear();
         commandBuffer.Drain(store, createdParcels);
-        foreach (SmokeParcelHandle created in createdParcels) pendingSpatialChanges.Add(created);
+        foreach (SmokeParcelHandle created in createdParcels) createdSinceRebuild.Add(store, created);
         maintenancePending = true;
         return advancedCount;
     }
@@ -324,22 +306,43 @@ public sealed class SmokeParcelAuthority
 
     public void QueryRange(Vec3d center, double horizontalRange, double verticalRange, List<SmokeParcelHandle> results)
     {
+        QueryRange(center, horizontalRange, verticalRange, results, out _);
+    }
+
+    /// <summary>
+    /// Parcels created since the last rebuild have an index of their own; relocated ones are left
+    /// out of both indexes, where their old position is recorded, and checked where they are now.
+    /// </summary>
+    public void QueryRange(Vec3d center, double horizontalRange, double verticalRange, List<SmokeParcelHandle> results,
+        out SmokeSpatialQueryMetrics metrics)
+    {
         if (results == null)
         {
             throw new ArgumentNullException(nameof(results));
         }
 
-        spatialIndex.QueryRange(store, center, horizontalRange, verticalRange, results, out SmokeSpatialQueryMetrics metrics);
-        for (int resultIndex = results.Count - 1; resultIndex >= 0; resultIndex--)
-        {
-            if (pendingSpatialChanges.Contains(results[resultIndex])) results.RemoveAt(resultIndex);
-        }
+        spatialIndex.QueryRange(store, center, horizontalRange, verticalRange, results, out SmokeSpatialQueryMetrics indexed);
+        createdSinceRebuild.QueryRange(store, center, horizontalRange, verticalRange, createdQueryResults,
+            out SmokeSpatialQueryMetrics created);
+        results.AddRange(createdQueryResults);
+        long relocatedCandidates = relocatedSinceRebuild.Count > 0
+            ? AddRelocatedInRange(center, horizontalRange, verticalRange, results)
+            : 0;
 
-        long pendingCandidates = 0;
+        metrics = new SmokeSpatialQueryMetrics(
+            indexed.BucketProbes + created.BucketProbes,
+            indexed.ParcelCandidates + created.ParcelCandidates + relocatedCandidates,
+            results.Count);
+        SmokePerformanceInstrumentation.RecordSpatialQuery(metrics);
+    }
+
+    private int AddRelocatedInRange(Vec3d center, double horizontalRange, double verticalRange,
+        List<SmokeParcelHandle> results)
+    {
+        results.RemoveAll(wasRelocated);
         double horizontalRangeSquared = horizontalRange * horizontalRange;
-        foreach (SmokeParcelHandle parcel in pendingSpatialChanges)
+        foreach (SmokeParcelHandle parcel in relocatedSinceRebuild)
         {
-            pendingCandidates++;
             if (store.TryGetPosition(parcel, out double x, out double y, out double z)
                 && HorizontalDistanceSquared(center.X, center.Z, x, z) <= horizontalRangeSquared
                 && Math.Abs(y - center.Y) <= verticalRange)
@@ -348,11 +351,7 @@ public sealed class SmokeParcelAuthority
             }
         }
 
-        metrics = new SmokeSpatialQueryMetrics(
-            metrics.BucketProbes,
-            metrics.ParcelCandidates + pendingCandidates,
-            results.Count);
-        SmokePerformanceInstrumentation.RecordSpatialQuery(metrics);
+        return relocatedSinceRebuild.Count;
     }
 
     private delegate bool ParcelReader<T>(SmokeParcelHandle parcel, out T value);
@@ -381,7 +380,8 @@ public sealed class SmokeParcelAuthority
         if (!maintenancePending) return;
 
         spatialIndex.Rebuild(store);
-        pendingSpatialChanges.Clear();
+        createdSinceRebuild.Clear();
+        relocatedSinceRebuild.Clear();
         maintenancePending = false;
         MaintenancePassCount++;
         SmokePerformanceInstrumentation.RecordMaintenancePass();

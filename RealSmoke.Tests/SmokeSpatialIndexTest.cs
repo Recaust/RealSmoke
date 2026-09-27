@@ -20,8 +20,8 @@ public class SmokeSpatialIndexTest
         Assert.Empty(results);
         Assert.Equal(0, emptyMetrics.BucketProbes);
 
-        store.TryCreate(new SmokeParcelState(new Vec3d(-10.25, 3, 4.5)), out SmokeParcelHandle inside);
-        store.TryCreate(new SmokeParcelState(new Vec3d(600, 0, 0)), out _);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(-10.25, 3, 4.5)), out SmokeParcelHandle inside);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(600, 0, 0)), out _);
         index.Rebuild(store);
         index.QueryRange(store, new Vec3d(), 500, 500, results, out SmokeSpatialQueryMetrics sparseMetrics);
 
@@ -32,13 +32,31 @@ public class SmokeSpatialIndexTest
     }
 
     [Fact]
+    public void A_parcel_added_between_rebuilds_is_found_until_the_index_is_cleared()
+    {
+        SmokeParcelStore store = new SmokeParcelStore(1);
+        SmokeSpatialIndex index = new SmokeSpatialIndex();
+        List<SmokeParcelHandle> results = new List<SmokeParcelHandle>();
+        index.Rebuild(store);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(-3.5, 1, 2)), out SmokeParcelHandle added);
+
+        index.Add(store, added);
+        index.QueryRange(store, new Vec3d(-3, 1, 2), 1, 1, results);
+
+        Assert.Equal(new[] { added }, results);
+        index.Clear();
+        index.QueryRange(store, new Vec3d(-3, 1, 2), 1, 1, results);
+        Assert.Empty(results);
+    }
+
+    [Fact]
     public void Amount_in_a_cell_sums_the_parcels_inside_it()
     {
         SmokeParcelStore store = new SmokeParcelStore(3);
         SmokeSpatialIndex index = new SmokeSpatialIndex();
-        store.TryCreate(new SmokeParcelState(new Vec3d(-0.5, 2.1, 3.9)) with { Amount = 10 }, out _);
-        store.TryCreate(new SmokeParcelState(new Vec3d(-0.1, 2.9, 3.0)) with { Amount = 15 }, out _);
-        store.TryCreate(new SmokeParcelState(new Vec3d(0.1, 2.5, 3.5)) with { Amount = 7 }, out _);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(-0.5, 2.1, 3.9)) with { Amount = 10 }, out _);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(-0.1, 2.9, 3.0)) with { Amount = 15 }, out _);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(0.1, 2.5, 3.5)) with { Amount = 7 }, out _);
 
         index.Rebuild(store);
 
@@ -52,7 +70,7 @@ public class SmokeSpatialIndexTest
     {
         SmokeParcelStore store = new SmokeParcelStore(1);
         SmokeSpatialIndex index = new SmokeSpatialIndex();
-        store.TryCreate(new SmokeParcelState(new Vec3d(0.5, 0.5, 0.5)) with { Amount = 10 }, out _);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(0.5, 0.5, 0.5)) with { Amount = 10 }, out _);
         index.Rebuild(store);
         store.SetPosition(0, 4.5, 0.5, 0.5);
 
@@ -68,9 +86,9 @@ public class SmokeSpatialIndexTest
         SmokeParcelStore store = new SmokeParcelStore(4);
         SmokeSpatialIndex index = new SmokeSpatialIndex();
         List<SmokeParcelHandle> results = new List<SmokeParcelHandle>();
-        store.TryCreate(new SmokeParcelState(new Vec3d(-2, -1, -2)), out SmokeParcelHandle boundary);
-        store.TryCreate(new SmokeParcelState(new Vec3d(-2.01, -1, -2)), out _);
-        store.TryCreate(new SmokeParcelState(new Vec3d(-2, -1.01, -2)), out _);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(-2, -1, -2)), out SmokeParcelHandle boundary);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(-2.01, -1, -2)), out _);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(-2, -1.01, -2)), out _);
         index.Rebuild(store);
 
         index.QueryRange(store, new Vec3d(-1, 0, -2), 1, 1, results, out SmokeSpatialQueryMetrics metrics);
@@ -82,13 +100,13 @@ public class SmokeSpatialIndexTest
     [Fact]
     public void Range_query_matches_brute_force_filter()
     {
-        Vec3d[] positions =
+        FastVec3d[] positions =
         {
-            new Vec3d(-3, 2, 1),
-            new Vec3d(1, 2, 3),
-            new Vec3d(4, 2, 1),
-            new Vec3d(0, -4, 0),
-            new Vec3d(30, 30, 30)
+            new FastVec3d(-3, 2, 1),
+            new FastVec3d(1, 2, 3),
+            new FastVec3d(4, 2, 1),
+            new FastVec3d(0, -4, 0),
+            new FastVec3d(30, 30, 30)
         };
         Vec3d center = new Vec3d(-1, 1, 1);
         const double horizontalRange = 5;
@@ -155,8 +173,8 @@ public class SmokeSpatialIndexTest
         {
             for (int z = 0; z < GridEdge; z++)
             {
-                store.TryCreate(new SmokeParcelState(new Vec3d(x + 0.2, 0.5, z + 0.5)), out _);
-                store.TryCreate(new SmokeParcelState(new Vec3d(x + 0.9, 0.5, z + 0.5)), out _);
+                store.TryCreate(new SmokeParcelState(new FastVec3d(x + 0.2, 0.5, z + 0.5)), out _);
+                store.TryCreate(new SmokeParcelState(new FastVec3d(x + 0.9, 0.5, z + 0.5)), out _);
             }
         }
 
@@ -186,4 +204,33 @@ public class SmokeSpatialIndexTest
 
     private static (uint, uint) PairKey(SmokeParcelHandle first, SmokeParcelHandle second) =>
         (Math.Min(first.SlotId, second.SlotId), Math.Max(first.SlotId, second.SlotId));
+
+    [Fact]
+    public void Nearby_pairs_are_visited_in_the_same_order_after_every_rebuild()
+    {
+        SmokeParcelStore store = new SmokeParcelStore(6);
+        SmokeSpatialIndex index = new SmokeSpatialIndex();
+        for (int parcel = 0; parcel < 6; parcel++)
+        {
+            store.TryCreate(new SmokeParcelState(new FastVec3d(0.3 * parcel, 0.5, 0.5)), out _);
+        }
+
+        List<(SmokeParcelHandle, SmokeParcelHandle)> firstVisits = VisitAllPairs(store, index);
+        List<(SmokeParcelHandle, SmokeParcelHandle)> secondVisits = VisitAllPairs(store, index);
+
+        Assert.NotEmpty(firstVisits);
+        Assert.Equal(firstVisits, secondVisits);
+    }
+
+    private static List<(SmokeParcelHandle, SmokeParcelHandle)> VisitAllPairs(SmokeParcelStore store, SmokeSpatialIndex index)
+    {
+        List<(SmokeParcelHandle, SmokeParcelHandle)> visits = new List<(SmokeParcelHandle, SmokeParcelHandle)>();
+        index.Rebuild(store);
+        for (long step = 0; step < SmokeSlowWorkSchedule.CohortCount; step++)
+        {
+            index.ForEachNearbyPairDueAt(store, 1.0, step, (first, second) => visits.Add((first, second)));
+        }
+
+        return visits;
+    }
 }

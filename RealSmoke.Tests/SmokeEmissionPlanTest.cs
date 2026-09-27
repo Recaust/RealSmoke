@@ -64,4 +64,29 @@ public class SmokeEmissionPlanTest
         Assert.Equal(2, plan.RemainingAmount);
         Assert.True(plan.RemainingAmount < SmokeUtils.MinimumVentAmount);
     }
+
+    [Fact]
+    public void A_multivent_plan_ends_with_its_ventable_remainder()
+    {
+        SmokeEmissionPlan plan = SmokeEmissionPlan.Calculate(21, null, true, 8, 4);
+
+        Assert.Equal(3, plan.CreatedParcelCount);
+        Assert.Equal(8, plan.GetCreatedAmount(0));
+        Assert.Equal(8, plan.GetCreatedAmount(1));
+        Assert.Equal(5, plan.GetCreatedAmount(2));
+        Assert.Equal(21, plan.AcceptedAmount);
+    }
+
+    [Fact]
+    public void Calculating_a_plan_allocates_nothing()
+    {
+        SmokeEmissionPlan.Calculate(25, null, true, 8, 4);
+
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+        SmokeEmissionPlan plan = SmokeEmissionPlan.Calculate(25, null, true, 8, 4);
+        long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(0, allocated);
+        Assert.True(plan.CreatedParcelCount > 0);
+    }
 }

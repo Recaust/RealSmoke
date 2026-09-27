@@ -19,10 +19,10 @@ public class RealSmokeConfig
     public int MaxChimneyHeight { get; set; } = 16;
 
     [Range(0.01f, 1f)]
-    public float DissipationRate { get; set; } = 0.12f;
+    public float DissipationRate { get; set; } = 0.14f;
 
     [Range(0, 20000)]
-    public int MaxSmokeEntities { get; set; } = 5000;
+    public int MaxSmokeParcels { get; set; } = 5000;
 
     [Range(MinimumSmokeDistance, MaximumSmokeDistance)]
     public int MaxSmokeDistanceToPlayer { get; set; } = DefaultSmokeDistance;
@@ -31,7 +31,7 @@ public class RealSmokeConfig
     public float MaxBandwidthMegabitsPerSecond { get; set; } = 50f;
 
     [Range(0f, 1f)]
-    public float BuoyancyToFlowConversion { get; set; } = 0.5f;
+    public float BuoyancyToFlowConversion { get; set; } = 0.25f;
 
     public bool Asphyxiation { get; set; } = true;
 

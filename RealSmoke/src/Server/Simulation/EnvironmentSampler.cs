@@ -54,25 +54,38 @@ public sealed class EnvironmentSampler
     private const int RainfallSearchVerticalDistance = 1;
     private const int DissipationRainfallSearchHorizontalDistance = 2;
     private const int DissipationRainfallSearchVerticalDistance = 1;
+    private const int ClimateLifetimeMilliseconds = 3000;
+    private const int ClimateLifetimeSteps = ClimateLifetimeMilliseconds / SmokeController.PhysicsStepMilliseconds;
 
     private readonly IBlockAccessor blockAccessor;
+    private readonly SmokeChunkReads chunkReads;
     private readonly BlockPos blockPositionScratch = new BlockPos(0);
     private readonly BlockPos rainfallProbeScratch = new BlockPos(0);
     private readonly Vec3d windProbeScratch = new Vec3d();
     private readonly RainfallSearch rainfallSearch;
     private readonly SmokeEnvironmentCache cache;
+    private readonly ResampledBlockCache<float> temperatures;
+    private readonly ResampledBlockCache<(double X, double Z)> windSpeeds;
 
-    public EnvironmentSampler(IBlockAccessor blockAccessor)
+    public EnvironmentSampler(IBlockAccessor blockAccessor, SmokeChunkReads chunkReads)
     {
         this.blockAccessor = blockAccessor ?? throw new ArgumentNullException(nameof(blockAccessor));
+        this.chunkReads = chunkReads ?? throw new ArgumentNullException(nameof(chunkReads));
         cache = new SmokeEnvironmentCache(SampleBlock);
+        temperatures = new ResampledBlockCache<float>(SampleTemperatureCell, ClimateLifetimeSteps);
+        windSpeeds = new ResampledBlockCache<(double X, double Z)>(SampleWindCell, ClimateLifetimeSteps);
         rainfallSearch = new RainfallSearch(IsPassableForRainfall, blockAccessor.GetRainMapHeightAt);
     }
 
     public int CacheHits => cache.Hits;
     public int CacheMisses => cache.Misses;
 
-    public void BeginStep() => cache.BeginStep();
+    public void BeginStep()
+    {
+        cache.BeginStep();
+        temperatures.BeginStep();
+        windSpeeds.BeginStep();
+    }
 
     public SmokeEnvironmentSample Sample(double x, double y, double z)
     {
@@ -81,11 +94,10 @@ public sealed class EnvironmentSampler
 
     private SmokeEnvironmentSample SampleBlock(int x, int y, int z)
     {
-        BlockPos blockPosition = blockPositionScratch.Set(x, y, z);
-        if (blockAccessor.GetChunkAtBlockPos(blockPosition) == null) return SmokeEnvironmentSample.Unloaded;
+        if (chunkReads.PrepareChunkAt(x, y, z) == null) return SmokeEnvironmentSample.Unloaded;
 
-        ClimateCondition climate = blockAccessor.GetClimateAt(blockPosition);
-        float temperature = climate == null ? float.NaN : climate.Temperature;
+        (int X, int Y, int Z) climateCell = ClimateSampleGrid.CellOf(x, y, z);
+        float temperature = temperatures.Sample(climateCell.X, climateCell.Y, climateCell.Z);
         int distanceToRainfall = rainfallSearch.DistanceToRainfall(
             x, y, z,
             RainfallSearchHorizontalDistance,
@@ -95,14 +107,23 @@ public sealed class EnvironmentSampler
             DissipationRainfallSearchHorizontalDistance,
             DissipationRainfallSearchVerticalDistance);
         (double windX, double windZ) = distanceToRainfall < SmokeEnvironmentSample.WindExposureDistance
-            ? SampleWind(x, y, z)
+            ? windSpeeds.Sample(climateCell.X, climateCell.Y, climateCell.Z)
             : (0, 0);
 
         return SmokeEnvironmentSample.FromWorldReadings(temperature, distanceToRainfall, dissipationRainfallDistance, windX, windZ);
     }
 
-    private (double X, double Z) SampleWind(int x, int y, int z)
+    private float SampleTemperatureCell(int cellX, int cellY, int cellZ)
     {
+        (double x, double y, double z) = ClimateSampleGrid.CenterOf(cellX, cellY, cellZ);
+        BlockPos center = blockPositionScratch.Set((int)Math.Floor(x), (int)Math.Floor(y), (int)Math.Floor(z));
+        ClimateCondition climate = blockAccessor.GetClimateAt(center);
+        return climate == null ? float.NaN : climate.Temperature;
+    }
+
+    private (double X, double Z) SampleWindCell(int cellX, int cellY, int cellZ)
+    {
+        (double x, double y, double z) = ClimateSampleGrid.CenterOf(cellX, cellY, cellZ);
         Vec3d windSpeed = blockAccessor.GetWindSpeedAt(windProbeScratch.Set(x, y, z));
         return windSpeed == null ? (0, 0) : (windSpeed.X, windSpeed.Z);
     }
@@ -110,7 +131,8 @@ public sealed class EnvironmentSampler
     private bool IsPassableForRainfall(int x, int y, int z, int enteredFaceIndex)
     {
         BlockPos probe = rainfallProbeScratch.Set(x, y, z);
-        Block block = blockAccessor.GetBlock(probe);
+        chunkReads.PrepareChunkAt(x, y, z);
+        Block block = chunkReads.BlocksOfPreparedChunks.GetBlock(probe);
         BlockFacing entered = BlockFacing.ALLFACES[enteredFaceIndex];
         BlockFacing opposite = entered.Opposite;
         return !block.SideSolid[entered.Index]
@@ -122,20 +144,71 @@ public sealed class EnvironmentSampler
 }
 
 /// <summary>
-/// Rainfall distance and temperature change with blocks and weather, not with the physics step, so
-/// a sample is kept for one <see cref="BlockCohortCache{T}"/> lifetime.
+/// The engine blends wind across 512-block weather regions and raises it about 1% per block above
+/// sea level, and each reading takes a weather lock other threads contend for. Temperature is
+/// blended across 512-block climate regions and adjusted only for altitude, and each reading
+/// allocates a <see cref="ClimateCondition"/> and the climate event's delegate list. Both are read
+/// once per column and height band rather than per block.
+/// </summary>
+public static class ClimateSampleGrid
+{
+    private const int ColumnWidthBits = 4;
+    private const int BandHeightBits = 1;
+    public const int ColumnWidth = 1 << ColumnWidthBits;
+    public const int BandHeight = 1 << BandHeightBits;
+
+    public static (int X, int Y, int Z) CellOf(int x, int y, int z) =>
+        (x >> ColumnWidthBits, y >> BandHeightBits, z >> ColumnWidthBits);
+
+    public static (double X, double Y, double Z) CenterOf(int cellX, int cellY, int cellZ) => (
+        cellX * ColumnWidth + (ColumnWidth - 1) / 2.0,
+        cellY * BandHeight + (BandHeight - 1) / 2.0,
+        cellZ * ColumnWidth + (ColumnWidth - 1) / 2.0);
+}
+
+/// <summary>
+/// Rainfall distance changes with blocks, which no report covers, so a block's sample is kept for
+/// one <see cref="BlockCohortCache{T}"/> lifetime.
 /// </summary>
 public sealed class SmokeEnvironmentCache
 {
-    internal const int LifetimeSteps = BlockCohortCache<SmokeEnvironmentSample>.LifetimeSteps;
+    internal const int LifetimeSteps = BlockCohortCache<SmokeEnvironmentSample>.VisitIntervalSteps;
 
-    private readonly System.Func<int, int, int, SmokeEnvironmentSample> sampleBlock;
-    private readonly BlockCohortCache<SmokeEnvironmentSample> samples = new BlockCohortCache<SmokeEnvironmentSample>(
-        ResampledEveryLifetime);
+    private readonly ResampledBlockCache<SmokeEnvironmentSample> samples;
 
     public SmokeEnvironmentCache(System.Func<int, int, int, SmokeEnvironmentSample> sampleBlock)
     {
+        samples = new ResampledBlockCache<SmokeEnvironmentSample>(sampleBlock, LifetimeSteps);
+    }
+
+    public int Hits => samples.Hits;
+    public int Misses => samples.Misses;
+    public int CachedBlockCount => samples.CachedBlockCount;
+
+    public void BeginStep() => samples.BeginStep();
+
+    public SmokeEnvironmentSample Sample(double x, double y, double z)
+    {
+        bool isFinite = double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z);
+        return isFinite
+            ? samples.Sample((int)Math.Floor(x), (int)Math.Floor(y), (int)Math.Floor(z))
+            : samples.Sample(0, 0, 0);
+    }
+}
+
+/// <summary>
+/// A per-block reading taken again once per lifetime even while in use, with the renewals spread
+/// across the lifetime's steps by the cohorts of <see cref="BlockCohortCache{T}"/>.
+/// </summary>
+public sealed class ResampledBlockCache<T>
+{
+    private readonly System.Func<int, int, int, T> sampleBlock;
+    private readonly BlockCohortCache<T> samples;
+
+    public ResampledBlockCache(System.Func<int, int, int, T> sampleBlock, int lifetimeSteps)
+    {
         this.sampleBlock = sampleBlock ?? throw new ArgumentNullException(nameof(sampleBlock));
+        samples = new BlockCohortCache<T>(ResampledEveryLifetime, lifetimeSteps);
     }
 
     public int Hits { get; private set; }
@@ -149,22 +222,19 @@ public sealed class SmokeEnvironmentCache
         Misses = 0;
     }
 
-    public SmokeEnvironmentSample Sample(double x, double y, double z)
+    public T Sample(int x, int y, int z)
     {
-        (int X, int Y, int Z) block = double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z)
-            ? ((int)Math.Floor(x), (int)Math.Floor(y), (int)Math.Floor(z))
-            : (0, 0, 0);
-        if (samples.TryGet(block.X, block.Y, block.Z, out SmokeEnvironmentSample sample))
+        if (samples.TryGet(x, y, z, out T sample))
         {
             Hits++;
             return sample;
         }
 
         Misses++;
-        sample = sampleBlock(block.X, block.Y, block.Z);
-        samples.Add(block.X, block.Y, block.Z, sample);
+        sample = sampleBlock(x, y, z);
+        samples.Add(x, y, z, sample);
         return sample;
     }
 
-    private static bool ResampledEveryLifetime(int x, int y, int z, SmokeEnvironmentSample sample) => false;
+    private static bool ResampledEveryLifetime(int x, int y, int z, T sample) => false;
 }

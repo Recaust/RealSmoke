@@ -36,9 +36,9 @@ public readonly struct SmokeParcelHandle : IEquatable<SmokeParcelHandle>
 
 public readonly struct SmokeParcelState
 {
-    public Vec3d Position { get; init; }
-    public Vec3d Velocity { get; init; }
-    public Vec3d PreviousPosition { get; init; }
+    public FastVec3d Position { get; init; }
+    public FastVec3d Velocity { get; init; }
+    public FastVec3d PreviousPosition { get; init; }
     public float Amount { get; init; }
     public float Energy { get; init; }
     public float CarbonContent { get; init; }
@@ -55,15 +55,15 @@ public readonly struct SmokeParcelState
     public float TimeSinceSpread { get; init; }
     public long AnchoredAtStep { get; init; }
 
-    public SmokeParcelState(Vec3d position)
-        : this(position, new Vec3d(), new Vec3d(), 0, 0, 0, 0, 0, 0, 0, 0, false, false)
+    public SmokeParcelState(FastVec3d position)
+        : this(position, default, default, 0, 0, 0, 0, 0, 0, 0, 0, false, false)
     {
     }
 
     public SmokeParcelState(
-        Vec3d position,
-        Vec3d velocity,
-        Vec3d previousPosition,
+        FastVec3d position,
+        FastVec3d velocity,
+        FastVec3d previousPosition,
         float amount,
         float energy,
         float carbonContent,
@@ -101,11 +101,10 @@ public readonly struct SmokeParcelState
 
 /// <summary>
 /// Packed parcel storage. Position, velocity and previous position are stored as primitive
-/// component arrays rather than <see cref="Vec3d"/> arrays: <see cref="Vec3d"/> is a reference
-/// type, so an array of it stores pointers into scattered heap objects and allocates on every
-/// clone. <see cref="SmokeParcelState"/> remains the boundary representation used by
-/// <see cref="TryCreate"/>, <see cref="TryGet"/> and <see cref="TrySet"/>; the dense-index
-/// component accessors below exist so a per-step hot path never has to construct one.
+/// component arrays. <see cref="SmokeParcelState"/> is the boundary representation used by
+/// <see cref="TryCreate"/>, <see cref="TryGet"/> and <see cref="TrySet"/>; it holds no heap
+/// objects, so reading one never allocates. The dense-index component accessors below exist
+/// so a per-step hot path can skip copying the whole state.
 /// </summary>
 public sealed class SmokeParcelStore
 {
@@ -242,11 +241,27 @@ public sealed class SmokeParcelStore
         CapacityLimit = capacity;
     }
 
-    public void SetCapacityLimit(int capacity)
+    public int SetCapacityLimit(int capacity)
     {
         if (capacity < 0) throw new ArgumentOutOfRangeException(nameof(capacity));
         EnsureCapacity(Math.Max(capacity, 1));
         CapacityLimit = capacity;
+        return EvictSmallestDownTo(capacity);
+    }
+
+    private int EvictSmallestDownTo(int remainingCount)
+    {
+        int evictedCount = Math.Max(Count - remainingCount, 0);
+        if (evictedCount == 0) return 0;
+
+        int[] denseIndicesBySize = new int[Count];
+        for (int denseIndex = 0; denseIndex < Count; denseIndex++) denseIndicesBySize[denseIndex] = denseIndex;
+        Array.Sort(amounts[..Count], denseIndicesBySize);
+
+        SmokeParcelHandle[] evicted = new SmokeParcelHandle[evictedCount];
+        for (int rank = 0; rank < evictedCount; rank++) evicted[rank] = GetHandleAtDenseIndex(denseIndicesBySize[rank]);
+        foreach (SmokeParcelHandle handle in evicted) Remove(handle);
+        return evictedCount;
     }
 
     internal float[] Amounts => amounts;
@@ -304,22 +319,6 @@ public sealed class SmokeParcelStore
         }
 
         state = ReadDense(denseIndex);
-        return true;
-    }
-
-    internal bool TryGetInto(SmokeParcelHandle handle, Vec3d position, Vec3d velocity,
-        Vec3d previousPosition, out SmokeParcelState state)
-    {
-        if (!TryGetDenseIndex(handle, out int denseIndex))
-        {
-            state = default;
-            return false;
-        }
-
-        position.Set(positionsX[denseIndex], positionsY[denseIndex], positionsZ[denseIndex]);
-        velocity.Set(velocitiesX[denseIndex], velocitiesY[denseIndex], velocitiesZ[denseIndex]);
-        previousPosition.Set(previousPositionsX[denseIndex], previousPositionsY[denseIndex], previousPositionsZ[denseIndex]);
-        state = ReadDense(denseIndex, position, velocity, previousPosition);
         return true;
     }
 
@@ -492,7 +491,7 @@ public sealed class SmokeParcelStore
         }
     }
 
-    private bool TryGetDenseIndex(SmokeParcelHandle handle, out int denseIndex)
+    internal bool TryGetDenseIndex(SmokeParcelHandle handle, out int denseIndex)
     {
         if (handle.SlotId >= Capacity)
         {
@@ -507,12 +506,12 @@ public sealed class SmokeParcelStore
     private SmokeParcelState ReadDense(int denseIndex)
     {
         return ReadDense(denseIndex,
-            new Vec3d(positionsX[denseIndex], positionsY[denseIndex], positionsZ[denseIndex]),
-            new Vec3d(velocitiesX[denseIndex], velocitiesY[denseIndex], velocitiesZ[denseIndex]),
-            new Vec3d(previousPositionsX[denseIndex], previousPositionsY[denseIndex], previousPositionsZ[denseIndex]));
+            new FastVec3d(positionsX[denseIndex], positionsY[denseIndex], positionsZ[denseIndex]),
+            new FastVec3d(velocitiesX[denseIndex], velocitiesY[denseIndex], velocitiesZ[denseIndex]),
+            new FastVec3d(previousPositionsX[denseIndex], previousPositionsY[denseIndex], previousPositionsZ[denseIndex]));
     }
 
-    internal SmokeParcelState ReadDense(int denseIndex, Vec3d position, Vec3d velocity, Vec3d previousPosition)
+    internal SmokeParcelState ReadDense(int denseIndex, FastVec3d position, FastVec3d velocity, FastVec3d previousPosition)
     {
         return new SmokeParcelState(
             position,
@@ -590,16 +589,8 @@ public sealed class SmokeParcelStore
         anchorsZ[destinationDenseIndex] = anchorsZ[sourceDenseIndex];
     }
 
-    private static void WriteVector(double[] xComponents, double[] yComponents, double[] zComponents, int denseIndex, Vec3d value)
+    private static void WriteVector(double[] xComponents, double[] yComponents, double[] zComponents, int denseIndex, FastVec3d value)
     {
-        if (value == null)
-        {
-            xComponents[denseIndex] = 0;
-            yComponents[denseIndex] = 0;
-            zComponents[denseIndex] = 0;
-            return;
-        }
-
         xComponents[denseIndex] = value.X;
         yComponents[denseIndex] = value.Y;
         zComponents[denseIndex] = value.Z;

@@ -143,7 +143,7 @@ public class SmokeParcelInteractionTest
     private static SmokeParcelState CreateMergeCandidate(float amount, float timeSinceSpread, bool isOutside)
     {
         return new SmokeParcelState(
-            new Vec3d(), new Vec3d(), new Vec3d(), amount, 4500, 0, 0, 0, 0, 0, 0, isOutside, false,
+            new FastVec3d(), new FastVec3d(), new FastVec3d(), amount, 4500, 0, 0, 0, 0, 0, 0, isOutside, false,
             environmentTemperature: 0, hasCollided: false, timeSinceDissipation: 0, timeSinceSpread: timeSinceSpread);
     }
 }

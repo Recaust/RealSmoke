@@ -2,27 +2,32 @@ using System;
 
 namespace RealSmoke.Smoke.Simulation;
 
-public sealed class SmokeEmissionPlan
+public readonly struct SmokeEmissionPlan
 {
     public const int SingleVentTransferLimit = SmokeParcelLimits.MaximumAmount / 4;
-    private readonly int[] createdAmounts;
+    private readonly int eachVentAmount;
+    private readonly int createdAmount;
 
-    private SmokeEmissionPlan(int offeredAmount, int transferAmount, int[] createdAmounts, int acceptedAmount)
+    private SmokeEmissionPlan(int offeredAmount, int transferAmount, int eachVentAmount, int createdParcelCount,
+        int createdAmount)
     {
         TransferAmount = transferAmount;
-        this.createdAmounts = createdAmounts;
-        AcceptedAmount = acceptedAmount;
-        RemainingAmount = offeredAmount - acceptedAmount;
+        this.eachVentAmount = eachVentAmount;
+        CreatedParcelCount = createdParcelCount;
+        this.createdAmount = createdAmount;
+        AcceptedAmount = transferAmount + createdAmount;
+        RemainingAmount = offeredAmount - AcceptedAmount;
     }
 
     public int TransferAmount { get; }
     public int AcceptedAmount { get; }
     public int RemainingAmount { get; }
-    public int CreatedParcelCount => createdAmounts.Length;
+    public int CreatedParcelCount { get; }
 
     public int GetCreatedAmount(int index)
     {
-        return createdAmounts[index];
+        if (index < 0 || index >= CreatedParcelCount) throw new ArgumentOutOfRangeException(nameof(index));
+        return Math.Min(eachVentAmount, createdAmount - index * eachVentAmount);
     }
 
     public static SmokeEmissionPlan Calculate(
@@ -38,7 +43,7 @@ public sealed class SmokeEmissionPlan
 
         if (!isMultiVent && nearbyParcelAmount > SingleVentTransferLimit)
         {
-            return new SmokeEmissionPlan(offeredAmount, 0, Array.Empty<int>(), 0);
+            return new SmokeEmissionPlan(offeredAmount, 0, eachVentAmount, 0, 0);
         }
 
         int transferAmount = nearbyParcelAmount.HasValue
@@ -53,14 +58,7 @@ public sealed class SmokeEmissionPlan
             createdParcelCount++;
         }
 
-        int[] createdAmounts = new int[createdParcelCount];
-        int createdAmount = 0;
-        for (int index = 0; index < createdParcelCount; index++)
-        {
-            createdAmounts[index] = Math.Min(eachVentAmount, remainingAmount - createdAmount);
-            createdAmount += createdAmounts[index];
-        }
-
-        return new SmokeEmissionPlan(offeredAmount, transferAmount, createdAmounts, transferAmount + createdAmount);
+        int createdAmount = Math.Min(remainingAmount, createdParcelCount * eachVentAmount);
+        return new SmokeEmissionPlan(offeredAmount, transferAmount, eachVentAmount, createdParcelCount, createdAmount);
     }
 }

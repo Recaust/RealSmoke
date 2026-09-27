@@ -13,7 +13,7 @@ public class SmokeParcelCommandsTest
         Assert.True(store.TryCreate(CreateState(amount: 20, energy: 600), out SmokeParcelHandle source));
         SmokeParcelCommands commands = new SmokeParcelCommands(store);
 
-        bool split = commands.TrySplit(source, 5, new Vec3d(4, 5, 6), new Vec3d(1, 0, -1), out SmokeParcelHandle created);
+        bool split = commands.TrySplit(source, 5, new FastVec3d(4, 5, 6), new FastVec3d(1, 0, -1), out SmokeParcelHandle created);
 
         Assert.True(split);
         Assert.True(store.TryGet(source, out SmokeParcelState remaining));
@@ -32,7 +32,7 @@ public class SmokeParcelCommandsTest
         Assert.True(store.TryCreate(CreateState(amount: 3, energy: 90), out SmokeParcelHandle bystander));
         SmokeParcelCommands commands = new SmokeParcelCommands(store);
 
-        bool split = commands.TrySplit(source, 5, new Vec3d(), new Vec3d(), out SmokeParcelHandle created);
+        bool split = commands.TrySplit(source, 5, new FastVec3d(), new FastVec3d(), out SmokeParcelHandle created);
 
         Assert.True(split);
         Assert.False(store.Contains(bystander));
@@ -40,24 +40,6 @@ public class SmokeParcelCommandsTest
         Assert.Equal(15, remaining.Amount);
         Assert.True(store.TryGet(created, out SmokeParcelState moved));
         Assert.Equal(5, moved.Amount);
-    }
-
-    [Fact]
-    public void Split_does_not_change_the_source_when_a_zero_limit_rejects_the_new_parcel()
-    {
-        SmokeParcelStore store = new SmokeParcelStore(1);
-        SmokeParcelState sourceState = CreateState(amount: 20, energy: 600);
-        Assert.True(store.TryCreate(sourceState, out SmokeParcelHandle source));
-        store.SetCapacityLimit(0);
-        SmokeParcelCommands commands = new SmokeParcelCommands(store);
-
-        bool split = commands.TrySplit(source, 5, new Vec3d(), new Vec3d(), out SmokeParcelHandle created);
-
-        Assert.False(split);
-        Assert.Equal(SmokeParcelHandle.Invalid, created);
-        Assert.True(store.TryGet(source, out SmokeParcelState unchanged));
-        Assert.Equal(sourceState.Amount, unchanged.Amount);
-        Assert.Equal(sourceState.Energy, unchanged.Energy);
     }
 
     [Fact]
@@ -104,6 +86,6 @@ public class SmokeParcelCommandsTest
     private static SmokeParcelState CreateState(float amount, float energy)
     {
         return new SmokeParcelState(
-            new Vec3d(), new Vec3d(), new Vec3d(), amount, energy, 0, 0, 0, 0, 0, 0, false, false);
+            new FastVec3d(), new FastVec3d(), new FastVec3d(), amount, energy, 0, 0, 0, 0, 0, 0, false, false);
     }
 }

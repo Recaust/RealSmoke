@@ -18,16 +18,19 @@ public sealed class SmokeCellCache
     private const int MultiblockVerticalReach = 3;
 
     private readonly Func<int, int, int, SmokeCell> readCell;
-    private readonly BlockCohortCache<SmokeCell> cells = new BlockCohortCache<SmokeCell>();
+    private readonly BlockCohortCache<SmokeCell> cells;
     private readonly ConcurrentQueue<BlockBox> reportedBoxes = new ConcurrentQueue<BlockBox>();
     private readonly HashSet<BlockBox> boxesThisStep = new HashSet<BlockBox>();
 
-    public SmokeCellCache(Func<int, int, int, SmokeCell> readCell)
+    public SmokeCellCache(Func<int, int, int, SmokeCell> readCell,
+        int lifetimeSteps = BlockCohortCache<SmokeCell>.VisitIntervalSteps)
     {
         this.readCell = readCell ?? throw new ArgumentNullException(nameof(readCell));
+        cells = new BlockCohortCache<SmokeCell>(visitIntervalSteps: lifetimeSteps);
+        Changes = new SmokeBlockChanges(lifetimeSteps);
     }
 
-    public SmokeBlockChanges Changes { get; } = new SmokeBlockChanges();
+    public SmokeBlockChanges Changes { get; }
     public int Count => cells.Count;
 
     public void Report(BlockBox box) => reportedBoxes.Enqueue(box);

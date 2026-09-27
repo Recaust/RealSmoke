@@ -11,6 +11,7 @@ public class ConfigManager
     private const string EnabledWorldConfigKey = "RealSmokeEnabled";
     private static bool configReadFailureLogged;
     private static string lastDiskConfig;
+    private static string lastPublishedConfig;
 
     public static void EnsureModConfigLoaded(ICoreAPI api)
     {
@@ -19,7 +20,7 @@ public class ConfigManager
         if (api.Side == EnumAppSide.Server)
         {
             LoadModConfigFromDisk(api);
-            StoreModConfigToWorldConfig(api);
+            PublishIfChanged(api);
         }
         else
         {
@@ -38,11 +39,7 @@ public class ConfigManager
             changed = ApplyPolledConfig(diskConfig);
             lastDiskConfig = serializedDiskConfig;
             configReadFailureLogged = false;
-            if (!changed) return false;
-
-            StoreModConfigToWorldConfig(api);
-            PublishEnabled(api);
-            return true;
+            return changed;
         }
         catch (Exception exception)
         {
@@ -84,23 +81,25 @@ public class ConfigManager
         }
     }
 
-    public static void SetEnabled(ICoreAPI api, bool enabled)
+    /// <summary>
+    /// Keyed on the in-memory config rather than on the file poll, because config editors such as
+    /// AutoConfigLib change the instance in place and the poll then sees no difference.
+    /// </summary>
+    public static bool PublishIfChanged(ICoreAPI api)
     {
-        RealSmokeConfig.Instance.Enabled = enabled;
+        string serializedConfig = JsonConvert.SerializeObject(RealSmokeConfig.Instance, Formatting.None);
+        if (serializedConfig == lastPublishedConfig) return false;
+
+        string base64EncodedConfig = Convert.ToBase64String(Encoding.UTF8.GetBytes(serializedConfig));
+        api.World.Config.SetString(RealSmokeConfig.ConfigPath, base64EncodedConfig);
         PublishEnabled(api);
+        lastPublishedConfig = serializedConfig;
+        return true;
     }
 
     public static void PublishEnabled(ICoreAPI api)
     {
         api.World.Config.SetBool(EnabledWorldConfigKey, RealSmokeConfig.Instance.Enabled);
-    }
-
-    public static void StoreModConfigToWorldConfig(ICoreAPI api)
-    {
-        var serializedConfig = JsonConvert.SerializeObject(RealSmokeConfig.Instance, Formatting.None);
-        var base64EncodedConfig = Convert.ToBase64String(Encoding.UTF8.GetBytes(serializedConfig));
-
-        api.World.Config.SetString(RealSmokeConfig.ConfigPath, base64EncodedConfig);
     }
 
     private static void LoadModConfigFromWorldConfig(ICoreAPI api)
@@ -121,5 +120,6 @@ public class ConfigManager
         RealSmokeConfig.Instance = null;
         configReadFailureLogged = false;
         lastDiskConfig = null;
+        lastPublishedConfig = null;
     }
 }

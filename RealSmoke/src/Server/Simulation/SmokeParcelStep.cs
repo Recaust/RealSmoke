@@ -125,9 +125,9 @@ public static class SmokeParcelStep
 
         SmokeParcelState createdState = store.ReadDense(
             denseIndex,
-            new Vec3d(positionX, positionY, positionZ),
-            new Vec3d(createdVelocityX, velocityY, createdVelocityZ),
-            new Vec3d(positionX, positionY, positionZ));
+            new FastVec3d(positionX, positionY, positionZ),
+            new FastVec3d(createdVelocityX, velocityY, createdVelocityZ),
+            new FastVec3d(positionX, positionY, positionZ));
         commandBuffer.QueueCreate(createdState with { Amount = createdAmount, Energy = createdEnergy, HasCollided = false });
         return true;
     }

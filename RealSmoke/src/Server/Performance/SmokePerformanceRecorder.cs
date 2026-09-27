@@ -145,12 +145,12 @@ public sealed class SmokePerformanceRecorder
             throw new ArgumentOutOfRangeException(nameof(markerCapacity));
         }
 
-        samples = new SmokePerformanceSample[sampleCapacity];
-        markers = new SmokePerformanceMarker[markerCapacity];
+        SampleCapacity = sampleCapacity;
+        MarkerCapacity = markerCapacity;
     }
 
-    private readonly SmokePerformanceSample[] samples;
-    private readonly SmokePerformanceMarker[] markers;
+    private SmokePerformanceSample[] samples;
+    private SmokePerformanceMarker[] markers;
     private string name;
     private int sampleCount;
     private int markerCount;
@@ -159,8 +159,8 @@ public sealed class SmokePerformanceRecorder
     private DateTimeOffset startedAtUtc;
 
     public bool IsRecording { get; private set; }
-    public int SampleCapacity => samples.Length;
-    public int MarkerCapacity => markers.Length;
+    public int SampleCapacity { get; }
+    public int MarkerCapacity { get; }
     public int SampleCount => sampleCount;
 
     public void Start(string sessionName)
@@ -170,6 +170,8 @@ public sealed class SmokePerformanceRecorder
             throw new ArgumentException("A benchmark session name is required.", nameof(sessionName));
         }
 
+        samples ??= new SmokePerformanceSample[SampleCapacity];
+        markers ??= new SmokePerformanceMarker[MarkerCapacity];
         name = sessionName;
         sampleCount = 0;
         markerCount = 0;

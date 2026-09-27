@@ -16,7 +16,6 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
     private const int ConfigPollCadenceMilliseconds = 1000;
     private const int MinimumCommandRadius = 1;
     private const int MaximumCommandRadius = RealSmokeConfig.MaximumSmokeDistance;
-    private const int DefaultDespawnRadius = RealSmokeConfig.DefaultSmokeDistance;
     private const int DefaultDebugRadius = 32;
 
     private Harmony harmony;
@@ -58,7 +57,8 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         api.Network.RegisterChannel(ParcelReplicationChannelName)
             .RegisterMessageType<SmokeParcelReplicationBatch>()
             .RegisterMessageType<SmokeParcelDebugBatch>()
-            .RegisterMessageType<SmokeConfigUpdate>();
+            .RegisterMessageType<SmokeConfigUpdate>()
+            .RegisterMessageType<SmokeParcelCountReport>();
     }
 
     public override void StartClientSide(ICoreClientAPI api)
@@ -72,7 +72,9 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         api.Network.GetChannel(ParcelReplicationChannelName)
             .SetMessageHandler<SmokeParcelReplicationBatch>(particleSpawner.OnReplicationReceived)
             .SetMessageHandler<SmokeParcelDebugBatch>(debugState.Apply)
-            .SetMessageHandler<SmokeConfigUpdate>(update => RealSmokeConfig.Instance.Enabled = update.Enabled);
+            .SetMessageHandler<SmokeConfigUpdate>(update => RealSmokeConfig.Instance.Enabled = update.Enabled)
+            .SetMessageHandler<SmokeParcelCountReport>(report => api.ShowChatMessage(
+                $"Alive smoke parcels: {report.ServerParcelCount} on the server, {particleSpawner.ReplicaCount} on this client."));
         debugRenderer = new SmokeParcelDebugRenderer(api, debugState);
         api.Event.RegisterRenderer(debugRenderer, EnumRenderStage.Opaque, "realsmoke-parcel-debug");
         api.Event.RegisterGameTickListener(particleSpawner.OnTick, SmokeParcelParticleSpawner.SliceMilliseconds);
@@ -91,9 +93,8 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         api.Event.RegisterGameTickListener(EmitterTickSchedule.Advance, EmitterTickSchedule.SliceMilliseconds);
         api.Event.RegisterGameTickListener(_ =>
         {
-            if (!ConfigManager.PollModConfig(api)) return;
-            smokeController.SetCapacityLimit(RealSmokeConfig.Instance.MaxSmokeEntities);
-            BroadcastEnabled();
+            ConfigManager.PollModConfig(api);
+            PublishConfigIfChanged();
         }, ConfigPollCadenceMilliseconds);
 
         RegisterCommands(api);
@@ -132,10 +133,13 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
             })
             .EndSub()
             .BeginSub("despawn")
-            .WithDescription($"Despawns smoke. Usage: /realsmoke despawn [radius] - defaults to {DefaultDespawnRadius} blocks around you.")
-            .WithArgs(api.ChatCommands.Parsers.OptionalInt("radius", DefaultDespawnRadius))
+            .WithDescription("Despawns every smoke parcel in the world.")
+            .HandleWith(_ => DespawnAllSmoke())
+            .EndSub()
+            .BeginSub("count")
+            .WithDescription("Reports how many smoke parcels are alive on the server and on your client.")
             .RequiresPlayer()
-            .HandleWith(args => DespawnSmoke(args.Caller.Player, args[0] as int? ?? DefaultDespawnRadius))
+            .HandleWith(args => ReportParcelCount((IServerPlayer)args.Caller.Player))
             .EndSub()
             .BeginSub("debug")
             .WithDescription("Toggles authoritative parcel markers. Usage: /realsmoke debug [radius]")
@@ -167,12 +171,17 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
     private static TextCommandResult InvalidRadius() =>
         TextCommandResult.Error($"Radius must be between {MinimumCommandRadius} and {MaximumCommandRadius} blocks.");
 
-    private TextCommandResult DespawnSmoke(IPlayer player, int radius)
+    private TextCommandResult DespawnAllSmoke()
     {
-        if (!IsValidCommandRadius(radius)) return InvalidRadius();
+        int despawnedCount = smokeController.DespawnAllSmoke();
+        return TextCommandResult.Success($"Despawned {despawnedCount} smoke parcels.");
+    }
 
-        smokeController.DespawnSmoke(player.Entity.Pos.AsBlockPos.ToVec3d(), radius, radius);
-        return TextCommandResult.Success($"Despawned smoke within a {radius} block radius.");
+    private TextCommandResult ReportParcelCount(IServerPlayer player)
+    {
+        parcelReplicationChannel.SendPacket(
+            new SmokeParcelCountReport { ServerParcelCount = smokeController.ParcelCount }, player);
+        return TextCommandResult.Success();
     }
 
     private TextCommandResult ToggleParcelDebug(IServerPlayer player, int radius)
@@ -186,12 +195,13 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
 
     private void SetEnabled(bool enabled)
     {
-        ConfigManager.SetEnabled(sapi, enabled);
-        BroadcastEnabled();
+        RealSmokeConfig.Instance.Enabled = enabled;
+        PublishConfigIfChanged();
     }
 
-    private void BroadcastEnabled()
+    private void PublishConfigIfChanged()
     {
+        if (!ConfigManager.PublishIfChanged(sapi)) return;
         parcelReplicationChannel.BroadcastPacket(new SmokeConfigUpdate { Enabled = RealSmokeConfig.Instance.Enabled });
     }
 }

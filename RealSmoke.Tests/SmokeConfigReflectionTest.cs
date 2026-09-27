@@ -5,6 +5,8 @@ namespace RealSmoke.Tests;
 
 public class SmokeConfigReflectionTest
 {
+    private const int ReadCount = 100;
+
     private sealed class Target
     {
         public bool Active { get; set; } = true;
@@ -41,6 +43,44 @@ public class SmokeConfigReflectionTest
         Assert.False(burning());
         ReflectionHelper.GetMethod(target, "KillFire", new[] { typeof(bool) }).Invoke(target, new object[] { false });
         Assert.Equal(0, fuel());
+    }
+
+    [Theory]
+    [InlineData("Active")]
+    [InlineData("IsBurning")]
+    public void A_warmed_bool_getter_allocates_nothing_per_read(string member)
+    {
+        AssertReadsAllocateNothing(ReflectionHelper.CreateGetter<bool>(new Target(), member));
+    }
+
+    [Fact]
+    public void Warmed_field_getters_allocate_nothing_per_read()
+    {
+        Target target = new Target();
+
+        AssertReadsAllocateNothing(ReflectionHelper.CreateGetter<float>(target, "Temperature"));
+        AssertReadsAllocateNothing(ReflectionHelper.CreateGetter<int>(target, "Fuel"));
+    }
+
+    [Fact]
+    public void Getters_for_two_targets_of_one_type_read_their_own_target()
+    {
+        Target first = new Target { Fuel = 1 };
+        Target second = new Target { Fuel = 2 };
+
+        Assert.Equal(1, ReflectionHelper.CreateGetter<int>(first, "Fuel")());
+        Assert.Equal(2, ReflectionHelper.CreateGetter<int>(second, "Fuel")());
+    }
+
+    private static void AssertReadsAllocateNothing<T>(Func<T> getter)
+    {
+        getter();
+
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int read = 0; read < ReadCount; read++) getter();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        Assert.Equal(0, allocated);
     }
 
     [Fact]

@@ -16,6 +16,38 @@ public class SmokePassageColumnsTest
     private static readonly Cuboidf NorthLipOverhead = new Cuboidf(0, 12 * Voxel, 0, 1, 1, 4 * Voxel);
 
     [Fact]
+    public void Blocks_with_the_same_geometry_share_one_set_of_columns()
+    {
+        SmokePassageColumns first = SmokePassageColumns.Build(Up, new[] { WestLipOverhead }, AllFacesOpen);
+        SmokePassageColumns second = SmokePassageColumns.Build(Up, new[] { new Cuboidf(0, 12 * Voxel, 0, 4 * Voxel, 1, 1) },
+            AllFacesOpen);
+
+        Assert.Same(first, second);
+    }
+
+    [Fact]
+    public void The_same_boxes_seen_through_another_face_or_with_another_side_closed_are_not_shared()
+    {
+        const int westClosed = AllFacesOpen & ~(1 << BlockFacing.indexWEST);
+        SmokePassageColumns throughUp = SmokePassageColumns.Build(Up, new[] { WestLipOverhead }, AllFacesOpen);
+
+        Assert.NotSame(throughUp, SmokePassageColumns.Build(BlockFacing.indexDOWN, new[] { WestLipOverhead }, AllFacesOpen));
+        Assert.NotSame(throughUp, SmokePassageColumns.Build(Up, new[] { WestLipOverhead }, westClosed));
+    }
+
+    [Fact]
+    public void Building_columns_for_geometry_seen_before_allocates_nothing()
+    {
+        Cuboidf[] boxes = { NorthLipOverhead };
+        SmokePassageColumns.Build(Up, boxes, AllFacesOpen);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        SmokePassageColumns.Build(Up, boxes, AllFacesOpen);
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
     public void A_parcel_under_a_lip_is_sent_a_clearance_past_the_lips_edge_without_changing_its_depth()
     {
         SmokePassageColumns columns = SmokePassageColumns.Build(Up, new[] { WestLipOverhead }, AllFacesOpen);

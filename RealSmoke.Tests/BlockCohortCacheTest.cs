@@ -1,42 +1,116 @@
 using System;
+using System.Collections.Generic;
 using RealSmoke.Smoke.Simulation;
 
 namespace RealSmoke.Tests;
 
 public class BlockCohortCacheTest
 {
-    private const int LifetimeSteps = BlockCohortCache<string>.LifetimeSteps;
+    private const int VisitSteps = BlockCohortCache<string>.VisitIntervalSteps;
+    private const int IdleSteps = 5 * VisitSteps / 2;
 
     [Fact]
-    public void A_value_in_use_is_kept_through_many_lifetimes()
+    public void A_value_in_use_is_kept_through_many_visits()
     {
         BlockCohortCache<string> cache = new BlockCohortCache<string>();
         cache.Add(3, 4, 5, "kept");
 
-        StepWhileReading(cache, 5 * LifetimeSteps, 3, 4, 5);
+        StepWhileReading(cache, 5 * VisitSteps, 3, 4, 5);
 
         Assert.True(cache.TryGet(3, 4, 5, out string value));
         Assert.Equal("kept", value);
     }
 
     [Fact]
-    public void A_value_no_longer_read_is_evicted_within_two_lifetimes()
+    public void A_value_no_longer_read_is_kept_for_its_idle_steps()
     {
-        BlockCohortCache<string> cache = new BlockCohortCache<string>();
+        BlockCohortCache<string> cache = new BlockCohortCache<string>(idleStepsBeforeEviction: IdleSteps);
         cache.Add(3, 4, 5, "idle");
 
-        for (int step = 0; step < 2 * LifetimeSteps; step++) cache.BeginStep();
+        for (int step = 0; step < IdleSteps; step++) cache.BeginStep();
+
+        Assert.True(cache.TryPeek(3, 4, 5, out _));
+    }
+
+    [Fact]
+    public void A_value_no_longer_read_is_evicted_by_the_first_visit_after_its_idle_steps()
+    {
+        BlockCohortCache<string> cache = new BlockCohortCache<string>(idleStepsBeforeEviction: IdleSteps);
+        cache.Add(3, 4, 5, "idle");
+
+        for (int step = 0; step < IdleSteps + VisitSteps; step++) cache.BeginStep();
 
         Assert.Equal(0, cache.Count);
     }
 
     [Fact]
-    public void Peeking_does_not_keep_a_value_alive()
+    public void A_read_restarts_the_idle_steps()
     {
-        BlockCohortCache<string> cache = new BlockCohortCache<string>();
+        BlockCohortCache<string> cache = new BlockCohortCache<string>(idleStepsBeforeEviction: IdleSteps);
         cache.Add(3, 4, 5, "idle");
 
-        for (int step = 0; step < 2 * LifetimeSteps; step++)
+        for (int step = 0; step < IdleSteps; step++) cache.BeginStep();
+        cache.TryGet(3, 4, 5, out _);
+        for (int step = 0; step < IdleSteps; step++) cache.BeginStep();
+
+        Assert.True(cache.TryPeek(3, 4, 5, out _));
+    }
+
+    [Fact]
+    public void An_idle_value_is_still_checked_by_its_owner_at_every_visit()
+    {
+        bool isStale = false;
+        BlockCohortCache<string> cache = new BlockCohortCache<string>(
+            (x, y, z, value) => !isStale, idleStepsBeforeEviction: IdleSteps);
+        cache.Add(3, 4, 5, "idle");
+
+        for (int step = 0; step < VisitSteps; step++) cache.BeginStep();
+        isStale = true;
+        for (int step = 0; step < VisitSteps; step++) cache.BeginStep();
+
+        Assert.False(cache.TryPeek(3, 4, 5, out _));
+    }
+
+    [Fact]
+    public void An_idle_value_is_evicted_after_its_idle_steps_however_long_the_visit_interval()
+    {
+        const int longIntervalSteps = 3 * VisitSteps;
+        BlockCohortCache<string> cache = new BlockCohortCache<string>(
+            visitIntervalSteps: longIntervalSteps, idleStepsBeforeEviction: IdleSteps);
+        cache.Add(3, 4, 5, "idle");
+
+        for (int step = 0; step < IdleSteps; step++) cache.BeginStep();
+        Assert.True(cache.TryPeek(3, 4, 5, out _));
+
+        for (int step = 0; step < longIntervalSteps; step++) cache.BeginStep();
+        Assert.Equal(0, cache.Count);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void A_visit_interval_shorter_than_one_step_is_rejected(int visitIntervalSteps)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new BlockCohortCache<string>(visitIntervalSteps: visitIntervalSteps));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Fewer_than_one_idle_step_is_rejected(int idleSteps)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new BlockCohortCache<string>(idleStepsBeforeEviction: idleSteps));
+    }
+
+    [Fact]
+    public void Peeking_does_not_keep_a_value_alive()
+    {
+        BlockCohortCache<string> cache = new BlockCohortCache<string>(idleStepsBeforeEviction: IdleSteps);
+        cache.Add(3, 4, 5, "idle");
+
+        for (int step = 0; step < IdleSteps + VisitSteps; step++)
         {
             cache.BeginStep();
             cache.TryPeek(3, 4, 5, out _);
@@ -46,13 +120,13 @@ public class BlockCohortCacheTest
     }
 
     [Fact]
-    public void An_owner_that_refuses_to_keep_a_value_has_it_dropped_once_per_lifetime_even_in_use()
+    public void An_owner_that_refuses_to_keep_a_value_has_it_dropped_once_per_visit_even_in_use()
     {
         BlockCohortCache<string> cache = new BlockCohortCache<string>((x, y, z, value) => false);
         cache.Add(3, 4, 5, "expiring");
 
         int missCount = 0;
-        for (int step = 0; step < 3 * LifetimeSteps; step++)
+        for (int step = 0; step < 3 * VisitSteps; step++)
         {
             cache.BeginStep();
             if (cache.TryGet(3, 4, 5, out _)) continue;
@@ -72,10 +146,45 @@ public class BlockCohortCacheTest
         cache.Remove(3, 4, 5);
         cache.Add(3, 4, 5, "second");
 
-        StepWhileReading(cache, 3 * LifetimeSteps, 3, 4, 5);
+        StepWhileReading(cache, 3 * VisitSteps, 3, 4, 5);
 
         Assert.True(cache.TryGet(3, 4, 5, out string value));
         Assert.Equal("second", value);
+    }
+
+    [Fact]
+    public void A_value_removed_and_added_again_before_its_cohort_is_visited_is_evicted_once_when_idle()
+    {
+        BlockCohortCache<string> cache = new BlockCohortCache<string>(idleStepsBeforeEviction: IdleSteps);
+        cache.Add(3, 4, 5, "first");
+        cache.Remove(3, 4, 5);
+        cache.Add(3, 4, 5, "second");
+        cache.Add(6, 4, 5, "neighbor");
+
+        for (int step = 0; step < IdleSteps + VisitSteps; step++) cache.BeginStep();
+
+        Assert.Equal(0, cache.Count);
+        cache.Add(3, 4, 5, "third");
+        Assert.True(cache.TryPeek(3, 4, 5, out string value));
+        Assert.Equal("third", value);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0)]
+    [InlineData(-1, -1, -1)]
+    [InlineData(512000, 4000, 512000)]
+    [InlineData(-512000, 0, -512000)]
+    public void Every_neighbor_of_a_block_has_a_key_of_its_own(int x, int y, int z)
+    {
+        HashSet<long> keys = new HashSet<long>();
+        for (int dx = -1; dx <= 1; dx++)
+        for (int dy = -1; dy <= 1; dy++)
+        for (int dz = -1; dz <= 1; dz++)
+        {
+            Assert.True(keys.Add(BlockKey.Of(x + dx, y + dy, z + dz)));
+        }
+
+        Assert.Equal(BlockKey.Of(x, y, z), BlockKey.Of(x, y, z));
     }
 
     [Fact]
@@ -112,10 +221,10 @@ public class BlockCohortCacheTest
     {
         BlockCohortCache<string> cache = new BlockCohortCache<string>();
         for (int x = 0; x < 20; x++) cache.Add(x, 0, 0, "kept");
-        StepWhileReadingRow(cache, LifetimeSteps);
+        StepWhileReadingRow(cache, VisitSteps);
 
         long before = GC.GetAllocatedBytesForCurrentThread();
-        StepWhileReadingRow(cache, 2 * LifetimeSteps);
+        StepWhileReadingRow(cache, 2 * VisitSteps);
 
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }

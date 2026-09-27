@@ -23,39 +23,35 @@ public sealed class SmokeSpatialIndex
 {
     // One block, so a bucket is exactly a block cell; AmountInCell depends on that.
     private const double BucketEdge = 1.0;
-    private readonly Dictionary<BucketPosition, List<SmokeParcelHandle>> buckets = new Dictionary<BucketPosition, List<SmokeParcelHandle>>();
-    private readonly List<List<SmokeParcelHandle>> recycledBuckets = new List<List<SmokeParcelHandle>>();
-    private readonly Dictionary<BucketPosition, float> amountsByBucket = new Dictionary<BucketPosition, float>();
+    // Cleared and refilled every rebuild rather than kept, so buckets enumerate in the order their
+    // first parcel was stored and the pairs visited each step do not depend on earlier steps.
+    private readonly Dictionary<long, Bucket> buckets = new Dictionary<long, Bucket>();
+    private readonly List<Bucket> bucketPool = new List<Bucket>();
+    private int rentedBucketCount;
 
     public void Rebuild(SmokeParcelStore store)
     {
-        foreach (List<SmokeParcelHandle> bucket in buckets.Values)
-        {
-            bucket.Clear();
-            recycledBuckets.Add(bucket);
-        }
-
-        buckets.Clear();
-        amountsByBucket.Clear();
+        Clear();
         for (int denseIndex = 0; denseIndex < store.Count; denseIndex++)
         {
-            SmokeParcelHandle handle = store.GetHandleAtDenseIndex(denseIndex);
-            store.GetPosition(denseIndex, out double x, out double y, out double z);
-            BucketPosition position = GetBucketPosition(x, y, z);
-            if (!buckets.TryGetValue(position, out List<SmokeParcelHandle> bucket))
-            {
-                bucket = RentBucket();
-                buckets.Add(position, bucket);
-            }
-
-            bucket.Add(handle);
-            CollectionsMarshal.GetValueRefOrAddDefault(amountsByBucket, position, out _) += store.Amounts[denseIndex];
+            Insert(store, denseIndex, store.GetHandleAtDenseIndex(denseIndex));
         }
+    }
+
+    public void Clear()
+    {
+        buckets.Clear();
+        rentedBucketCount = 0;
+    }
+
+    public void Add(SmokeParcelStore store, SmokeParcelHandle handle)
+    {
+        if (store.TryGetDenseIndex(handle, out int denseIndex)) Insert(store, denseIndex, handle);
     }
 
     public float AmountInCell(int x, int y, int z)
     {
-        return amountsByBucket.GetValueOrDefault(new BucketPosition(x, y, z));
+        return buckets.TryGetValue(BlockKey.Of(x, y, z), out Bucket bucket) ? bucket.Amount : 0;
     }
 
     public void QueryRange(
@@ -102,9 +98,9 @@ public sealed class SmokeSpatialIndex
                     for (int z = minimum.Z; z <= maximum.Z; z++)
                     {
                         bucketProbes++;
-                        if (buckets.TryGetValue(new BucketPosition(x, y, z), out List<SmokeParcelHandle> bucket))
+                        if (buckets.TryGetValue(BlockKey.Of(x, y, z), out Bucket bucket))
                         {
-                            AddRangeMatches(store, bucket, center, horizontalRangeSquared, verticalRange, results, ref parcelCandidates);
+                            AddRangeMatches(store, bucket.Parcels, center, horizontalRangeSquared, verticalRange, results, ref parcelCandidates);
                         }
                     }
                 }
@@ -112,12 +108,12 @@ public sealed class SmokeSpatialIndex
         }
         else
         {
-            foreach (KeyValuePair<BucketPosition, List<SmokeParcelHandle>> entry in buckets)
+            foreach (Bucket bucket in buckets.Values)
             {
                 bucketProbes++;
-                if (entry.Key.IsWithin(minimum, maximum))
+                if (bucket.Position.IsWithin(minimum, maximum))
                 {
-                    AddRangeMatches(store, entry.Value, center, horizontalRangeSquared, verticalRange, results, ref parcelCandidates);
+                    AddRangeMatches(store, bucket.Parcels, center, horizontalRangeSquared, verticalRange, results, ref parcelCandidates);
                 }
             }
         }
@@ -138,25 +134,35 @@ public sealed class SmokeSpatialIndex
         }
 
         double radiusSquared = radius * radius;
-        foreach (KeyValuePair<BucketPosition, List<SmokeParcelHandle>> entry in buckets)
+        foreach (Bucket bucket in buckets.Values)
         {
-            if (!SmokeSlowWorkSchedule.IsDue(entry.Key.X, entry.Key.Y, entry.Key.Z, stepIndex)) continue;
+            BucketPosition position = bucket.Position;
+            if (!SmokeSlowWorkSchedule.IsDue(position.X, position.Y, position.Z, stepIndex)) continue;
 
-            VisitPairsWithinBucket(store, entry.Value, radiusSquared, visitor);
-            VisitPairsInNeighboringBuckets(store, entry.Key, entry.Value, radiusSquared, visitor);
+            VisitPairsWithinBucket(store, bucket.Parcels, radiusSquared, visitor);
+            VisitPairsInNeighboringBuckets(store, position, bucket.Parcels, radiusSquared, visitor);
         }
     }
 
-    private List<SmokeParcelHandle> RentBucket()
+    private void Insert(SmokeParcelStore store, int denseIndex, SmokeParcelHandle handle)
     {
-        int recycledIndex = recycledBuckets.Count - 1;
-        if (recycledIndex < 0)
-        {
-            return new List<SmokeParcelHandle>();
-        }
+        store.GetPosition(denseIndex, out double x, out double y, out double z);
+        BucketPosition position = GetBucketPosition(x, y, z);
+        ref Bucket bucket = ref CollectionsMarshal.GetValueRefOrAddDefault(buckets, position.Key, out bool exists);
+        if (!exists) bucket = RentBucket(position);
 
-        List<SmokeParcelHandle> bucket = recycledBuckets[recycledIndex];
-        recycledBuckets.RemoveAt(recycledIndex);
+        bucket.Parcels.Add(handle);
+        bucket.Amount += store.Amounts[denseIndex];
+    }
+
+    private Bucket RentBucket(BucketPosition position)
+    {
+        if (rentedBucketCount == bucketPool.Count) bucketPool.Add(new Bucket());
+
+        Bucket bucket = bucketPool[rentedBucketCount++];
+        bucket.Parcels.Clear();
+        bucket.Amount = 0;
+        bucket.Position = position;
         return bucket;
     }
 
@@ -212,15 +218,15 @@ public sealed class SmokeSpatialIndex
                         continue;
                     }
 
-                    BucketPosition neighborPosition = new BucketPosition(origin.X + xOffset, origin.Y + yOffset, origin.Z + zOffset);
-                    if (!buckets.TryGetValue(neighborPosition, out List<SmokeParcelHandle> neighborBucket))
+                    long neighborKey = BlockKey.Of(origin.X + xOffset, origin.Y + yOffset, origin.Z + zOffset);
+                    if (!buckets.TryGetValue(neighborKey, out Bucket neighborBucket))
                     {
                         continue;
                     }
 
                     foreach (SmokeParcelHandle first in originBucket)
                     {
-                        foreach (SmokeParcelHandle second in neighborBucket)
+                        foreach (SmokeParcelHandle second in neighborBucket.Parcels)
                         {
                             VisitPairIfNearby(store, first, second, radiusSquared, visitor);
                         }
@@ -263,32 +269,25 @@ public sealed class SmokeSpatialIndex
         return x * x + z * z;
     }
 
-    private readonly struct BucketPosition : IEquatable<BucketPosition>
+    private sealed class Bucket
+    {
+        public readonly List<SmokeParcelHandle> Parcels = new List<SmokeParcelHandle>();
+        public BucketPosition Position;
+        public float Amount;
+    }
+
+    private readonly struct BucketPosition
     {
         public int X { get; }
         public int Y { get; }
         public int Z { get; }
+        public long Key => BlockKey.Of(X, Y, Z);
 
         public BucketPosition(int x, int y, int z)
         {
             X = x;
             Y = y;
             Z = z;
-        }
-
-        public bool Equals(BucketPosition other)
-        {
-            return X == other.X && Y == other.Y && Z == other.Z;
-        }
-
-        public override bool Equals(object obj)
-        {
-            return obj is BucketPosition other && Equals(other);
-        }
-
-        public override int GetHashCode()
-        {
-            return HashCode.Combine(X, Y, Z);
         }
 
         public bool IsWithin(BucketPosition minimum, BucketPosition maximum)

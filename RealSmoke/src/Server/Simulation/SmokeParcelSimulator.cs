@@ -7,6 +7,7 @@ namespace RealSmoke.Smoke.Simulation;
 
 public sealed class SmokeParcelSimulator : IDisposable
 {
+    private readonly SmokeChunkReads chunkReads;
     private readonly EnvironmentSampler environmentSampler;
     private readonly SmokeFlowField flowField;
     private readonly Random random;
@@ -19,14 +20,16 @@ public sealed class SmokeParcelSimulator : IDisposable
             throw new ArgumentNullException(nameof(serverApi));
         }
 
-        environmentSampler = new EnvironmentSampler(serverApi.World.BlockAccessor);
-        flowField = new SmokeFlowField(serverApi);
-        random = serverApi.World.Rand;
+        chunkReads = new SmokeChunkReads(serverApi.World);
+        environmentSampler = new EnvironmentSampler(serverApi.World.BlockAccessor, chunkReads);
+        flowField = new SmokeFlowField(serverApi, chunkReads);
+        random = new Random();
         nextRandom = random.NextDouble;
     }
 
     public void BeginStep()
     {
+        chunkReads.BeginStep();
         environmentSampler.BeginStep();
         flowField.BeginStep();
     }
@@ -62,7 +65,7 @@ public sealed class SmokeParcelSimulator : IDisposable
             store,
             denseIndex,
             store.Count,
-            RealSmokeConfig.Instance.MaxSmokeEntities,
+            store.CapacityLimit,
             environment.RainfallDistance,
             hasRecentInteraction,
             RealSmokeConfig.Instance.DissipationRate,
@@ -92,7 +95,7 @@ public sealed class SmokeParcelSimulator : IDisposable
             return true;
         }
 
-        Vec3d position = state.Position;
+        FastVec3d position = state.Position;
         int cellX = (int)Math.Floor(position.X), cellY = (int)Math.Floor(position.Y), cellZ = (int)Math.Floor(position.Z);
         SmokeBlockField field = flowField.FieldAt(cellX, cellY, cellZ);
         int buoyancySign = SmokeMotion.BuoyancySign(

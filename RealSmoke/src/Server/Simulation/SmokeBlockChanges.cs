@@ -40,7 +40,15 @@ public sealed class SmokeBlockChanges
     private readonly Predicate<(BlockBox Box, long LastStep)> isForgotten;
     private long stepIndex;
 
-    public SmokeBlockChanges() => isForgotten = IsForgotten;
+    public SmokeBlockChanges(int lifetimeSteps = BlockCohortCache<BlockBox>.VisitIntervalSteps)
+    {
+        if (lifetimeSteps < 1) throw new ArgumentOutOfRangeException(nameof(lifetimeSteps));
+
+        LifetimeSteps = lifetimeSteps;
+        isForgotten = IsForgotten;
+    }
+
+    public int LifetimeSteps { get; }
 
     public void BeginStep()
     {
@@ -48,9 +56,9 @@ public sealed class SmokeBlockChanges
         recentChanges.RemoveAll(isForgotten);
     }
 
-    public void Add(BlockBox box) => recentChanges.Add((box, stepIndex + BlockCohortCache<BlockBox>.LifetimeSteps - 1));
+    public void Add(BlockBox box) => recentChanges.Add((box, stepIndex + LifetimeSteps - 1));
 
-    // ponytail: linear scan of a second's changes; bucket them by chunk if block-entity churn makes this list long.
+    // ponytail: linear scan of a lifetime's changes; bucket them by chunk if block-entity churn makes this list long.
     public bool IsNear(int x, int y, int z, int horizontalMargin, int verticalMargin)
     {
         foreach ((BlockBox box, _) in recentChanges)

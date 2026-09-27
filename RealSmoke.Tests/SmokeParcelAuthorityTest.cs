@@ -13,31 +13,35 @@ public class SmokeParcelAuthorityTest
     {
         SmokeParcelAuthority authority = new SmokeParcelAuthority(1);
 
-        Assert.True(authority.TryCreate(new SmokeParcelState(new Vec3d(1, 2, 3)), out SmokeParcelHandle parcel));
+        Assert.True(authority.TryCreate(new SmokeParcelState(new FastVec3d(1, 2, 3)), out SmokeParcelHandle parcel));
         Assert.True(authority.TryGet(parcel, out SmokeParcelState state));
         Assert.Equal(1, state.Position.X);
     }
 
     [Fact]
-    public void Clear_range_removes_only_matching_parcels()
+    public void Lowering_the_limit_removes_evicted_parcels_from_queries()
     {
         SmokeParcelAuthority authority = new SmokeParcelAuthority(2);
-        authority.TryCreate(new SmokeParcelState(new Vec3d(1, 0, 0)), out SmokeParcelHandle removed);
-        authority.TryCreate(new SmokeParcelState(new Vec3d(10, 0, 0)), out SmokeParcelHandle retained);
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(), new FastVec3d(), new FastVec3d(),
+            1, 400, 0, 0, 0, 0, 0, 0, false, false), out SmokeParcelHandle evicted);
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(), new FastVec3d(), new FastVec3d(),
+            9, 3600, 0, 0, 0, 0, 0, 0, false, false), out SmokeParcelHandle kept);
+        List<SmokeParcelHandle> found = new List<SmokeParcelHandle>();
 
-        int removedCount = authority.ClearRange(new Vec3d(), 2, 2);
+        authority.SetCapacityLimit(1);
+        authority.QueryRange(new Vec3d(), 1, 1, found);
 
-        Assert.Equal(1, removedCount);
-        Assert.False(authority.TryGet(removed, out _));
-        Assert.True(authority.TryGet(retained, out _));
+        Assert.Equal(1, authority.Count);
+        Assert.Equal(kept, Assert.Single(found));
+        Assert.False(authority.TryGet(evicted, out _));
     }
 
     [Fact]
     public void Clear_removes_every_parcel_and_leaves_queries_empty()
     {
         SmokeParcelAuthority authority = new SmokeParcelAuthority(3);
-        authority.TryCreate(new SmokeParcelState(new Vec3d(1, 0, 0)), out _);
-        authority.TryCreate(new SmokeParcelState(new Vec3d(-900, 40, 900)), out _);
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(1, 0, 0)), out _);
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(-900, 40, 900)), out _);
 
         int removedCount = authority.Clear();
 
@@ -52,10 +56,10 @@ public class SmokeParcelAuthorityTest
     public void Mixed_mutations_share_one_deferred_maintenance_pass()
     {
         SmokeParcelAuthority authority = new SmokeParcelAuthority(4);
-        authority.TryCreate(new SmokeParcelState(new Vec3d(1, 0, 0)), out SmokeParcelHandle removed);
-        authority.TryCreate(new SmokeParcelState(new Vec3d(2, 0, 0)), out SmokeParcelHandle moved);
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(1, 0, 0)), out SmokeParcelHandle removed);
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(2, 0, 0)), out SmokeParcelHandle moved);
         authority.TryRemove(removed);
-        authority.TryRelocate(moved, new Vec3d(10, 0, 0), new Vec3d());
+        authority.TryRelocate(moved, new FastVec3d(10, 0, 0), new FastVec3d());
 
         Assert.Equal(0, authority.MaintenancePassCount);
 
@@ -72,12 +76,47 @@ public class SmokeParcelAuthorityTest
     }
 
     [Fact]
+    public void A_query_before_the_next_rebuild_looks_only_at_new_parcels_near_it()
+    {
+        const int distantParcelCount = 100;
+        SmokeParcelAuthority authority = new SmokeParcelAuthority(distantParcelCount + 1);
+        authority.RebuildIndex();
+        for (int parcelIndex = 0; parcelIndex < distantParcelCount; parcelIndex++)
+        {
+            authority.TryCreate(new SmokeParcelState(new FastVec3d(1000 + parcelIndex, 0, 0)), out _);
+        }
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(1, 0, 0)), out SmokeParcelHandle nearby);
+        List<SmokeParcelHandle> results = new List<SmokeParcelHandle>();
+
+        authority.QueryRange(new Vec3d(), 2, 2, results, out SmokeSpatialQueryMetrics metrics);
+
+        Assert.Equal(nearby, Assert.Single(results));
+        Assert.Equal(1, metrics.ParcelCandidates);
+    }
+
+    [Fact]
+    public void A_new_parcel_relocated_before_the_next_rebuild_is_found_once_at_its_latest_position()
+    {
+        SmokeParcelAuthority authority = new SmokeParcelAuthority(1);
+        authority.RebuildIndex();
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(0.5, 0, 0.5)), out SmokeParcelHandle moved);
+        authority.TryRelocate(moved, new FastVec3d(0.6, 0, 0.5), new FastVec3d());
+        authority.TryRelocate(moved, new FastVec3d(-7, 0, 0), new FastVec3d());
+        List<SmokeParcelHandle> results = new List<SmokeParcelHandle>();
+
+        authority.QueryRange(new Vec3d(0.5, 0, 0.5), 1, 1, results);
+        Assert.Empty(results);
+        authority.QueryRange(new Vec3d(-7, 0, 0), 20, 1, results);
+        Assert.Equal(moved, Assert.Single(results));
+    }
+
+    [Fact]
     public void Copying_a_range_pairs_each_live_handle_with_its_state_and_drops_removed_ones()
     {
         SmokeParcelAuthority authority = new SmokeParcelAuthority(3);
-        authority.TryCreate(new SmokeParcelState(new Vec3d(1, 0, 0)), out SmokeParcelHandle removed);
-        authority.TryCreate(new SmokeParcelState(new Vec3d(2, 0, 0)), out SmokeParcelHandle first);
-        authority.TryCreate(new SmokeParcelState(new Vec3d(3, 0, 0)), out SmokeParcelHandle second);
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(1, 0, 0)), out SmokeParcelHandle removed);
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(2, 0, 0)), out SmokeParcelHandle first);
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(3, 0, 0)), out SmokeParcelHandle second);
         authority.RebuildIndex();
         authority.TryRemove(removed);
         List<SmokeParcelHandle> parcels = new List<SmokeParcelHandle> { removed };
@@ -98,8 +137,8 @@ public class SmokeParcelAuthorityTest
     public void Copying_replication_sources_keeps_them_aligned_with_their_handles()
     {
         SmokeParcelAuthority authority = new SmokeParcelAuthority(2);
-        authority.TryCreate(new SmokeParcelState(new Vec3d(-4, 0, 0)), out SmokeParcelHandle removed);
-        authority.TryCreate(new SmokeParcelState(new Vec3d(4, 0, 0)), out SmokeParcelHandle retained);
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(-4, 0, 0)), out SmokeParcelHandle removed);
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(4, 0, 0)), out SmokeParcelHandle retained);
         authority.RebuildIndex();
         authority.TryRemove(removed);
         List<SmokeParcelHandle> parcels = new List<SmokeParcelHandle>();
@@ -115,9 +154,9 @@ public class SmokeParcelAuthorityTest
     public void Relocation_updates_nearest_and_amount_queries_across_negative_coordinates()
     {
         SmokeParcelAuthority authority = new SmokeParcelAuthority(2);
-        authority.TryCreate(new SmokeParcelState(new Vec3d(-1, 0, 0)), out SmokeParcelHandle moved);
-        authority.TryCreate(new SmokeParcelState(new Vec3d(-3, 0, 0)), out SmokeParcelHandle stationary);
-        Assert.True(authority.TryRelocate(moved, new Vec3d(-10, 0, 0), new Vec3d(2, 0, 0)));
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(-1, 0, 0)), out SmokeParcelHandle moved);
+        authority.TryCreate(new SmokeParcelState(new FastVec3d(-3, 0, 0)), out SmokeParcelHandle stationary);
+        Assert.True(authority.TryRelocate(moved, new FastVec3d(-10, 0, 0), new FastVec3d(2, 0, 0)));
 
         Assert.True(authority.TryFindNearest(new Vec3d(-2, 0, 0), 2, 1, SmokeParcelHandle.Invalid, out SmokeParcelHandle nearest));
         Assert.Equal(stationary, nearest);
@@ -132,7 +171,7 @@ public class SmokeParcelAuthorityTest
     {
         SmokeParcelAuthority authority = new SmokeParcelAuthority(1);
         SmokeParcelState state = new SmokeParcelState(
-            new Vec3d(-1, 2, 3), new Vec3d(), new Vec3d(), 60, 100,
+            new FastVec3d(-1, 2, 3), new FastVec3d(), new FastVec3d(), 60, 100,
             1, 0, 0, 0, 0, 0, false, false);
         authority.TryCreate(state, out SmokeParcelHandle target);
 
@@ -172,7 +211,7 @@ public class SmokeParcelAuthorityTest
         for (int parcelIndex = 0; parcelIndex < 64; parcelIndex++)
         {
             authority.TryCreate(new SmokeParcelState(
-                new Vec3d(parcelIndex % 8, 0, parcelIndex / 8), new Vec3d(), new Vec3d(),
+                new FastVec3d(parcelIndex % 8, 0, parcelIndex / 8), new FastVec3d(), new FastVec3d(),
                 10, 100, 0, 0, 0, 0, 0, 0, false, false), out _);
         }
         authority.RebuildIndex();

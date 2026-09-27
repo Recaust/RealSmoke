@@ -41,7 +41,7 @@ public class ConfigPollingTest
     [Fact]
     public void A_config_file_written_by_an_older_version_still_loads_and_validates()
     {
-        const string olderConfig = "{\"Enabled\":false,\"EnableParcelAuthority\":true,\"MaxSmokeEntities\":42}";
+        const string olderConfig = "{\"Enabled\":false,\"EnableParcelAuthority\":true,\"MaxSmokeParcels\":42}";
         RealSmokeConfig previous = RealSmokeConfig.Instance;
         try
         {
@@ -50,7 +50,7 @@ public class ConfigPollingTest
 
             Assert.True(ConfigManager.ApplyPolledConfig(loaded));
             Assert.False(RealSmokeConfig.Instance.Enabled);
-            Assert.Equal(42, RealSmokeConfig.Instance.MaxSmokeEntities);
+            Assert.Equal(42, RealSmokeConfig.Instance.MaxSmokeParcels);
         }
         finally
         {
@@ -69,45 +69,78 @@ public class ConfigPollingTest
         try
         {
             RealSmokeConfig.Instance = new RealSmokeConfig();
-            Type worldType = typeof(ICoreAPI).GetProperty("World").PropertyType;
-            Type configType = worldType.GetProperty("Config").PropertyType;
-            Type loggerType = typeof(ICoreAPI).GetProperty("Logger").PropertyType;
-            object worldConfig = Proxy(configType, (method, _) =>
-            {
-                if (method.Name == "SetString") published++;
-                return null;
-            });
-            object world = Proxy(worldType, (method, _) => method.Name == "get_Config" ? worldConfig : null);
-            object logger = Proxy(loggerType, (_, _) => null);
-            ICoreAPI api = (ICoreAPI)Proxy(typeof(ICoreAPI), (method, _) => method.Name switch
-            {
-                "LoadModConfig" => JsonConvert.DeserializeObject<RealSmokeConfig>(File.ReadAllText(configFile)),
-                "get_World" => world,
-                "get_Logger" => logger,
-                _ => throw new InvalidOperationException(method.Name)
-            });
+            ICoreAPI api = RecordingApi(() => published++, () => JsonConvert.DeserializeObject<RealSmokeConfig>(File.ReadAllText(configFile)));
+            ConfigManager.PublishIfChanged(api);
+            published = 0;
 
             File.WriteAllText(configFile, "{\"SmokeMultiplier\":2,\"MaxSmokeDistanceToPlayer\":250}");
             Assert.True(ConfigManager.PollModConfig(api));
             Assert.Equal(2, RealSmokeConfig.Instance.SmokeMultiplier);
             Assert.Equal(250, RealSmokeConfig.Instance.MaxSmokeDistanceToPlayer);
+            Assert.True(ConfigManager.PublishIfChanged(api));
             Assert.False(ConfigManager.PollModConfig(api));
+            Assert.False(ConfigManager.PublishIfChanged(api));
             Assert.Equal(1, published);
 
-            RealSmokeConfig.Instance.Enabled = false;
+            File.WriteAllText(configFile, "{\"MaxSmokeParcels\":-1}");
             Assert.False(ConfigManager.PollModConfig(api));
-            Assert.False(RealSmokeConfig.Instance.Enabled);
-
-            File.WriteAllText(configFile, "{\"MaxSmokeEntities\":-1}");
-            Assert.False(ConfigManager.PollModConfig(api));
+            Assert.False(ConfigManager.PublishIfChanged(api));
             Assert.Equal(1, published);
             Assert.Equal(2, RealSmokeConfig.Instance.SmokeMultiplier);
         }
         finally
         {
+            ConfigManager.UnloadModConfig();
             RealSmokeConfig.Instance = previous;
             File.Delete(configFile);
         }
+    }
+
+    [Fact]
+    public void An_in_place_edit_with_no_file_change_is_published_once()
+    {
+        RealSmokeConfig previous = RealSmokeConfig.Instance;
+        int published = 0;
+        try
+        {
+            RealSmokeConfig.Instance = new RealSmokeConfig();
+            ICoreAPI api = RecordingApi(() => published++, () => RealSmokeConfig.Instance);
+            ConfigManager.PublishIfChanged(api);
+            published = 0;
+
+            RealSmokeConfig.Instance.Enabled = false;
+
+            Assert.False(ConfigManager.PollModConfig(api));
+            Assert.True(ConfigManager.PublishIfChanged(api));
+            Assert.False(ConfigManager.PublishIfChanged(api));
+            Assert.Equal(1, published);
+        }
+        finally
+        {
+            ConfigManager.UnloadModConfig();
+            RealSmokeConfig.Instance = previous;
+        }
+    }
+
+    private static ICoreAPI RecordingApi(Action onPublished, Func<RealSmokeConfig> loadModConfig)
+    {
+        Type worldType = typeof(ICoreAPI).GetProperty("World").PropertyType;
+        Type configType = worldType.GetProperty("Config").PropertyType;
+        Type loggerType = typeof(ICoreAPI).GetProperty("Logger").PropertyType;
+        object worldConfig = Proxy(configType, (method, _) =>
+        {
+            if (method.Name == "SetString") onPublished();
+            return null;
+        });
+        object world = Proxy(worldType, (method, _) => method.Name == "get_Config" ? worldConfig : null);
+        object logger = Proxy(loggerType, (_, _) => null);
+        return (ICoreAPI)Proxy(typeof(ICoreAPI), (method, _) => method.Name switch
+        {
+            "LoadModConfig" => loadModConfig(),
+            "get_World" => world,
+            "get_Logger" => logger,
+            _ => throw new InvalidOperationException(method.Name)
+        });
     }
 
     private static object Proxy(Type type, System.Func<MethodInfo, object[], object> handler)
@@ -130,7 +163,7 @@ public class ConfigPollingTest
                 SmokeMultiplier = 2,
                 MaxChimneyHeight = 32,
                 DissipationRate = 0.5f,
-                MaxSmokeEntities = 4000,
+                MaxSmokeParcels = 4000,
                 MaxSmokeDistanceToPlayer = 250,
                 Asphyxiation = false,
                 DisableSmallEmitters = true
@@ -139,7 +172,7 @@ public class ConfigPollingTest
             Assert.True(ConfigManager.ApplyPolledConfig(edited));
             Assert.Same(edited, RealSmokeConfig.Instance);
             Assert.False(ConfigManager.ApplyPolledConfig(edited));
-            Assert.Throws<ArgumentException>(() => ConfigManager.ApplyPolledConfig(new RealSmokeConfig { MaxSmokeEntities = -1 }));
+            Assert.Throws<ArgumentException>(() => ConfigManager.ApplyPolledConfig(new RealSmokeConfig { MaxSmokeParcels = -1 }));
             Assert.Throws<ArgumentException>(() => ConfigManager.ApplyPolledConfig(new RealSmokeConfig { DissipationRate = float.NaN }));
             Assert.Same(edited, RealSmokeConfig.Instance);
         }

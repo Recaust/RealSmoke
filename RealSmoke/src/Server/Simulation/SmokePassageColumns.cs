@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Vintagestory.API.MathTools;
 
@@ -10,6 +11,7 @@ namespace RealSmoke.Smoke.Simulation;
 /// lip of a stair, slab or chiseled block blocks exactly the columns beneath it, and the detour is
 /// to the nearest column a clearance past the lip's edge, diagonally out of a corner under two lips.
 /// Each depth level's detours are worked out the first time a parcel there needs one, then kept.
+/// Blocks whose columns rasterize alike share one set, so a block smoke returns to allocates nothing.
 /// </summary>
 public sealed class SmokePassageColumns
 {
@@ -21,42 +23,62 @@ public sealed class SmokePassageColumns
     private const int FarFromEveryObstruction = int.MaxValue / 2;
     private const int AxisCount = 3;
     private const int PastLowU = 1, PastHighU = 2, PastLowV = 4, PastHighV = 8;
+    private const int ShapeFaceByte = ColumnCount, ShapeClosedSidesByte = ColumnCount + 1, ShapeLength = ColumnCount + 2;
+    // ponytail: cleared outright when full; an LRU if builds with many distinct chiseled shapes thrash it.
+    private const int MaximumSharedShapes = 4096;
     // A column's center this many columns from an obstruction lies at least a clearance from its edge.
     private static readonly int DetourMarginColumns =
         (int)Math.Ceiling(SmokeDisplacement.SurfaceClearance * VoxelsPerBlock) + 1;
 
     public static readonly SmokePassageColumns AllClear = new SmokePassageColumns();
 
-    private readonly int depthAxis;
-    private readonly int planeAxisU;
-    private readonly int planeAxisV;
-    private readonly bool depthRunsAlongAxis;
+    private static readonly object sharedShapesLock = new object();
+    private static readonly Dictionary<byte[], SmokePassageColumns> sharedByShape =
+        new Dictionary<byte[], SmokePassageColumns>(ShapeComparer.Instance);
+    private static readonly Dictionary<byte[], SmokePassageColumns>.AlternateLookup<ReadOnlySpan<byte>> sharedByShapeSpan =
+        sharedByShape.GetAlternateLookup<ReadOnlySpan<byte>>();
+
+    private readonly FaceAxes axes;
     private readonly int closedPlaneSides;
     private readonly byte[] clearFromDepthLevel;
-    private int depthLevelsWhereColumnsClear;
+    private readonly int depthLevelsWhereColumnsClear;
     private readonly DetourLevel[] detourLevels;
 
     private SmokePassageColumns()
     {
     }
 
-    private SmokePassageColumns(int face, int openFaces)
+    private SmokePassageColumns(FaceAxes axes, int closedPlaneSides, byte[] clearFromDepthLevel)
     {
-        Vec3i normal = BlockFacing.ALLFACES[face].Normali;
-        depthAxis = normal.X != 0 ? 0 : normal.Y != 0 ? 1 : 2;
-        depthRunsAlongAxis = normal.X + normal.Y + normal.Z > 0;
-        planeAxisU = (depthAxis + 1) % AxisCount;
-        planeAxisV = (depthAxis + 2) % AxisCount;
-        closedPlaneSides = ClosedSideBit(openFaces, planeAxisU, -1, PastLowU) | ClosedSideBit(openFaces, planeAxisU, 1, PastHighU)
-            | ClosedSideBit(openFaces, planeAxisV, -1, PastLowV) | ClosedSideBit(openFaces, planeAxisV, 1, PastHighV);
-        clearFromDepthLevel = new byte[ColumnCount];
+        this.axes = axes;
+        this.closedPlaneSides = closedPlaneSides;
+        this.clearFromDepthLevel = clearFromDepthLevel;
         detourLevels = new DetourLevel[DepthLevelCount];
+        foreach (byte clearFrom in clearFromDepthLevel)
+        {
+            if (clearFrom < DepthLevelCount) depthLevelsWhereColumnsClear |= 1 << clearFrom;
+        }
     }
 
     public static SmokePassageColumns Build(int face, Cuboidf[] nearBoxes, int openFaces)
     {
-        SmokePassageColumns columns = new SmokePassageColumns(face, openFaces);
-        return columns.Rasterize(nearBoxes) ? columns : AllClear;
+        FaceAxes axes = new FaceAxes(face);
+        Span<byte> shape = stackalloc byte[ShapeLength];
+        if (!Rasterize(axes, nearBoxes, shape[..ColumnCount])) return AllClear;
+
+        int closedPlaneSides = ClosedSideBit(openFaces, axes.U, -1, PastLowU) | ClosedSideBit(openFaces, axes.U, 1, PastHighU)
+            | ClosedSideBit(openFaces, axes.V, -1, PastLowV) | ClosedSideBit(openFaces, axes.V, 1, PastHighV);
+        shape[ShapeFaceByte] = (byte)face;
+        shape[ShapeClosedSidesByte] = (byte)closedPlaneSides;
+        lock (sharedShapesLock)
+        {
+            if (sharedByShapeSpan.TryGetValue(shape, out SmokePassageColumns shared)) return shared;
+            if (sharedByShape.Count >= MaximumSharedShapes) sharedByShape.Clear();
+
+            SmokePassageColumns columns = new SmokePassageColumns(axes, closedPlaneSides, shape[..ColumnCount].ToArray());
+            sharedByShape.Add(shape.ToArray(), columns);
+            return columns;
+        }
     }
 
     /// <returns>whether the parcel's column is blocked and a clear one was found; the target keeps
@@ -69,43 +91,43 @@ public sealed class SmokePassageColumns
         targetZ = localZ;
         if (clearFromDepthLevel == null) return false;
 
-        double along = Component(depthAxis, localX, localY, localZ);
-        int depthLevel = VoxelIndex(depthRunsAlongAxis ? along : 1 - along, DepthLevelCount - 1);
-        int column = VoxelIndex(Component(planeAxisU, localX, localY, localZ), HighestVoxel) * VoxelsPerBlock
-            + VoxelIndex(Component(planeAxisV, localX, localY, localZ), HighestVoxel);
+        double along = Component(axes.Depth, localX, localY, localZ);
+        int depthLevel = VoxelIndex(axes.DepthRunsAlongAxis ? along : 1 - along, DepthLevelCount - 1);
+        int column = VoxelIndex(Component(axes.U, localX, localY, localZ), HighestVoxel) * VoxelsPerBlock
+            + VoxelIndex(Component(axes.V, localX, localY, localZ), HighestVoxel);
         if (clearFromDepthLevel[column] <= depthLevel) return false;
 
         DetourLevel level = detourLevels[depthLevel] ?? ShareDetourLevel(depthLevel);
         int detour = level.DetourFor(column);
         if (detour < 0) return false;
 
-        SetComponent(planeAxisU, ref targetX, ref targetY, ref targetZ, ColumnCenter(detour / VoxelsPerBlock));
-        SetComponent(planeAxisV, ref targetX, ref targetY, ref targetZ, ColumnCenter(detour % VoxelsPerBlock));
+        SetComponent(axes.U, ref targetX, ref targetY, ref targetZ, ColumnCenter(detour / VoxelsPerBlock));
+        SetComponent(axes.V, ref targetX, ref targetY, ref targetZ, ColumnCenter(detour % VoxelsPerBlock));
         return true;
     }
 
     // A box's column stays blocked up to the depth of its far side; one beyond the face, which is a
     // neighbor's lip within the clearance, blocks its columns at every depth.
-    private bool Rasterize(Cuboidf[] boxes)
+    private static bool Rasterize(FaceAxes axes, Cuboidf[] boxes, Span<byte> clearFromDepthLevel)
     {
         bool blocksAnyColumn = false;
         foreach (Cuboidf box in boxes)
         {
             if (box == null) continue;
 
-            double near = Component(depthAxis, box.X1, box.Y1, box.Z1);
-            double far = Component(depthAxis, box.X2, box.Y2, box.Z2);
-            double depthNear = depthRunsAlongAxis ? near : 1 - far;
-            double depthFar = depthRunsAlongAxis ? far : 1 - near;
+            double near = Component(axes.Depth, box.X1, box.Y1, box.Z1);
+            double far = Component(axes.Depth, box.X2, box.Y2, box.Z2);
+            double depthNear = axes.DepthRunsAlongAxis ? near : 1 - far;
+            double depthFar = axes.DepthRunsAlongAxis ? far : 1 - near;
             if (!(depthFar > 0)) continue;
 
             byte clearFrom = depthNear >= 1
                 ? NeverClear
                 : (byte)Math.Clamp((int)Math.Ceiling(depthFar * VoxelsPerBlock), 1, VoxelsPerBlock);
-            int firstU = FirstColumn(Component(planeAxisU, box.X1, box.Y1, box.Z1));
-            int endU = EndColumn(Component(planeAxisU, box.X2, box.Y2, box.Z2));
-            int firstV = FirstColumn(Component(planeAxisV, box.X1, box.Y1, box.Z1));
-            int endV = EndColumn(Component(planeAxisV, box.X2, box.Y2, box.Z2));
+            int firstU = FirstColumn(Component(axes.U, box.X1, box.Y1, box.Z1));
+            int endU = EndColumn(Component(axes.U, box.X2, box.Y2, box.Z2));
+            int firstV = FirstColumn(Component(axes.V, box.X1, box.Y1, box.Z1));
+            int endV = EndColumn(Component(axes.V, box.X2, box.Y2, box.Z2));
             for (int u = firstU; u < endU; u++)
             {
                 for (int v = firstV; v < endV; v++)
@@ -115,11 +137,6 @@ public sealed class SmokePassageColumns
                     blocksAnyColumn = true;
                 }
             }
-        }
-
-        foreach (byte clearFrom in clearFromDepthLevel)
-        {
-            if (clearFrom < DepthLevelCount) depthLevelsWhereColumnsClear |= 1 << clearFrom;
         }
 
         return blocksAnyColumn;
@@ -233,6 +250,40 @@ public sealed class SmokePassageColumns
         if (axis == 0) x = value;
         else if (axis == 1) y = value;
         else z = value;
+    }
+
+    private readonly struct FaceAxes
+    {
+        public readonly int Depth;
+        public readonly int U;
+        public readonly int V;
+        public readonly bool DepthRunsAlongAxis;
+
+        public FaceAxes(int face)
+        {
+            Vec3i normal = BlockFacing.ALLFACES[face].Normali;
+            Depth = normal.X != 0 ? 0 : normal.Y != 0 ? 1 : 2;
+            DepthRunsAlongAxis = normal.X + normal.Y + normal.Z > 0;
+            U = (Depth + 1) % AxisCount;
+            V = (Depth + 2) % AxisCount;
+        }
+    }
+
+    private sealed class ShapeComparer : IEqualityComparer<byte[]>, IAlternateEqualityComparer<ReadOnlySpan<byte>, byte[]>
+    {
+        public static readonly ShapeComparer Instance = new ShapeComparer();
+
+        public bool Equals(byte[] shape, byte[] other) => shape.AsSpan().SequenceEqual(other);
+        public int GetHashCode(byte[] shape) => GetHashCode((ReadOnlySpan<byte>)shape);
+        public bool Equals(ReadOnlySpan<byte> shape, byte[] other) => shape.SequenceEqual(other);
+        public byte[] Create(ReadOnlySpan<byte> shape) => shape.ToArray();
+
+        public int GetHashCode(ReadOnlySpan<byte> shape)
+        {
+            HashCode hash = new HashCode();
+            hash.AddBytes(shape);
+            return hash.ToHashCode();
+        }
     }
 
     private sealed class DetourLevel

@@ -273,6 +273,7 @@ public class SmokeParcelWireTest
         List<SmokeParcelReplica> copied = new List<SmokeParcelReplica>();
         replicas.Copy(copied);
         Assert.Equal(recordCount, copied.Count);
+        Assert.Equal(recordCount, replicas.Count);
         if (recordCount == 0) return;
 
         SmokeParcelHandle last = receivedRecords[recordCount - 1].Handle;

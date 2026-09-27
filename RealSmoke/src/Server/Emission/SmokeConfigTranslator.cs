@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using Newtonsoft.Json.Linq;
 using Vintagestory.API.Datastructures;
 using Vintagestory.GameContent;
 
@@ -176,16 +177,19 @@ public class SmokeEmitterConfigurator
 
 public class GasPumpJsonConfig
 {
+    private const string InputLocationKey = "inputLocation";
+    private const string BelowInputLocation = "below";
+
     public string InputLocation { get; }
     public string[] OutputLocations { get; }
     public int OutputDistanceFromInput { get; }
     public int AmountLimit { get; }
     public string IsWorking { get; }
-    public bool DrawsFromBelow => string.Equals(InputLocation, "below", StringComparison.OrdinalIgnoreCase);
+    public bool DrawsFromBelow => IsBelow(InputLocation);
 
     public GasPumpJsonConfig(JsonObject properties)
     {
-        InputLocation = properties["inputLocation"].AsString("below");
+        InputLocation = properties[InputLocationKey].AsString(BelowInputLocation);
         OutputLocations = properties["outputLocations"].AsArray()
             ?.Select(v => v.AsString())
             ?.ToArray() ?? new[] { "above" };
@@ -193,6 +197,18 @@ public class GasPumpJsonConfig
         AmountLimit = properties["amountLimit"].AsInt(64);
         IsWorking = properties["isWorking"].AsString("true");
     }
+
+    // Reads the one key the way JsonObject.AsString would, without building the whole config.
+    public static bool DrawsFromBelowIn(JsonObject properties)
+    {
+        JToken inputLocation = null;
+        bool isConfigured = properties?.Token is JObject configured
+            && configured.TryGetValue(InputLocationKey, StringComparison.OrdinalIgnoreCase, out inputLocation);
+        return IsBelow(isConfigured && inputLocation is JValue { Value: string location } ? location : BelowInputLocation);
+    }
+
+    private static bool IsBelow(string inputLocation) =>
+        string.Equals(inputLocation, BelowInputLocation, StringComparison.OrdinalIgnoreCase);
 }
 
 public class CompiledGasPumpConfig

@@ -3,7 +3,6 @@ using RealSmoke.Smoke;
 using RealSmoke.Smoke.Simulation;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
-using Vintagestory.API.Server;
 
 namespace RealSmoke;
 
@@ -32,13 +31,9 @@ public static class SmokeUtils
     private const double VentHeightBelowTarget = 0.35;
     private const double VentHorizontalSpeed = 0.5;
     private const double VentVerticalSpeed = 0.35;
-    private const int MinimumEmissionRange = 100;
-    private const int EmissionRangeInsideSmokeRange = 16;
 
     // Emitters and pumps tick only on the server main thread, so one set of scratch vectors is safe.
     private static readonly Vec3d ScratchCheckPosition = new Vec3d();
-    private static readonly Vec3d ScratchVentPosition = new Vec3d();
-    private static readonly Vec3d ScratchVentVelocity = new Vec3d();
 
     public static float CalculateUnburntContent(float carbonContent, float moistureContent)
     {
@@ -94,27 +89,19 @@ public static class SmokeUtils
         return storedSmoke > Math.Max(MinimumVentAmount * backlogTicks, smokeProduction * backlogTicks);
     }
 
-    public static bool IsPlayerInEmissionRange(
-        double offsetX, double offsetY, double offsetZ, int maxSmokeDistanceToPlayer)
-    {
-        double emissionRange = Math.Max(
-            (double)maxSmokeDistanceToPlayer - EmissionRangeInsideSmokeRange, MinimumEmissionRange);
-        return offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ < emissionRange * emissionRange;
-    }
-
-    public static bool TryMultiVentSmoke(IBlockAccessor blockAccessor, ICoreServerAPI serverApi,
-        BlockPos sourcePosition, BlockPos targetPosition, int temperature,
+    public static bool TryMultiVentSmoke(IBlockAccessor blockAccessor, SmokeController controller,
+        Random random, BlockPos sourcePosition, BlockPos targetPosition, int temperature,
         int eachVentAmount, SmokeContent content, ref int releasableSmoke)
     {
-        return TryVent(blockAccessor, serverApi, sourcePosition, targetPosition, temperature,
+        return TryVent(blockAccessor, controller, random, sourcePosition, targetPosition, temperature,
             Math.Max(eachVentAmount, MinimumVentAmount), content, true, ref releasableSmoke);
     }
 
-    public static bool TryVentSmoke(IBlockAccessor blockAccessor, ICoreServerAPI serverApi,
-        BlockPos sourcePosition, BlockPos targetPosition, int temperature,
+    public static bool TryVentSmoke(IBlockAccessor blockAccessor, SmokeController controller,
+        Random random, BlockPos sourcePosition, BlockPos targetPosition, int temperature,
         SmokeContent content, ref int releasableSmoke)
     {
-        return TryVent(blockAccessor, serverApi, sourcePosition, targetPosition, temperature,
+        return TryVent(blockAccessor, controller, random, sourcePosition, targetPosition, temperature,
             SmokeParcelLimits.MaximumAmount, content, false, ref releasableSmoke);
     }
 
@@ -139,7 +126,8 @@ public static class SmokeUtils
 
     private static bool TryVent(
         IBlockAccessor blockAccessor,
-        ICoreServerAPI serverApi,
+        SmokeController controller,
+        Random random,
         BlockPos sourcePosition,
         BlockPos targetPosition,
         int temperature,
@@ -156,7 +144,6 @@ public static class SmokeUtils
             return false;
         }
 
-        SmokeController controller = serverApi.ModLoader.GetModSystem<ModSystem>().SmokeController;
         if (controller.CapacityLimit == 0)
         {
             releasableSmoke = 0;
@@ -191,15 +178,15 @@ public static class SmokeUtils
 
         VentPosition(sourcePosition, targetPosition, out double ventX, out double ventY, out double ventZ);
         VentVelocity(sourcePosition, targetPosition, out double velocityX, out double velocityY, out double velocityZ);
-        Vec3d velocity = ScratchVentVelocity.Set(velocityX, velocityY, velocityZ);
+        FastVec3d velocity = new FastVec3d(velocityX, velocityY, velocityZ);
         for (int parcelIndex = 0; parcelIndex < plan.CreatedParcelCount; parcelIndex++)
         {
             int amount = plan.GetCreatedAmount(parcelIndex);
-            Vec3d parcelPosition = ScratchVentPosition.Set(ventX, ventY, ventZ);
+            FastVec3d parcelPosition = new FastVec3d(ventX, ventY, ventZ);
             if (isMultiVent)
             {
-                parcelPosition.X += (serverApi.World.Rand.NextDouble() - 0.5) * MultiVentScatter;
-                parcelPosition.Z += (serverApi.World.Rand.NextDouble() - 0.5) * MultiVentScatter;
+                parcelPosition.X += (random.NextDouble() - 0.5) * MultiVentScatter;
+                parcelPosition.Z += (random.NextDouble() - 0.5) * MultiVentScatter;
             }
 
             if (!controller.TryEmitParcel(SmokeParcelOperations.Create(

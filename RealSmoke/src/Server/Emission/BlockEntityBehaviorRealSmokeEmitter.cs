@@ -7,6 +7,7 @@ using Vintagestory.API.Server;
 
 using RealSmoke.Config;
 using RealSmoke.Smoke;
+using RealSmoke.Smoke.Simulation;
 
 namespace RealSmoke;
 
@@ -36,6 +37,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
     private IBlockAccessor _ba;
     private ICoreServerAPI _sapi;
     private EmitterTickSchedule _tickSchedule;
+    private SmokeController _smokeController;
     private Action<float> _scheduledTick;
     private BlockPos _ventTarget;
 
@@ -73,7 +75,9 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         _extinguish = config.ExtinguishActionFactory?.Invoke(targetObject);
         _ventTarget = Pos.Copy();
 
-        _tickSchedule = _sapi.ModLoader.GetModSystem<ModSystem>().EmitterTickSchedule;
+        ModSystem modSystem = _sapi.ModLoader.GetModSystem<ModSystem>();
+        _tickSchedule = modSystem.EmitterTickSchedule;
+        _smokeController = modSystem.SmokeController;
         _scheduledTick = OnGameTick;
         _tickSchedule.Add(_scheduledTick);
     }
@@ -100,29 +104,11 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         return Blockentity;
     }
     
-    private bool IsNearPlayer()
-    {
-        IPlayer[] allOnlinePlayers = _sapi.World.AllOnlinePlayers;
-        for (int i = 0; i < allOnlinePlayers.Length; i++)
-        {
-            EntityPlayer entity = allOnlinePlayers[i].Entity;
-            if (   entity?.Pos != null
-                && SmokeUtils.IsPlayerInEmissionRange(
-                    entity.Pos.X - Pos.X, entity.Pos.Y - Pos.Y, entity.Pos.Z - Pos.Z,
-                    RealSmokeConfig.Instance.MaxSmokeDistanceToPlayer))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-    
     public void OnGameTick(float deltaTime)
     {
         if ( ! RealSmokeConfig.Instance.Enabled) return;
         
-        if ( ! _sapi.World.IsFullyLoadedChunk(Pos) || ! IsNearPlayer()) return;
+        if ( ! _sapi.World.IsFullyLoadedChunk(Pos)) return;
 
         if (RealSmokeConfig.Instance.DisableSmallEmitters && IsSmallEmitter) return;
         
@@ -188,11 +174,11 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         if (_multiVent)
         {
             SmokeUtils.TryMultiVentSmoke(
-                _ba, _sapi, Pos, targetPos, smokeTemp, MultiVentShare(amountToVent), _content, ref amountToVent);
+                _ba, _smokeController, _sapi.World.Rand, Pos, targetPos, smokeTemp, MultiVentShare(amountToVent), _content, ref amountToVent);
         }
         else
         {
-            SmokeUtils.TryVentSmoke(_ba, _sapi, Pos, targetPos, smokeTemp, _content, ref amountToVent);
+            SmokeUtils.TryVentSmoke(_ba, _smokeController, _sapi.World.Rand, Pos, targetPos, smokeTemp, _content, ref amountToVent);
         }
         
         if (amountToVent >= SmokeUtils.MinimumVentAmount)
@@ -216,8 +202,8 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
 
         var successful = _multiVent
             ? SmokeUtils.TryMultiVentSmoke(
-                _ba, _sapi, Pos, _chimneyDirection, smokeTemp, MultiVentShare(releasable), _content, ref releasable)
-            : SmokeUtils.TryVentSmoke(_ba, _sapi, Pos, _chimneyDirection, smokeTemp, _content, ref releasable);
+                _ba, _smokeController, _sapi.World.Rand, Pos, _chimneyDirection, smokeTemp, MultiVentShare(releasable), _content, ref releasable)
+            : SmokeUtils.TryVentSmoke(_ba, _smokeController, _sapi.World.Rand, Pos, _chimneyDirection, smokeTemp, _content, ref releasable);
         
         if ( ! successful )
         {
@@ -230,7 +216,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
     private void TryVentFront(int smokeTemp, ref int releasable)
     {
         BlockPos inFront = _ventTarget.Set(Pos).Add(GasUtils.HorizontalFacing(Block).Opposite);
-        SmokeUtils.TryVentSmoke(_ba, _sapi, Pos, inFront, smokeTemp, _content, ref releasable);
+        SmokeUtils.TryVentSmoke(_ba, _smokeController, _sapi.World.Rand, Pos, inFront, smokeTemp, _content, ref releasable);
     }
     
     private static readonly BlockFacing[] directions = { BlockFacing.EAST, BlockFacing.WEST, BlockFacing.NORTH, BlockFacing.SOUTH };
@@ -249,7 +235,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         foreach (int idx in indices)
         {
             BlockPos sideways = _ventTarget.Set(Pos).Add(directions[idx]);
-            SmokeUtils.TryVentSmoke(_ba, _sapi, Pos, sideways, smokeTemp, _content, ref releasable);
+            SmokeUtils.TryVentSmoke(_ba, _smokeController, _sapi.World.Rand, Pos, sideways, smokeTemp, _content, ref releasable);
             if (releasable < SmokeUtils.MinimumVentAmount) return;
         }
     }

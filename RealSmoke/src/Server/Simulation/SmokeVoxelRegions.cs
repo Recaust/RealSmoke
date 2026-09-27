@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Smoke.Simulation;
@@ -19,6 +20,11 @@ public sealed class SmokeVoxelRegions
     private const int LastVoxel = BlockVoxels.LastIndex;
     private const byte OutsideAnyRegion = byte.MaxValue;
 
+    // The engine hands back one box array per block until the block changes, so the array itself
+    // names the shape, and a block smoke returns to is not flood-filled again.
+    private static readonly ConditionalWeakTable<Cuboidf[], SmokeVoxelRegions> regionsByBoxes =
+        new ConditionalWeakTable<Cuboidf[], SmokeVoxelRegions>();
+
     private readonly byte[] regionByVoxel;
     private readonly int[] regionsByFace;
 
@@ -33,6 +39,11 @@ public sealed class SmokeVoxelRegions
     {
         if (boxes == null || boxes.Length == 0) return null;
 
+        return regionsByBoxes.GetValue(boxes, Divide);
+    }
+
+    private static SmokeVoxelRegions Divide(Cuboidf[] boxes)
+    {
         Span<bool> solid = stackalloc bool[VoxelCount];
         foreach (Cuboidf box in boxes)
         {

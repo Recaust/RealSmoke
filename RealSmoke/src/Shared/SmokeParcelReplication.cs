@@ -12,12 +12,18 @@ public sealed class SmokeConfigUpdate
 }
 
 [ProtoContract]
+public sealed class SmokeParcelCountReport
+{
+    [ProtoMember(1)] public int ServerParcelCount { get; set; }
+}
+
+[ProtoContract]
 public sealed class SmokeParcelReplicationBatch
 {
-    [ProtoMember(1)] public uint Revision { get; set; }
-    [ProtoMember(4)] public int PartIndex { get; set; }
-    [ProtoMember(5)] public int PartCount { get; set; }
-    [ProtoMember(7)] public float EffectiveDistance { get; set; }
+    [ProtoMember(SmokeParcelRecordCodec.RevisionFieldNumber)] public uint Revision { get; set; }
+    [ProtoMember(SmokeParcelRecordCodec.PartIndexFieldNumber)] public int PartIndex { get; set; }
+    [ProtoMember(SmokeParcelRecordCodec.PartCountFieldNumber)] public int PartCount { get; set; }
+    [ProtoMember(SmokeParcelRecordCodec.EffectiveDistanceFieldNumber)] public float EffectiveDistance { get; set; }
     [ProtoMember(SmokeParcelRecordCodec.PackedRecordsFieldNumber)] public byte[] PackedRecords { get; set; }
 }
 
@@ -62,6 +68,10 @@ public sealed class SmokeParcelDebugState
 /// </summary>
 public static class SmokeParcelRecordCodec
 {
+    public const int RevisionFieldNumber = 1;
+    public const int PartIndexFieldNumber = 4;
+    public const int PartCountFieldNumber = 5;
+    public const int EffectiveDistanceFieldNumber = 7;
     public const int PackedRecordsFieldNumber = 8;
     public const double PositionResolution = 1.0 / PositionStepsPerBlock;
     public const int RecordLength =
@@ -209,7 +219,7 @@ public static class SmokeParcelRecordCodec
     }
 }
 
-public readonly struct SmokeParcelReplicationSource
+public readonly struct SmokeParcelReplicationSource : IEquatable<SmokeParcelReplicationSource>
 {
     public SmokeParcelReplicationSource(
         double positionX, double positionY, double positionZ,
@@ -244,6 +254,20 @@ public readonly struct SmokeParcelReplicationSource
     public float SourceBlockHeight { get; }
     public int HighestBlockHeightReached { get; }
     public bool IsSemiporous { get; }
+
+    public bool Equals(SmokeParcelReplicationSource other) =>
+        PositionX.Equals(other.PositionX) && PositionY.Equals(other.PositionY) && PositionZ.Equals(other.PositionZ)
+        && VelocityX.Equals(other.VelocityX) && VelocityY.Equals(other.VelocityY) && VelocityZ.Equals(other.VelocityZ)
+        && Amount.Equals(other.Amount) && Energy.Equals(other.Energy)
+        && CarbonContent.Equals(other.CarbonContent) && MoistureContent.Equals(other.MoistureContent)
+        && UnburntContent.Equals(other.UnburntContent) && IsOutside == other.IsOutside
+        && EnvironmentTemperature.Equals(other.EnvironmentTemperature)
+        && SourceBlockHeight.Equals(other.SourceBlockHeight)
+        && HighestBlockHeightReached == other.HighestBlockHeightReached && IsSemiporous == other.IsSemiporous;
+
+    public override bool Equals(object obj) => obj is SmokeParcelReplicationSource other && Equals(other);
+
+    public override int GetHashCode() => HashCode.Combine(PositionX, PositionY, PositionZ, Amount, Energy);
 }
 
 public readonly struct SmokeParcelReplica
@@ -355,6 +379,7 @@ public sealed class SmokeParcelReplicaStore
 
     public uint Revision { get; private set; }
     public float EffectiveDistance { get; private set; }
+    public int Count => replicas.Count;
 
     public bool TryApply(SmokeParcelReplicationBatch batch)
     {

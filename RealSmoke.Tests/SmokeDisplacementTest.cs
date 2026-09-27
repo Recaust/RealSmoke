@@ -850,15 +850,15 @@ public class SmokeDisplacementTest
 
     private static SmokeParcelState WithBuoyancy(SmokeParcelState state) => state with
     {
-        Velocity = new Vec3d(state.Velocity.X, state.Velocity.Y + BuoyantLiftPerStep, state.Velocity.Z)
+        Velocity = new FastVec3d(state.Velocity.X, state.Velocity.Y + BuoyantLiftPerStep, state.Velocity.Z)
     };
 
     private static SmokeParcelState Parcel((double X, double Y, double Z) position, (double X, double Y, double Z) velocity)
     {
         return new SmokeParcelState(
-            new Vec3d(position.X, position.Y, position.Z),
-            new Vec3d(velocity.X, velocity.Y, velocity.Z),
-            new Vec3d(position.X, position.Y, position.Z),
+            new FastVec3d(position.X, position.Y, position.Z),
+            new FastVec3d(velocity.X, velocity.Y, velocity.Z),
+            new FastVec3d(position.X, position.Y, position.Z),
             10, 3000, 0, 0, 0, 0, 0, 0, false, false);
     }
 

@@ -19,21 +19,26 @@ public sealed class SmokeParcelServerSession
         List<SmokeParcelHandle> parcels,
         List<SmokeParcelReplicationSource> states)
     {
-        for (int parcelIndex = parcels.Count - 1; parcelIndex >= 0; parcelIndex--)
+        int retainedCount = 0;
+        for (int parcelIndex = 0; parcelIndex < parcels.Count; parcelIndex++)
         {
             SmokeParcelReplicationSource state = states[parcelIndex];
             double xDistance = state.PositionX - centerX;
             double yDistance = state.PositionY - centerY;
             double zDistance = state.PositionZ - centerZ;
             double distanceSquared = xDistance * xDistance + yDistance * yDistance + zDistance * zDistance;
-            if (SmokeParcelInterest.Contains(distanceSquared, effectiveDistance, sentParcels.Contains(parcels[parcelIndex])))
+            if (!SmokeParcelInterest.Contains(distanceSquared, effectiveDistance, sentParcels.Contains(parcels[parcelIndex])))
             {
                 continue;
             }
 
-            parcels.RemoveAt(parcelIndex);
-            states.RemoveAt(parcelIndex);
+            parcels[retainedCount] = parcels[parcelIndex];
+            states[retainedCount] = state;
+            retainedCount++;
         }
+
+        parcels.RemoveRange(retainedCount, parcels.Count - retainedCount);
+        states.RemoveRange(retainedCount, states.Count - retainedCount);
     }
 
     public bool BeginRevision(List<SmokeParcelHandle> parcels, int effectiveDistance)

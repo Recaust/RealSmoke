@@ -7,6 +7,21 @@ namespace RealSmoke.Tests;
 
 public class SmokePerformanceRecorderTest
 {
+    private const int LargeSampleCapacity = 100000;
+    private const int IdleRecorderByteAllowance = 1024;
+
+    [Fact]
+    public void An_idle_recorder_reserves_no_sample_buffer()
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        SmokePerformanceRecorder recorder = new SmokePerformanceRecorder(LargeSampleCapacity, LargeSampleCapacity);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.InRange(allocated, 0, IdleRecorderByteAllowance);
+        Assert.Equal(LargeSampleCapacity, recorder.SampleCapacity);
+        Assert.False(recorder.TryRecord(Sample(1, 100)));
+    }
+
     [Fact]
     public void Recording_is_ignored_until_a_session_starts_and_after_it_stops()
     {
