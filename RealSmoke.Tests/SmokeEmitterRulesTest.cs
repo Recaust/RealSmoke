@@ -8,6 +8,9 @@ public class SmokeEmitterRulesTest
 {
     private const int TorchProduction = 1;
     private const int FirepitProduction = 8;
+    private const double NoSolid = 0;
+    private const double LowBlock = 0.25;
+    private const double FullBlock = 1;
 
     [Fact]
     public void Small_emitters_ignore_the_smoke_multiplier_and_larger_ones_round_it_up()
@@ -130,7 +133,7 @@ public class SmokeEmitterRulesTest
         BlockPos source = new BlockPos(10, 64, -20);
         BlockPos target = source.UpCopy();
 
-        SmokeUtils.VentPosition(source, target, out double x, out double y, out double z);
+        SmokeUtils.VentPosition(source, target, NoSolid, out double x, out double y, out double z);
         SmokeUtils.VentVelocity(source, target, out double velocityX, out double velocityY, out double velocityZ);
 
         Assert.Equal(target.X + 0.5, x);
@@ -139,6 +142,60 @@ public class SmokeEmitterRulesTest
         Assert.Equal(0, velocityX);
         Assert.Equal(0, velocityZ);
         Assert.True(velocityY > 0);
+    }
+
+    [Fact]
+    public void Smoke_vented_upward_from_a_full_block_starts_above_its_top_face()
+    {
+        BlockPos source = new BlockPos(10, 64, -20);
+        BlockPos target = source.UpCopy();
+
+        SmokeUtils.VentPosition(source, target, FullBlock, out _, out double y, out _);
+
+        Assert.True(y > target.Y, $"vented at {y}, inside the block below {target.Y}");
+    }
+
+    [Fact]
+    public void Smoke_vented_upward_from_a_low_block_starts_no_higher_than_from_an_empty_one()
+    {
+        BlockPos source = new BlockPos(10, 64, -20);
+        BlockPos target = source.UpCopy();
+
+        SmokeUtils.VentPosition(source, target, NoSolid, out _, out double fromEmpty, out _);
+        SmokeUtils.VentPosition(source, target, LowBlock, out _, out double fromLow, out _);
+
+        Assert.Equal(fromEmpty, fromLow);
+    }
+
+    [Fact]
+    public void Smoke_vented_sideways_from_a_full_block_still_leaves_at_its_side()
+    {
+        BlockPos source = new BlockPos(10, 64, -20);
+        BlockPos target = source.EastCopy();
+
+        SmokeUtils.VentPosition(source, target, FullBlock, out _, out double y, out _);
+
+        Assert.InRange(y, source.Y, source.Y + 1);
+    }
+
+    [Fact]
+    public void The_top_of_a_source_is_its_highest_collision_box_within_its_own_block()
+    {
+        Assert.Equal(NoSolid, SmokeUtils.SolidTop(null));
+        Assert.Equal(NoSolid, SmokeUtils.SolidTop(Array.Empty<Cuboidf>()));
+        Assert.Equal(0.75, SmokeUtils.SolidTop(new[] { new Cuboidf(0, 0, 0, 1, 0.25f, 1), new Cuboidf(0, 0, 0, 1, 0.75f, 1), null }), 5);
+        Assert.Equal(FullBlock, SmokeUtils.SolidTop(new[] { new Cuboidf(0, 0, 0, 1, 1.5f, 1) }));
+    }
+
+    [Fact]
+    public void A_nonsense_source_top_still_vents_at_a_finite_height()
+    {
+        BlockPos source = new BlockPos(10, 64, -20);
+        foreach (double top in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity, -5 })
+        {
+            SmokeUtils.VentPosition(source, source.UpCopy(), top, out _, out double y, out _);
+            Assert.True(double.IsFinite(y), $"vented at {y} from a top of {top}");
+        }
     }
 
     [Theory]
@@ -151,7 +208,7 @@ public class SmokeEmitterRulesTest
         BlockPos source = new BlockPos(10, 64, -20);
         BlockPos target = source.AddCopy(stepX, 0, stepZ);
 
-        SmokeUtils.VentPosition(source, target, out double x, out double y, out double z);
+        SmokeUtils.VentPosition(source, target, NoSolid, out double x, out double y, out double z);
         SmokeUtils.VentVelocity(source, target, out double velocityX, out double velocityY, out double velocityZ);
 
         double sharedFaceX = stepX == 0 ? source.X + 0.5 : Math.Max(source.X, target.X);
@@ -169,11 +226,11 @@ public class SmokeEmitterRulesTest
     {
         BlockPos source = new BlockPos(10, 64, -20);
         BlockPos target = source.EastCopy();
-        SmokeUtils.VentPosition(source, target, out _, out _, out _);
+        SmokeUtils.VentPosition(source, target, NoSolid, out _, out _, out _);
         SmokeUtils.VentVelocity(source, target, out _, out _, out _);
 
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        SmokeUtils.VentPosition(source, target, out _, out _, out _);
+        SmokeUtils.VentPosition(source, target, NoSolid, out _, out _, out _);
         SmokeUtils.VentVelocity(source, target, out _, out _, out _);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 

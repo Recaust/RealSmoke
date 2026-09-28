@@ -35,13 +35,14 @@ const float ShapeDriftRate = 4.0;
 const float Extinction = 3.5;
 
 // Steam condenses and tar thins where a plume mixes with the air around it, so the pale matter is
-// laid into the puff's wispy, low-density edges and the soot keeps to its dense core.
+// laid into the puff's wispy, low-density edges and the soot keeps to its dense core. The core is a
+// fixed size and the soot share sets only how dark it is: a core that shrank with the soot share
+// left a small dark spot in a pale puff, which reads as an eye rather than smoke.
 const float PaleFromWispiness = 0.55;
 const float PaleFromRim = 0.35;
 const float PaleFromEdgeDetail = 0.3;
-const float PaleAbsentAbove = 1.1;
-const float PaleEverywhereBelow = -0.1;
-const float PaleEdgeSoftness = 0.12;
+const float SootCoreWispinessLimit = 0.6;
+const float SootCoreEdgeSoftness = 0.2;
 const float NoPaleShare = 0.004;
 const float AllPaleShare = 0.996;
 
@@ -250,9 +251,17 @@ float paleMask(float internalStructure, float normalizedRadius, float edgeDetail
 	normalizedRadius * PaleFromRim +
 	(edgeDetail - 0.5) * PaleFromEdgeDetail;
 
-	float threshold = mix(PaleAbsentAbove, PaleEverywhereBelow, paleShare);
+	float sootCore = 1.0 - smoothstep(
+	SootCoreWispinessLimit - SootCoreEdgeSoftness,
+	SootCoreWispinessLimit + SootCoreEdgeSoftness,
+	wispiness
+	);
 
-	return smoothstep(threshold - PaleEdgeSoftness, threshold + PaleEdgeSoftness, wispiness);
+	// Squaring the soot share outside the core keeps the rim paler than the core at every mix while
+	// still letting pure soot read dark throughout.
+	float sootShare = 1.0 - paleShare;
+
+	return 1.0 - sootShare * mix(sootShare, 1.0, sootCore);
 }
 
 

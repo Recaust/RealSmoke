@@ -29,6 +29,10 @@ public static class SmokeUtils
     private const float FullestCombustion = 0.8f;
     private const double MultiVentScatter = 0.9;
     private const double VentHeightBelowTarget = 0.35;
+    // A fresh puff is up to half a block across, and the client shrinks one that does not fit beside
+    // the block it spawns against and never lets it grow, so smoke leaving the top of a tall source
+    // starts far enough above it for every puff to spawn whole.
+    private const double VentClearanceAboveSource = 0.25;
     private const double VentHorizontalSpeed = 0.5;
     private const double VentVerticalSpeed = 0.35;
 
@@ -90,18 +94,18 @@ public static class SmokeUtils
     }
 
     public static bool TryMultiVentSmoke(IBlockAccessor blockAccessor, SmokeController controller,
-        Random random, BlockPos sourcePosition, BlockPos targetPosition, int temperature,
+        Random random, BlockPos sourcePosition, double sourceSolidTop, BlockPos targetPosition, int temperature,
         int eachVentAmount, SmokeContent content, ref int releasableSmoke)
     {
-        return TryVent(blockAccessor, controller, random, sourcePosition, targetPosition, temperature,
+        return TryVent(blockAccessor, controller, random, sourcePosition, sourceSolidTop, targetPosition, temperature,
             Math.Max(eachVentAmount, MinimumVentAmount), content, true, ref releasableSmoke);
     }
 
     public static bool TryVentSmoke(IBlockAccessor blockAccessor, SmokeController controller,
-        Random random, BlockPos sourcePosition, BlockPos targetPosition, int temperature,
+        Random random, BlockPos sourcePosition, double sourceSolidTop, BlockPos targetPosition, int temperature,
         SmokeContent content, ref int releasableSmoke)
     {
-        return TryVent(blockAccessor, controller, random, sourcePosition, targetPosition, temperature,
+        return TryVent(blockAccessor, controller, random, sourcePosition, sourceSolidTop, targetPosition, temperature,
             SmokeParcelLimits.MaximumAmount, content, false, ref releasableSmoke);
     }
 
@@ -129,6 +133,7 @@ public static class SmokeUtils
         SmokeController controller,
         Random random,
         BlockPos sourcePosition,
+        double sourceSolidTop,
         BlockPos targetPosition,
         int temperature,
         int eachVentAmount,
@@ -176,7 +181,7 @@ public static class SmokeUtils
             acceptedAmount += transferredAmount;
         }
 
-        VentPosition(sourcePosition, targetPosition, out double ventX, out double ventY, out double ventZ);
+        VentPosition(sourcePosition, targetPosition, sourceSolidTop, out double ventX, out double ventY, out double ventZ);
         VentVelocity(sourcePosition, targetPosition, out double velocityX, out double velocityY, out double velocityZ);
         FastVec3d velocity = new FastVec3d(velocityX, velocityY, velocityZ);
         for (int parcelIndex = 0; parcelIndex < plan.CreatedParcelCount; parcelIndex++)
@@ -203,12 +208,27 @@ public static class SmokeUtils
         return releasableSmoke < MinimumVentAmount;
     }
 
-    public static void VentPosition(BlockPos sourcePosition, BlockPos targetPosition,
+    public static double SolidTop(Cuboidf[] collisionBoxes)
+    {
+        double top = 0;
+        if (collisionBoxes == null) return top;
+
+        foreach (Cuboidf box in collisionBoxes)
+        {
+            if (box != null) top = Math.Max(top, box.Y2);
+        }
+
+        return Math.Min(top, 1);
+    }
+
+    public static void VentPosition(BlockPos sourcePosition, BlockPos targetPosition, double sourceSolidTop,
         out double x, out double y, out double z)
     {
         x = CenterBetween(sourcePosition.X, targetPosition.X);
         y = targetPosition.Y - VentHeightBelowTarget;
         if (targetPosition.Y == sourcePosition.Y) y += 1;
+        else if (targetPosition.Y > sourcePosition.Y && double.IsFinite(sourceSolidTop))
+            y = Math.Max(y, sourcePosition.Y + sourceSolidTop + VentClearanceAboveSource);
         z = CenterBetween(sourcePosition.Z, targetPosition.Z);
     }
 

@@ -14,6 +14,7 @@ public class SphereSpawnPlacementTest
         new Cuboidf(-1, -1, -1, 2, 0.2f, 2), new Cuboidf(-1, 0.8f, -1, 2, 2, 2)
     };
     private const float RequestedRadius = 0.5f;
+    private static readonly Cuboidf FullBlock = new Cuboidf(0, 0, 0, 1, 1, 1);
     private const double RoomTolerance = 1e-9;
     private static readonly Cuboidd ThinWall = new Cuboidd(0.4, -1, -1, 0.5, 1, 1);
 
@@ -43,6 +44,35 @@ public class SphereSpawnPlacementTest
             Assert.True(TryTake(sites, RequestedRadius, random, out Vec3d position, out float radius));
             Assert.False(Touches(wall, position, radius));
             Assert.True(position.X < wall.X1);
+        }
+    }
+
+    [Theory]
+    [InlineData(-0.45, -0.45)]
+    [InlineData(0, 0)]
+    [InlineData(0.45, 0.2)]
+    public void Puffs_from_smoke_vented_up_out_of_a_row_of_full_blocks_spawn_whole(double scatterX, double scatterZ)
+    {
+        BlockPos kiln = new BlockPos(0, 0, 0);
+        SmokeUtils.VentPosition(kiln, kiln.UpCopy(), SmokeUtils.SolidTop(new[] { FullBlock }),
+            out double ventX, out double ventY, out double ventZ);
+        Vec3d parcel = new Vec3d(ventX + scatterX, ventY, ventZ + scatterZ);
+        SpherePuffPlan plan = SmokeParcels.Plan(SmokeParcels.Parcel(temperature: 950f, climb: 0));
+        Random random = new Random(1);
+
+        for (int take = 0; take < TakesPerProperty; take++)
+        {
+            SphereParticleSpawn request = SphereSmokeParticles.CreateSpawn(plan, random);
+            float requested = request.Radius;
+            SphereSpawnSites sites = new SphereSpawnSites();
+            sites.Begin(parcel, requested);
+            for (int x = -1; x <= 1; x++)
+            for (int z = -1; z <= 1; z++)
+                sites.AddObstacle(FullBlock, x, 0, z);
+            sites.Measure();
+
+            Assert.True(sites.TryPlace(ref request, random));
+            Assert.Equal(requested, request.Radius);
         }
     }
 
