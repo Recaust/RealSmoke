@@ -21,6 +21,7 @@ public sealed class SmokeNoiseTexture : IDisposable
         float[] texels = SmokeNoiseVolume.Bake(SmokeNoiseVolume.CellsPerSide, SmokeNoiseVolume.TexelsPerCell);
 
         textureId = GL.GenTexture();
+        int previousTexture = GL.GetInteger(GetPName.TextureBinding3D);
         GL.BindTexture(TextureTarget.Texture3D, textureId);
         GL.TexImage3D(TextureTarget.Texture3D, 0, PixelInternalFormat.R16f, side, side, side, 0,
             PixelFormat.Red, PixelType.Float, texels);
@@ -32,7 +33,7 @@ public sealed class SmokeNoiseTexture : IDisposable
         GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
         GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
         GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureWrapR, (int)TextureWrapMode.Repeat);
-        GL.BindTexture(TextureTarget.Texture3D, 0);
+        GL.BindTexture(TextureTarget.Texture3D, previousTexture);
     }
 
     public void Advance(float frameSeconds) => unpausedSeconds += frameSeconds;

@@ -51,11 +51,6 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private const float SoftDepthRangeBlocks = 0.6f;
     // Stands in for infinity, whose arithmetic GLSL leaves undefined.
     private const float NeverHiddenBlocks = 1e6f;
-    // Use() numbers the program's 2D samplers from zero in declaration order and binds the shadow
-    // maps and liquid depth to those numbers, so ours sit at the top of the sixteen units every
-    // GL 3.3 driver provides. Sharing one with them binds a different texture, or target, under it.
-    public const int DepthTextureUnit = 14;
-    public const int NoiseVolumeTextureUnit = 15;
     private const int MaximumQueuedSpawns = 2048;
 
     private const int InspectionRingSize = 24;
@@ -68,6 +63,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
     private ICoreClientAPI capi;
     private IShaderProgram sphereShader;
+    private SmokeShaderTextures shaderTextures;
     private ParticlePhysics particlePhysics;
     private MeshRef sphereModel;
     private SmokeNoiseTexture noiseTexture;
@@ -192,6 +188,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     public bool LoadShader()
     {
         sphereShader = CompileShader(capi, ShaderName);
+        shaderTextures = sphereShader == null ? null : new SmokeShaderTextures(sphereShader, capi.Logger);
         return sphereShader != null;
     }
 
@@ -259,10 +256,18 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
             SphereParticleOcclusion.OffsetWithinBlock(cameraPos.X),
             SphereParticleOcclusion.OffsetWithinBlock(cameraPos.Y),
             SphereParticleOcclusion.OffsetWithinBlock(cameraPos.Z)));
-        BindSceneDepth(primary);
-        noiseTexture.Bind(sphereShader, NoiseVolumeTextureUnit);
-
-        capi.Render.RenderMeshInstanced(sphereModel, quantityDrawn);
+        BindDepthPlanes();
+        if (shaderTextures.TryBind(noiseTexture, primary.DepthTextureId))
+        {
+            try
+            {
+                capi.Render.RenderMeshInstanced(sphereModel, quantityDrawn);
+            }
+            finally
+            {
+                shaderTextures.Restore();
+            }
+        }
 
         sphereShader.Stop();
         capi.Render.GlPopMatrix();
@@ -280,13 +285,11 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
     // fogandlight.fsh only defaults zNear and zFar, and the player can retune the far plane at
     // runtime, so the fade would be measured in the wrong units unless the real planes are sent.
-    private void BindSceneDepth(FrameBufferRef primary)
+    private void BindDepthPlanes()
     {
         float[] projection = capi.Render.CurrentProjectionMatrix;
         sphereShader.Uniform("zNear", SphereParticleDepth.NearPlane(projection));
         sphereShader.Uniform("zFar", SphereParticleDepth.FarPlane(projection));
-
-        sphereShader.BindTexture2D("depthTex", primary.DepthTextureId, DepthTextureUnit);
     }
 
     public override void Dispose()

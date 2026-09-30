@@ -26,6 +26,7 @@ public sealed class SmokeImmersionRenderer : IRenderer
     private readonly float[] inverseProjection = new float[MatrixLength];
     private readonly float[] inverseView = new float[MatrixLength];
     private IShaderProgram shader;
+    private SmokeShaderTextures shaderTextures;
 
     public SmokeImmersionRenderer(ICoreClientAPI capi, SphereParticleImmersion.FadedPuffs fadedPuffs,
         SmokeNoiseTexture noiseTexture)
@@ -46,6 +47,7 @@ public sealed class SmokeImmersionRenderer : IRenderer
     public bool LoadShader()
     {
         shader = SphereParticleSystem.CompileShader(capi, ShaderName);
+        shaderTextures = shader == null ? null : new SmokeShaderTextures(shader, capi.Logger);
         return shader != null;
     }
 
@@ -66,10 +68,17 @@ public sealed class SmokeImmersionRenderer : IRenderer
         shader.Use();
         BindView(eye);
         BindSmoke(eye);
-        shader.BindTexture2D("depthTex", primary.DepthTextureId, SphereParticleSystem.DepthTextureUnit);
-        noiseTexture.Bind(shader, SphereParticleSystem.NoiseVolumeTextureUnit);
-
-        capi.Render.RenderMesh(screenQuad);
+        if (shaderTextures.TryBind(noiseTexture, primary.DepthTextureId))
+        {
+            try
+            {
+                capi.Render.RenderMesh(screenQuad);
+            }
+            finally
+            {
+                shaderTextures.Restore();
+            }
+        }
         shader.Stop();
 
         capi.Render.GLEnableDepthTest();

@@ -49,9 +49,10 @@ public class ShaderSourceTest
     // shader's declarations are checked against the files that bind them.
     public static IEnumerable<object[]> ShadersAndTheirBinders()
     {
-        yield return new object[] { "particlessphere", new[] { ParticleSources + "SphereParticleSystem.cs", NoiseTextureBinder } };
-        yield return new object[] { "smokeimmersion", new[] { ParticleSources + "SmokeImmersionRenderer.cs", NoiseTextureBinder } };
-        yield return new object[] { "smokewisps", new[] { ParticleSources + "SmokeWispRenderer.cs", NoiseTextureBinder } };
+        string textureBinder = ParticleSources + "SmokeShaderTextures.cs";
+        yield return new object[] { "particlessphere", new[] { ParticleSources + "SphereParticleSystem.cs", NoiseTextureBinder, textureBinder } };
+        yield return new object[] { "smokeimmersion", new[] { ParticleSources + "SmokeImmersionRenderer.cs", NoiseTextureBinder, textureBinder } };
+        yield return new object[] { "smokewisps", new[] { ParticleSources + "SmokeWispRenderer.cs", NoiseTextureBinder, textureBinder } };
     }
 
     [Theory]

@@ -42,6 +42,7 @@ public sealed class SmokeWispRenderer : IRenderer
     private readonly MeshRef ribbonModel;
     private readonly MeshData instanceBuffer;
     private IShaderProgram shader;
+    private SmokeShaderTextures shaderTextures;
 
     public SmokeWispRenderer(ICoreClientAPI capi, SmokeNoiseTexture noiseTexture)
     {
@@ -70,6 +71,7 @@ public sealed class SmokeWispRenderer : IRenderer
     public bool LoadShader()
     {
         shader = SphereParticleSystem.CompileShader(capi, ShaderName);
+        shaderTextures = shader == null ? null : new SmokeShaderTextures(shader, capi.Logger);
         return shader != null;
     }
 
@@ -107,9 +109,17 @@ public sealed class SmokeWispRenderer : IRenderer
         shader.UniformMatrix("modelViewMatrix", capi.Render.CurrentModelviewMatrix);
         shader.Uniform("frameSize", new Vec2f(primary.Width, primary.Height));
         BindSway();
-        noiseTexture.Bind(shader, SphereParticleSystem.NoiseVolumeTextureUnit);
-
-        capi.Render.RenderMeshInstanced(ribbonModel, wispCount);
+        if (shaderTextures.TryBind(noiseTexture))
+        {
+            try
+            {
+                capi.Render.RenderMeshInstanced(ribbonModel, wispCount);
+            }
+            finally
+            {
+                shaderTextures.Restore();
+            }
+        }
 
         shader.Stop();
         capi.Render.GlPopMatrix();

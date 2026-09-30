@@ -77,7 +77,6 @@
         "smokeProduction": 4,
         "isSmoking": "IsBurning",
         "extinguishFunction": "CoolNow",
-        "extinguishParameter": 10,
         "temperature": 1300,
         "ventAbove": 1,
         "canVentSideways": false
