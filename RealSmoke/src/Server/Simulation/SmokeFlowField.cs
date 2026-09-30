@@ -93,9 +93,10 @@ public sealed class SmokeFlowField : IDisposable
     private SmokeCell ReadCell(int x, int y, int z)
     {
         BlockPos position = probe.Set(x, y, z);
-        if (chunkReads.PrepareChunkAt(x, y, z) == null) return SmokeCell.Unloaded;
+        IWorldChunk chunk = chunkReads.PrepareChunkAt(x, y, z);
+        if (chunk == null) return SmokeCell.Unloaded;
 
-        Block block = chunkReads.BlocksOfPreparedChunks.GetMostSolidBlock(position);
+        Block block = chunkReads.GetBlock(chunk, position, BlockLayersAccess.MostSolid);
         Block tagged = block is BlockMultiblock multiblock ? ControlBlockOf(multiblock, position) : block;
         bool isSemiporous = semiporousTags.Overlaps(tagged.Tags);
         if (isSemiporous || porousTags.Overlaps(tagged.Tags)) return new SmokeCell(0, null, isSemiporous);
@@ -125,7 +126,7 @@ public sealed class SmokeFlowField : IDisposable
     private Block ControlBlockOf(BlockMultiblock multiblock, BlockPos partPosition)
     {
         controlProbe.Set(partPosition.X, partPosition.Y, partPosition.Z).Add(multiblock.OffsetInv);
-        chunkReads.PrepareChunkAt(controlProbe.X, controlProbe.Y, controlProbe.Z);
-        return chunkReads.BlocksOfPreparedChunks.GetBlock(controlProbe);
+        IWorldChunk chunk = chunkReads.PrepareChunkAt(controlProbe.X, controlProbe.Y, controlProbe.Z);
+        return chunkReads.GetBlock(chunk, controlProbe);
     }
 }

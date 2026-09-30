@@ -1,10 +1,48 @@
 using System.Collections.Generic;
 using RealSmoke.Smoke.Simulation;
+using Vintagestory.API.Common;
+using Vintagestory.API.MathTools;
+using Vintagestory.Common;
+using Vintagestory.Server;
 
 namespace RealSmoke.Tests;
 
 public class ChunkPreparationTest
 {
+    [Fact]
+    public void Prepared_reads_use_real_blocks_when_the_engine_keeps_the_air_sentinel()
+    {
+        ServerChunk chunk = CreateChunkWithBlock(out BlockPos position, out int blockId);
+        chunk.Unpack_ReadOnly();
+        Assert.IsType<NoChunkData>(chunk.MaybeBlocks);
+
+        Assert.Equal(blockId, SmokeChunkReads.BlockIdAt(chunk, position, BlockLayersAccess.MostSolid));
+        Assert.Equal(blockId, SmokeChunkReads.BlockIdAt(chunk, position, BlockLayersAccess.Default));
+        Assert.Equal(0, SmokeChunkReads.BlockIdAt(chunk, position, BlockLayersAccess.Fluid));
+        Assert.Equal(0, SmokeChunkReads.BlockIdAt(chunk, position.AddCopy(1, 0, 0), BlockLayersAccess.MostSolid));
+    }
+
+    [Fact]
+    public void Missing_chunk_data_reads_as_air()
+    {
+        BlockPos position = new BlockPos(0);
+        Assert.Equal(0, SmokeChunkReads.BlockIdAt(null, position, BlockLayersAccess.MostSolid));
+    }
+
+    [Fact]
+    public void Reading_real_chunk_data_allocates_nothing()
+    {
+        ServerChunk chunk = CreateChunkWithBlock(out BlockPos position, out int blockId);
+        SmokeChunkReads.BlockIdAt(chunk, position, BlockLayersAccess.MostSolid);
+
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+        int actual = SmokeChunkReads.BlockIdAt(chunk, position, BlockLayersAccess.MostSolid);
+        long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(blockId, actual);
+        Assert.Equal(0, allocated);
+    }
+
     private sealed class FakeChunks
     {
         public readonly Dictionary<(int X, int Y, int Z), object> Loaded = new Dictionary<(int X, int Y, int Z), object>();
@@ -105,5 +143,16 @@ public class ChunkPreparationTest
         long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Equal(0, allocated);
+    }
+
+    private static ServerChunk CreateChunkWithBlock(out BlockPos position, out int blockId)
+    {
+        const int chunkSize = 32;
+        const int localX = 7, localY = 13, localZ = 21;
+        ServerChunk chunk = ServerChunk.CreateNew(new ChunkDataPool(chunkSize, null));
+        position = new BlockPos(localX + chunkSize, localY + chunkSize * 2, localZ + chunkSize * 3, 0);
+        blockId = 42;
+        chunk.Data[(localY * chunkSize + localZ) * chunkSize + localX] = blockId;
+        return chunk;
     }
 }

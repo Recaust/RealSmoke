@@ -2,32 +2,46 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Vintagestory.API.Common;
+using Vintagestory.API.Config;
+using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Smoke.Simulation;
 
 /// <summary>
 /// Block reads that skip the engine's per-chunk lock, which other server threads hold to read,
-/// pack or save. A lock-free read sees a packed chunk as air and does not count as use, so each
-/// chunk's first read in a step unpacks it through the lock and marks it used. Packed blocks are
+/// pack or save. Each chunk's first read in a step unpacks it through the lock and marks it used.
+/// Reads use Data because MaybeBlocks can remain an air sentinel even after unpacking. Packed blocks are
 /// freed only on the main thread, where the step runs, after the chunk goes unused for seconds.
 /// </summary>
 public sealed class SmokeChunkReads
 {
+    private const int ChunkSize = GlobalConstants.ChunkSize;
+    private const int ChunkMask = ChunkSize - 1;
+
+    private readonly IBlockAccessor blockLookup;
     private readonly ChunkPreparation<IWorldChunk> preparation;
 
     public SmokeChunkReads(IWorldAccessor world)
     {
         if (world == null) throw new ArgumentNullException(nameof(world));
 
-        BlocksOfPreparedChunks = world.GetLockFreeBlockAccessor();
-        preparation = new ChunkPreparation<IWorldChunk>(BlocksOfPreparedChunks.GetChunk, UnpackForReading);
+        blockLookup = world.GetLockFreeBlockAccessor();
+        preparation = new ChunkPreparation<IWorldChunk>(blockLookup.GetChunk, UnpackForReading);
     }
-
-    public IBlockAccessor BlocksOfPreparedChunks { get; }
 
     public void BeginStep() => preparation.BeginStep();
 
     public IWorldChunk PrepareChunkAt(int x, int y, int z) => preparation.ChunkAt(x, y, z);
+
+    public Block GetBlock(IWorldChunk preparedChunk, BlockPos position, int layer = BlockLayersAccess.Default) =>
+        blockLookup.GetBlock(BlockIdAt(preparedChunk, position, layer));
+
+    internal static int BlockIdAt(IWorldChunk preparedChunk, BlockPos position, int layer)
+    {
+        int blockIndex = ((position.Y & ChunkMask) * ChunkSize + (position.Z & ChunkMask)) * ChunkSize
+            + (position.X & ChunkMask);
+        return preparedChunk?.Data?.GetBlockId(blockIndex, layer) ?? 0;
+    }
 
     private static void UnpackForReading(IWorldChunk chunk) => chunk.Unpack_ReadOnly();
 }

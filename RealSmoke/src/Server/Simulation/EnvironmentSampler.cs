@@ -131,8 +131,8 @@ public sealed class EnvironmentSampler
     private bool IsPassableForRainfall(int x, int y, int z, int enteredFaceIndex)
     {
         BlockPos probe = rainfallProbeScratch.Set(x, y, z);
-        chunkReads.PrepareChunkAt(x, y, z);
-        Block block = chunkReads.BlocksOfPreparedChunks.GetBlock(probe);
+        IWorldChunk chunk = chunkReads.PrepareChunkAt(x, y, z);
+        Block block = chunkReads.GetBlock(chunk, probe);
         BlockFacing entered = BlockFacing.ALLFACES[enteredFaceIndex];
         BlockFacing opposite = entered.Opposite;
         return !block.SideSolid[entered.Index]
