@@ -16,8 +16,8 @@ public static class SphereParticleMotion
     public const float CollisionSize = 0.02f;
 
     private const float IdleRollSpeed = 0.05f;
-    private const float FadeInShare = 0.1f;
-    private const float FadeOutShare = 0.1f;
+    private const float FadeInShare = 0.2f;
+    private const float FadeOutShare = 0.2f;
     private const float MaximumOpticalDepth = 1e6f;
     internal const float RoundingOffset = 0.5f;
     private static readonly Vec3f UpAxis = new Vec3f(0, 1, 0);

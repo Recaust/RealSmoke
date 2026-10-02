@@ -4,8 +4,6 @@ using RealSmoke.Smoke;
 
 namespace RealSmoke;
 
-// What a parcel's smoke looks like before any shape is chosen for it, so a particle of another shape
-// can take the same matter and color and only size itself differently.
 public struct SmokeParcelAppearance
 {
     public float Temperature;
@@ -46,13 +44,13 @@ public static class SphereSmokeParticles
     public const byte SteamChannel = 215;
 
     private const float SpawnIntervalSeconds = 0.8f;
-    private const float DriftSpread = 0.12f;
+    private const float BaseDriftSpread = 0.3f;
+    private const float DriftSpreadPerThickness = 0.03f;
     private const float RollReferenceTilt = 0.5f;
     private const float MinimumRollMultiplier = 0.5f;
     private const float RollMultiplier = 1f;
     private const float Bounciness = 0.25f;
     private const float RadiusVarianceShare = 0.25f;
-    // Only ever shortens a life, because the planned one is already when the puff turns invisible.
     private const float LifeVarianceShare = 0.25f;
 
     private const float SteamVisibleBelow = 100f;
@@ -66,14 +64,13 @@ public static class SphereSmokeParticles
     private const float OutdoorEvaporationShare = 0.7f;
     private const float ShortestEvaporationSeconds = 0.1f;
 
-    // Morton, Taylor and Turner's buoyant plume widens by about 0.12 of its height.
     private const float PlumeSpreadPerBlock = 0.12f;
-    private const float SourceRadius = 0.4f;
+    private const float SourceRadius = 0.2f;
     private const float PuffFillShare = 1f;
     private const float MassExtinction = 0.14f;
     private const float FaintestPuffDepth = 0.3f;
-    private const float EntrainmentPerBlockRisen = 0.3f;
-    private const float StillAirGrowth = 0.04f;
+    private const float GrowthPerBlockRisen = 0.25f;
+    private const float StillAirGrowth = 0.1f;
     private const float IndoorGrowthShare = 0.7f;
     private const float SemiporousBuoyancyShare = 0.1f;
 
@@ -86,20 +83,22 @@ public static class SphereSmokeParticles
     private const float FullRiseSmokeTemperature = 300f;
     private const float BuoyancyAccelerationScale = 1f / 2200f;
 
-    public static bool ShouldSpawn(ref float elapsed, float deltaTime)
+    public static bool ShouldSpawn(ref float elapsed, float deltaTime, float thickness = 1f)
     {
-        if (!float.IsFinite(deltaTime) || deltaTime <= 0) return false;
-        elapsed = Math.Min(elapsed + deltaTime, SpawnIntervalSeconds);
-        if (elapsed < SpawnIntervalSeconds) return false;
-        elapsed -= SpawnIntervalSeconds;
+        if (!float.IsFinite(deltaTime) || deltaTime <= 0
+            || !float.IsFinite(thickness) || thickness <= 0) return false;
+        float spawnInterval = SpawnIntervalSeconds / thickness;
+        double accumulatedElapsed = (double)elapsed + deltaTime;
+        elapsed = (float)(accumulatedElapsed % spawnInterval);
+        if (accumulatedElapsed < spawnInterval) return false;
         return true;
     }
 
     public static bool ShouldSpawnEmbers(bool isSemiporous) => !isSemiporous;
 
-    public static SpherePuffPlan PlanSpheres(in SmokeParcelReplica replica, float thickness)
+    public static SpherePuffPlan PlanSpheres(in SmokeParcelReplica replica)
     {
-        SmokeParcelAppearance appearance = Appear(replica, thickness);
+        SmokeParcelAppearance appearance = Appear(replica);
         float buoyancy = replica.IsSemiporous ? appearance.Buoyancy * SemiporousBuoyancyShare : appearance.Buoyancy;
         Velocity(replica.VelocityX, replica.VelocityY, replica.VelocityZ, buoyancy, replica.EnvironmentTemperature,
             replica.IsOutside, 0f,
@@ -111,7 +110,7 @@ public static class SphereSmokeParticles
         int count = SphereCountFor(appearance, plumeRadius, startRadius);
         float persistentDepth = DepthPerSphere(appearance.PersistentMatter, count, startRadius);
         float steamDepth = DepthPerSphere(appearance.SteamMatter, count, startRadius);
-        float growthRate = (StillAirGrowth + EntrainmentPerBlockRisen * Math.Abs(velocityY)) * confinement;
+        float growthRate = (StillAirGrowth + GrowthPerBlockRisen * Math.Abs(velocityY)) * confinement;
 
         return new SpherePuffPlan
         {
@@ -131,7 +130,7 @@ public static class SphereSmokeParticles
         };
     }
 
-    public static SmokeParcelAppearance Appear(in SmokeParcelReplica replica, float thickness)
+    public static SmokeParcelAppearance Appear(in SmokeParcelReplica replica)
     {
         float environment = float.IsFinite(replica.EnvironmentTemperature)
             ? replica.EnvironmentTemperature
@@ -143,33 +142,31 @@ public static class SphereSmokeParticles
         float soot = SphereParticleMotion.UnitShare(replica.CarbonContent);
         float tar = SphereParticleMotion.UnitShare(replica.UnburntContent) * TarExtinctionShare;
         float steam = SphereParticleMotion.UnitShare(replica.MoistureContent) * CondensedShare(temperature);
-        float matterScale = SphereParticleMotion.NonNegativeFinite(thickness) * amount;
 
         return new SmokeParcelAppearance
         {
             Temperature = temperature,
             Buoyancy = FiniteOrZero(SmokeThermodynamics.Buoyancy(amount, replica.Energy, environment)),
             Volume = amount * SmokeParcelLimits.VolumePerAmount * AbsoluteTemperature(temperature) / AbsoluteTemperature(environment),
-            PersistentMatter = Math.Min(matterScale * (soot + tar), float.MaxValue),
-            SteamMatter = Math.Min(matterScale * steam, float.MaxValue),
+            PersistentMatter = Math.Min(amount * (soot + tar), float.MaxValue),
+            SteamMatter = Math.Min(amount * steam, float.MaxValue),
             SteamEvaporationSeconds = EvaporationSeconds(environment, replica.IsOutside),
             TarShare = soot + tar > 0f ? tar / (soot + tar) : 0f
         };
     }
 
-    public static SphereParticleSpawn CreateSpawn(in SpherePuffPlan plan, Random random)
+    public static SphereParticleSpawn CreateSpawn(in SpherePuffPlan plan, Random random, int smokeThickness)
     {
+        float driftSpread = BaseDriftSpread + DriftSpreadPerThickness * smokeThickness;
         float radius = Math.Clamp(Vary(plan.StartRadius, plan.StartRadius * RadiusVarianceShare, random.NextDouble()),
             SphereParticleMotion.SmallestVisibleRadius, SphereParticleMotion.MaximumRadius);
         float lifeLength = Math.Clamp(plan.LifeLength * (1f - LifeVarianceShare * (float)random.NextDouble()),
             ShortestPuffSeconds, MaximumPuffSeconds);
-        float spread = (float)(random.NextDouble() - 0.5) * DriftSpread;
-
         return new SphereParticleSpawn
         {
-            VelocityX = plan.VelocityX + spread,
-            VelocityY = plan.VelocityY,
-            VelocityZ = plan.VelocityZ + spread,
+            VelocityX = plan.VelocityX + (float)(random.NextDouble() - 0.5) * driftSpread,
+            VelocityY = plan.VelocityY + (float)(random.NextDouble() - 0.5) * driftSpread,
+            VelocityZ = plan.VelocityZ + (float)(random.NextDouble() - 0.5) * driftSpread,
             RollAxisX = (float)(random.NextDouble() - 0.5) * RollReferenceTilt,
             RollAxisY = 1f,
             RollAxisZ = (float)(random.NextDouble() - 0.5) * RollReferenceTilt,

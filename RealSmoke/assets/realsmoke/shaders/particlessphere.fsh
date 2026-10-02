@@ -10,6 +10,8 @@ in float noiseSeed;
 in vec3 puffSurface;
 in vec3 puffRay;
 in vec3 puffPointInWorld;
+in vec3 puffPointInView;
+flat in vec4 puffCenterAndRadiusInView;
 flat in vec3 puffCellOrigin;
 flat in int occlusionMask;
 flat in float cameraProximityFade;
@@ -20,6 +22,12 @@ uniform float noiseTime;
 uniform vec3 renderOriginInBlock;
 uniform sampler3D smokeNoiseVolume;
 uniform float noiseVolumePeriod;
+uniform int squareSmokeParticles;
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
+
+const float SquareHalfWidthInRadii = 0.5;
+const float SmallestSquareDivisor = 0.0001;
 
 // Mirrors SphereParticleOcclusion.BitFor. A puff's collision proxy stands in for its center alone,
 // so its surface overlaps the blocks around it and the depth buffer can only hide the part lying
@@ -32,7 +40,8 @@ const int FurthestTrackedCell = 1;
 
 const float SeedFieldSpacing = 37.0;
 const float ShapeDriftRate = 4.0;
-const float Extinction = 3.5;
+const float MinimumInteriorOpacityMultiplier = 0.7;
+const float MaximumInteriorOpacityMultiplier = 1.2;
 
 // Steam condenses and tar thins where a plume mixes with the air around it, so the pale matter is
 // laid into the puff's wispy, low-density edges and the soot keeps to its dense core. The core is a
@@ -49,14 +58,10 @@ const float AllPaleShare = 0.996;
 // Tar and steam scatter, so they catch the light on top.
 const float PaleTopHighlight = 0.22;
 
-// Soot billows in crisp, dense lobes with dark creases between them; the pale matter is softer and
-// thinner, so a sooty puff keeps its definition and its pale wisps read as haze around it.
+// Soot has crisp lobes and dark creases; pale matter has softer internal structure.
 const float SootEdgeSharpening = 0.45;
 const float SootStructureFrom = 0.40;
 const float SootStructureTo = 0.60;
-const float SootThinnestDensity = 0.12;
-const float PaleThinnestDensity = 0.24;
-const float PaleOpacityShare = 0.5;
 const float SootCreaseShade = 0.55;
 const float PaleCreaseShade = 0.72;
 
@@ -115,10 +120,10 @@ int occlusionBitFor(ivec3 cell)
 }
 
 
-bool insideSolidNeighbor()
+bool insideSolidNeighbor(vec3 pointInWorld)
 {
 	ivec3 cell = ivec3(round(
-	floor(puffPointInWorld + renderOriginInBlock) -
+	floor(pointInWorld + renderOriginInBlock) -
 	puffCellOrigin
 	));
 
@@ -265,7 +270,7 @@ float paleMask(float internalStructure, float normalizedRadius, float edgeDetail
 }
 
 
-void emit(vec4 shadedColor)
+void emit(vec4 shadedColor, float oitDepth)
 {
 	vec4 outColor;
 
@@ -301,7 +306,8 @@ void emit(vec4 shadedColor)
 	vec4(0.0),
 	vec4(1.0)
 	),
-	glowLevel
+	glowLevel,
+	oitDepth
 	);
 }
 
@@ -313,9 +319,47 @@ void drawPuffSurface()
 		discard;
 	}
 
-	// The cut runs along the block's own face, and the block drawn there is opaque, so the flat
-	// section this leaves behind is covered by the wall from every side it can be seen from.
-	if (insideSolidNeighbor())
+	if (squareSmokeParticles != 0)
+	{
+		if (puffCenterAndRadiusInView.z >= -SmallestSquareDivisor
+			|| puffPointInView.z >= -SmallestSquareDivisor
+			|| puffCenterAndRadiusInView.w <= SmallestSquareDivisor)
+		{
+			discard;
+		}
+
+		vec3 squarePointInView = puffPointInView
+			* (puffCenterAndRadiusInView.z / puffPointInView.z);
+		vec2 squarePosition = (squarePointInView.xy - puffCenterAndRadiusInView.xy)
+			/ puffCenterAndRadiusInView.w;
+		if (max(abs(squarePosition.x), abs(squarePosition.y)) > SquareHalfWidthInRadii)
+		{
+			discard;
+		}
+
+		vec3 squarePointInWorld = transpose(mat3(modelViewMatrix))
+			* (squarePointInView - modelViewMatrix[3].xyz);
+		if (insideSolidNeighbor(squarePointInWorld))
+		{
+			discard;
+		}
+
+		vec4 squareClipPosition = projectionMatrix * vec4(squarePointInView, 1.0);
+		float squareDepth = squareClipPosition.z / squareClipPosition.w * 0.5 + 0.5;
+		if (squareDepth < 0.0 || squareDepth > 1.0)
+		{
+			discard;
+		}
+		gl_FragDepth = squareDepth;
+
+		vec4 squareColor = vec4(mix(color.rgb, highlightColor.rgb, highlightColor.a)
+			* mix(SootCreaseShade, PaleCreaseShade, highlightColor.a),
+			color.a * cameraProximityFade);
+		emit(squareColor, squareClipPosition.z);
+		return;
+	}
+
+	if (insideSolidNeighbor(puffPointInWorld))
 	{
 		discard;
 	}
@@ -443,31 +487,11 @@ void drawPuffSurface()
 
 	float structure = mix(sootStructure, internalStructure, pale);
 
-	float density =
-	shapeMask *
-	mix(
-	mix(SootThinnestDensity, PaleThinnestDensity, pale),
-	1.0,
+	float opacity = shapeMask * grazingFade * mix(
+	MinimumInteriorOpacityMultiplier,
+	MaximumInteriorOpacityMultiplier,
 	structure
-	) *
-	mix(1.0, PaleOpacityShare, pale);
-
-	// Analytical approximation of the viewing chord through a sphere. It
-	// approaches zero toward the silhouette without performing ray marching.
-	float chordThickness =
-	viewFacing;
-
-	float opticalDepth =
-	Extinction *
-	density *
-	chordThickness;
-
-	float opacity =
-	(
-	1.0 -
-	exp(-opticalDepth)
-	) *
-	grazingFade;
+	);
 
 	opacity *=
 	cameraProximityFade;
@@ -527,12 +551,15 @@ void drawPuffSurface()
 	shadedColor.a *=
 	opacity;
 
-	emit(shadedColor);
+	emit(shadedColor, (gl_FragCoord.z * 2.0 - 1.0) / gl_FragCoord.w);
 }
 
 
 void main()
 {
+	// A shader that writes depth must also assign it on the sphere path.
+	gl_FragDepth = gl_FragCoord.z;
+
 	// The transparent pass does not write depth, so without this rejection the
 	// far side of the icosahedron can be blended through its near side.
 	if (!gl_FrontFacing)

@@ -7,6 +7,7 @@ namespace RealSmoke.Tests;
 public class SphereSpawnPlacementTest
 {
     private const int TakesPerProperty = 200;
+    private const int SmokeThickness = 5;
     private const float GrowthRate = 0.6f;
     private static readonly Cuboidf[] CloseWalls =
     {
@@ -62,7 +63,7 @@ public class SphereSpawnPlacementTest
 
         for (int take = 0; take < TakesPerProperty; take++)
         {
-            SphereParticleSpawn request = SphereSmokeParticles.CreateSpawn(plan, random);
+            SphereParticleSpawn request = SphereSmokeParticles.CreateSpawn(plan, random, SmokeThickness);
             float requested = request.Radius;
             SphereSpawnSites sites = new SphereSpawnSites();
             sites.Begin(parcel, requested);

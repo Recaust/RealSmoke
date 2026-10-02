@@ -40,7 +40,7 @@ class LineCountsTest(unittest.TestCase):
             style_check.comment_and_code_line_counts(f"var x = 1;  {PREFIX} why\n"), (0, 1)
         )
 
-    def test_recognises_the_comment_token_the_project_configured(self):
+    def test_recognizes_the_comment_token_the_project_configured(self):
         lua = "-- explanation\nlocal x = 1\n"
         self.assertEqual(style_check.comment_and_code_line_counts(lua, prefixes=("--",)), (1, 1))
 

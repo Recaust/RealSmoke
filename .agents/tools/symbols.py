@@ -12,7 +12,7 @@ go stale -- the tree is scanned on each run, which costs milliseconds at the
 size of project this is meant for.
 
 Most languages have several ways to declare a function, so a definition is
-recognised in each of the forms `project_conventions.DEFINITION_PATTERNS` lists.
+recognized in each of the forms `project_conventions.DEFINITION_PATTERNS` lists.
 A name written `grid.insert` at a call site is matched against a definition of
 `insert` in `grid.py` by comparing the qualifier to the file's stem, which
 assumes modules are referred to by their filename.

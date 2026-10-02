@@ -128,7 +128,7 @@ class UnindexedTest(unittest.TestCase):
             [],
         )
 
-    def test_reports_the_one_new_file_beside_baselined_neighbours(self):
+    def test_reports_the_one_new_file_beside_baselined_neighbors(self):
         self.assertEqual(index_check.unindexed([], REPO[:2], [REPO[0]]), [REPO[1]])
 
 

@@ -1,7 +1,7 @@
 """Tests for the symbol lookup, against this project's C# patterns.
 
 Every assertion here names a declaration form `project_conventions.DEFINITION_PATTERNS`
-must recognise. They are what tells you a change to that pattern set still works
+must recognize. They are what tells you a change to that pattern set still works
 before you trust the tool's output, so keep them all when you touch it. Three of
 them cover the forms a narrower C# pattern set drops silently: a constructor, a
 field whose generic type argument list contains a space, and an expression-bodied

@@ -1,5 +1,5 @@
 ---
-summary: Test-driven development is required for the Python tooling and for logic liftable out of engine types; test behaviour and crash conditions, never constants.
+summary: Test-driven development is required for the Python tooling and for logic liftable out of engine types; test behavior and crash conditions, never constants.
 always_apply: true
 ---
 
@@ -19,7 +19,7 @@ proves the test is meaningful.
 ## What this means in RealSmoke
 
 RealSmoke is a Vintage Story mod. Nearly every type in `RealSmoke/src/` derives from a game engine
-type — block entities, entity behaviours, renderers — and cannot be constructed without a running
+type — block entities, entity behaviors, renderers — and cannot be constructed without a running
 world. `RealSmoke.Tests/` covers what survives outside a world; everything reached through
 `OnGameTick` is still verified by running the game.
 
@@ -44,7 +44,7 @@ local loopback socket, which the sandbox otherwise rejects.
 
 ## What is worth a test
 
-Test behaviour, and test the conditions under which the code would crash or produce a value the
+Test behavior, and test the conditions under which the code would crash or produce a value the
 rest of the mod cannot use. Do not write a test that restates a constant: asserting that a
 default is 0.75 tests nothing except that the line was typed twice, and it fails on every
 deliberate retune. A test earns its place when it would catch a real defect.

@@ -113,7 +113,8 @@ public sealed class SmokeParcelParticleSpawner
     private void SpawnDueSlice(SphereParticleSystem spheres)
     {
         Random random = clientApi.World.Rand;
-        float thickness = RealSmokeClientConfig.Instance.ClientSmokeThickness / ThicknessAtDefaultSetting;
+        int smokeThickness = RealSmokeClientConfig.Instance.ClientSmokeThickness;
+        float spawnRate = smokeThickness / ThicknessAtDefaultSetting;
         int replicaCount = cycleReplicas.Count;
         int targetVisited = IntervalSlicing.TargetCompleted(replicaCount, cycleElapsedSeconds, cycleSeconds);
         int sliceCount = targetVisited - cycleVisited;
@@ -123,11 +124,11 @@ public sealed class SmokeParcelParticleSpawner
             SmokeParcelReplica replica = cycleReplicas[replicaIndex];
             if (!spawnElapsedByParcel.TryGetValue(replica.Handle, out float elapsed))
                 elapsed = SphereSmokeParticles.InitialSpawnElapsed;
-            bool shouldSpawn = SphereSmokeParticles.ShouldSpawn(ref elapsed, cycleStepSeconds);
+            bool shouldSpawn = SphereSmokeParticles.ShouldSpawn(ref elapsed, cycleStepSeconds, spawnRate);
             spawnElapsedByParcel[replica.Handle] = elapsed;
             if (!shouldSpawn) continue;
 
-            if (!TrySpawnSpheres(spheres, replica, thickness, random))
+            if (!TrySpawnSpheres(spheres, replica, random, smokeThickness))
             {
                 if (!SortParcelsByDistance)
                     nextUnsortedReplicaIndex = SmokeParcelReplicaSelection.NextStartIndex(replicaIndex, replicaCount);
@@ -139,16 +140,16 @@ public sealed class SmokeParcelParticleSpawner
         }
     }
 
-    private bool TrySpawnSpheres(SphereParticleSystem spheres, SmokeParcelReplica replica, float thickness, Random random)
+    private bool TrySpawnSpheres(SphereParticleSystem spheres, SmokeParcelReplica replica, Random random, int smokeThickness)
     {
-        SpherePuffPlan plan = SphereSmokeParticles.PlanSpheres(replica, thickness);
+        SpherePuffPlan plan = SphereSmokeParticles.PlanSpheres(replica);
         int sphereCount = plan.Count;
         if (sphereCount == 0) return true;
 
         float largestRadius = 0f;
         for (int sphereIndex = 0; sphereIndex < sphereCount; sphereIndex++)
         {
-            batchRequests[sphereIndex] = SphereSmokeParticles.CreateSpawn(plan, random);
+            batchRequests[sphereIndex] = SphereSmokeParticles.CreateSpawn(plan, random, smokeThickness);
             largestRadius = Math.Max(largestRadius, batchRequests[sphereIndex].Radius);
         }
 

@@ -50,7 +50,8 @@ public class ClientConfigManager
             throw new ArgumentException("RealSmokeClient.json contains invalid settings.");
         }
 
-        if (RealSmokeClientConfig.Instance.ClientSmokeThickness == diskConfig.ClientSmokeThickness) return false;
+        if (RealSmokeClientConfig.Instance.ClientSmokeThickness == diskConfig.ClientSmokeThickness
+            && RealSmokeClientConfig.Instance.SquareSmokeParticles == diskConfig.SquareSmokeParticles) return false;
         RealSmokeClientConfig.Instance = diskConfig;
         return true;
     }

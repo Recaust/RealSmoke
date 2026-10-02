@@ -9,4 +9,6 @@ public class RealSmokeClientConfig
     
     [Range(1, 10)]
     public int ClientSmokeThickness { get; set; } = 5;
+
+    public bool SquareSmokeParticles { get; set; }
 }

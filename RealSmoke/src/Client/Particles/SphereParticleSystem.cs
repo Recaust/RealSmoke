@@ -48,7 +48,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private const float SimulationTickTime = 1f / 64f;
     private const float SimulationStepSeconds = 0.01f;
     private const float MaximumCatchUpSeconds = 1f;
-    private const float SoftDepthRangeBlocks = 0.6f;
+    private const float SoftDepthRangeBlocks = 0.2f;
     // Stands in for infinity, whose arithmetic GLSL leaves undefined.
     private const float NeverHiddenBlocks = 1e6f;
     private const int MaximumQueuedSpawns = 2048;
@@ -237,6 +237,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
         sphereShader.Use();
 
+        sphereShader.Uniform("squareSmokeParticles", RealSmokeClientConfig.Instance.SquareSmokeParticles ? 1 : 0);
         sphereShader.Uniform("rgbaFogIn", capi.Ambient.BlendedFogColor);
         sphereShader.Uniform("rgbaAmbientIn", capi.Ambient.BlendedAmbientColor);
         sphereShader.Uniform("fogMinIn", capi.Ambient.BlendedFogMin);

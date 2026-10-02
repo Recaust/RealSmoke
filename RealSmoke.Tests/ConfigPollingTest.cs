@@ -183,6 +183,32 @@ public class ConfigPollingTest
     }
 
     [Fact]
+    public void Client_poll_applies_square_style_changes_without_a_thickness_change()
+    {
+        RealSmokeClientConfig previous = RealSmokeClientConfig.Instance;
+        try
+        {
+            RealSmokeClientConfig.Instance = new RealSmokeClientConfig();
+            RealSmokeClientConfig squareConfig = JsonConvert.DeserializeObject<RealSmokeClientConfig>(
+                "{\"SquareSmokeParticles\":true}");
+
+            Assert.True(ClientConfigManager.ApplyPolledConfig(squareConfig));
+            Assert.Same(squareConfig, RealSmokeClientConfig.Instance);
+            Assert.False(ClientConfigManager.ApplyPolledConfig(squareConfig));
+            Assert.Throws<ArgumentException>(() => ClientConfigManager.ApplyPolledConfig(
+                JsonConvert.DeserializeObject<RealSmokeClientConfig>(
+                    "{\"SquareSmokeParticles\":false,\"ClientSmokeThickness\":0}")));
+            Assert.Same(squareConfig, RealSmokeClientConfig.Instance);
+            Assert.True(ClientConfigManager.ApplyPolledConfig(new RealSmokeClientConfig()));
+            Assert.False(ClientConfigManager.ApplyPolledConfig(new RealSmokeClientConfig()));
+        }
+        finally
+        {
+            RealSmokeClientConfig.Instance = previous;
+        }
+    }
+
+    [Fact]
     public void Client_poll_updates_thickness_and_keeps_last_valid_value()
     {
         RealSmokeClientConfig previous = RealSmokeClientConfig.Instance;

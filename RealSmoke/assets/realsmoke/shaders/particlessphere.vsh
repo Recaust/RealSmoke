@@ -35,6 +35,8 @@ out float noiseSeed;
 out vec3 puffSurface;
 out vec3 puffRay;
 out vec3 puffPointInWorld;
+out vec3 puffPointInView;
+flat out vec4 puffCenterAndRadiusInView;
 flat out vec3 puffCellOrigin;
 flat out int occlusionMask;
 flat out float cameraProximityFade;
@@ -103,6 +105,7 @@ void drawPuffSurface(int puffFlags, vec3 camera)
 	puffPointInWorld = worldPos.xyz;
 
 	vec4 cameraPos = modelViewMatrix * worldPos;
+	puffPointInView = cameraPos.xyz;
 	gl_Position = projectionMatrix * cameraPos;
 
 	vec4 light = baseColor * applyLight(rgbaAmbientIn, rgbaLightIn, puffFlags, cameraPos);
@@ -118,6 +121,7 @@ void drawNothing()
 	puffSurface = vec3(0.0);
 	puffRay = vec3(0.0);
 	puffPointInWorld = vec3(0.0);
+	puffPointInView = vec3(0.0);
 	color = vec4(0.0);
 	highlightColor = vec4(0.0);
 
@@ -133,6 +137,7 @@ void main()
 	// Every vertex of an instance shares the center and the radius, so how the puff is drawn is
 	// settled once for the whole instance rather than interpolated across it.
 	float puffRadius = max(scaleAndSeed.x * 0.5, SmallestDivisibleRadius);
+	puffCenterAndRadiusInView = vec4((modelViewMatrix * vec4(particlePosition, 1.0)).xyz, puffRadius);
 
 	occlusionMask = int(scaleAndSeed.z);
 	puffCellOrigin = floor(particlePosition + renderOriginInBlock);

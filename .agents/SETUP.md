@@ -98,7 +98,7 @@ check says when they have drifted.
 
 5. **Write `PLAN.md`'s skeleton.** Sections, and an honest status word for each. `planned` on
    something half-built is better than `implemented` on it — the marker exists so that an agent
-   does not write code against described behaviour that has no implementation.
+   does not write code against described behavior that has no implementation.
 
 6. **Finish `STYLE.md` and `AGENTS.md`.** `STYLE.md`'s `# Architecture invariants` section is a
    stub and is the most valuable part of the file; fill it with the decisions this project has
@@ -150,7 +150,7 @@ check says when they have drifted.
 
    This is also the moment to decide what the project's testing rule actually is, and write it
    into `AGENTS.md`'s bracketed note. A codebase adopting tests late writes characterization tests
-   over existing behaviour where that is reasonably possible, and applies red-green-refactor to
+   over existing behavior where that is reasonably possible, and applies red-green-refactor to
    new work from then on.
 
 9. **Scope the standing rules.** `.agents/rules/` holds one markdown file per rule about how work

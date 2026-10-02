@@ -6,7 +6,7 @@
 Run from the repository root. `.agents/PLAN.md` describes the project as
 intended, so without an explicit marker a reader cannot tell a system that ships
 today from one that exists only as an idea. An agent reading it will otherwise
-write code against described behaviour that has no implementation, or rebuild
+write code against described behavior that has no implementation, or rebuild
 something that is already there.
 
 Every `##` and `###` section therefore declares its status on a line of its own:
@@ -56,7 +56,7 @@ def sections(text):
 
 
 def problems(parsed):
-    """A line per section whose status is missing, unrecognised, or unusable."""
+    """A line per section whose status is missing, unrecognized, or unusable."""
     reported = []
     for section in parsed:
         if section.status is None:

@@ -53,7 +53,7 @@
   against a tuned literal does not. Reserve exact equality for values the test itself supplies,
   for identity (ids, names, ordering), and for arithmetic with a single correct answer.
 - **A test that has to be edited whenever a number is tuned is the bug.** When a tuning change
-  turns a test red, do not update the literal — replace the assertion with the behaviour the
+  turns a test red, do not update the literal — replace the assertion with the behavior the
   number was standing in for.
 - **Build the objects a test needs through a shared fixture, not by hand.** When every test
   constructs its subject itself, a system that starts reading a new field sends every test file
@@ -61,7 +61,7 @@
 - **Compare floats through one shared assertion**, not a hand-rolled absolute-difference check:
   one place decides how close is close enough, and a failure reports the values rather than just
   `false`.
-- **State a result as a relation, not as a coordinate.** An assertion that says what the behaviour
+- **State a result as a relation, not as a coordinate.** An assertion that says what the behavior
   is actually about survives a change to the representation underneath it; one that pins
   arithmetic derived from the old representation does not.
 - **Enforce the rules of this section in a test that reads the test sources.** Adding a rule to
@@ -76,7 +76,7 @@ same kind, the abstraction is wrong and fixing it is part of the task, not a fol
 
 - **Declare a cross-cutting fact once and derive every use of it.** When a set of related flags,
   kinds or capabilities exists, it should exist as one table, with the storage layout, the
-  serialized form and every behavioural branch derived from it. Adding a member is then one line.
+  serialized form and every behavioral branch derived from it. Adding a member is then one line.
 
   *Don't:* add the new member to each consumer's field list, then to the snapshot type, then to
   the copy function, then as a branch in the caller. That is the same fact restated in five
@@ -89,7 +89,7 @@ same kind, the abstraction is wrong and fixing it is part of the task, not a fol
   together in one place, so adding a variant touches its own module and the registry — not a
   dozen scattered `if kind == ...` sites throughout the caller.
 
-- **Put the knowledge next to the thing it describes.** A variant's tuning and behaviour belong in
+- **Put the knowledge next to the thing it describes.** A variant's tuning and behavior belong in
   that variant's module or data entry, not in a shared table every variant has to be listed in. A
   shared table is only right when the value genuinely is shared — one rule applied to all of them,
   rather than per-variant tuning gathered in one file for convenience.
@@ -103,27 +103,23 @@ same kind, the abstraction is wrong and fixing it is part of the task, not a fol
 Project-wide rules. Breaking one is a design change, not an implementation detail — raise it
 rather than working around it.
 
-- **Simulation is server-side; the client only draws.** `EntitySmoke.OnGameTick` branches on
-  `Api.Side`: the server half moves, merges and dissipates gas, the client half spawns particles
-  and nothing else. A render path that mutates simulation state desynchronises every client that
-  runs it, and the symptom shows up as smoke that behaves differently for each player rather than
-  as an error. Canonical file: `RealSmoke/src/Gas/Smoke/EntitySmoke.cs`.
+- **Authoritative simulation is server-side.** `SmokeController` advances parcels and owns their
+  mutable state. The client receives replicas and simulates only visual particles. A render path
+  that mutates authoritative state desynchronizes clients. Canonical file:
+  `RealSmoke/src/Server/Simulation/SmokeController.cs`.
 
-- **Live entity count is the budget, and every spawn goes through one door.**
-  `SmokeUtils.GetSmokeEntity` holds the only `new EntitySmoke()` in the codebase; it takes from
-  `GasEntityPool` first and the callers ahead of it check `GasUtils.NearbyGasExceeds` against
-  `SmokeUtils.MAX_SMOKE`. Constructing or spawning a gas entity anywhere else bypasses both the
-  pool and the cap, and the cost lands on the server as frame time rather than as a crash.
-  Canonical file: `RealSmoke/src/Gas/Smoke/SmokeUtils.cs`.
+- **The parcel authority owns the live parcel budget.** Emitters and pumps use `SmokeController`
+  to create or move parcels; `SmokeParcelAuthority` enforces capacity. Bypassing that boundary
+  would lose the cap and spatial-index consistency. Canonical files:
+  `RealSmoke/src/Server/Simulation/SmokeController.cs` and
+  `RealSmoke/src/Server/Simulation/SmokeParcelAuthority.cs`.
 
-- **`Gas/` knows nothing about smoke.** Everything under `RealSmoke/src/Gas/` that is not in
-  `Gas/Smoke/` names only `EntityGasBase` and gas-general concepts; the dependency runs one way.
-  This is what keeps a second gas from being a rewrite, and it is currently held only by
-  convention — no check enforces it, so a reference to `EntitySmoke` from `Gas/` will compile.
-  The mod-wide config types are the deliberate exception: any layer may read
-  `RealSmokeConfig.Instance`.
+- **Source placement follows runtime ownership.** `Server/` contains authoritative behavior,
+  `Client/` contains visual behavior, and `Shared/` contains common or mixed-side files. Keep
+  mixed-side `ModSystem.cs` at the source root. A new gas type does not need a speculative
+  directory until a second concrete implementation exists.
 
-- **Vanilla blocks are modified by JSON patch, never by editing behaviour into C#.** Everything
+- **Vanilla blocks are modified by JSON patch, never by editing behavior into C#.** Everything
   this mod attaches to a vanilla block — emitters, pumps, asphyxiation, porosity tags, the
   removal of vanilla's own smoke — lives in `RealSmoke/assets/realsmoke/patches/`. Harmony is the
   exception granted only where vanilla emits from compiled code with no JSON to patch, which is
@@ -131,25 +127,25 @@ rather than working around it.
   first.
 
 - **A name that crosses into JSON is load-bearing and the compiler will not check it.** The
-  behaviour and entity class names registered in `RealSmoke/src/ModSystem.cs`, and the vanilla
+  behavior class names registered in `RealSmoke/src/ModSystem.cs`, and the vanilla
   member names resolved by `ReflectionHelper` from `properties` blocks, are matched by string at
   world load. Renaming one is a two-file change; get it wrong and the mod loads silently doing
   nothing rather than failing the build.
 
 - **Porosity is a block tag, not a list in code.** `RealSmoke/assets/realsmoke/patches/tag-porous.json`
   decides which blocks smoke can seep through, and `RSCollisionTester` in
-  `RealSmoke/src/Gas/CollisionDetection.cs` is the fork of the engine tester that reads those
+  `RealSmoke/src/Server/Simulation/CollisionDetection.cs` is the fork of the engine tester that reads those
   tags. Hard-coding a block name into the collision path puts the same fact in two places and
   makes the tag file a lie.
 
-- **The server config is authoritative; the client owns exactly one setting.** Server values are
+- **The server config is authoritative; client settings are visual preferences.** Server values are
   mirrored into world config so the client reads the server's numbers rather than its own. The
-  single exception is `ClientSmokeThickness`, which is a local preference. Adding a second
-  client-owned setting means two machines can disagree about the simulation, so it needs a reason
-  stated in PLAN.md. Canonical files: `RealSmoke/src/Config/ConfigManager.cs` and
-  `RealSmoke/src/Config/ClientConfigManager.cs`.
+  exceptions are `ClientSmokeThickness` and `SquareSmokeParticles`, which change only local
+  visuals. A client-owned setting must not alter authoritative simulation; new preferences need
+  their reason stated in PLAN.md. Canonical files: `RealSmoke/src/Shared/Config/ConfigManager.cs` and
+  `RealSmoke/src/Client/Config/ClientConfigManager.cs`.
 
 - **Disabling the mod is a runtime gate, not an unregistration.** `/realsmoke disable` flips
-  `RealSmokeConfig.Instance.Enabled`, and each behaviour checks it and returns early; nothing is
-  unpatched or unregistered. A behaviour that skips that check keeps running for a server that
+  `RealSmokeConfig.Instance.Enabled`, and each behavior checks it and returns early; nothing is
+  unpatched or unregistered. A behavior that skips that check keeps running for a server that
   has asked it to stop.

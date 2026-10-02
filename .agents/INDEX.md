@@ -31,179 +31,284 @@ a NAMES_WITHOUT_CODE entry in `.agents/tools/project_conventions.py`.
 
 ## Mod entry point and registration
 
-- **Everything the game is told about this mod** — `RealSmoke/src/ModSystem.cs`. `StartPre` loads
-  the config, publishes `RealSmokeEnabled` into world config so JSON patches can branch on it,
-  initializes smoke helpers, and applies the Harmony patches. `Start` registers the entity behavior
+- **Everything the game is told about this mod** — `RealSmoke/src/ModSystem.cs`, which only
+  registers and wires; each side's work lives in its own class. `StartPre` loads the config,
+  publishes `RealSmokeEnabled` into world config (through `ConfigManager.PublishEnabled`) so JSON
+  patches can branch on it, and applies the Harmony patches. `Start` registers the entity behavior
   `entityasphyxiate` and the block entity behaviors
-  `BlockEntityBehaviorRealSmokeEmitter` and `BlockEntityBehaviorRealGasPump`.
+  `BlockEntityBehaviorRealSmokeEmitter` and `BlockEntityBehaviorRealGasPump`. `StartServerSide`
+  creates the controller, replication and performance-capture services and drives the emitter tick schedule; `StartClientSide` creates
+  the particle spawner and debug renderer.
 - **Admin commands** — also `RealSmoke/src/ModSystem.cs`, registered in `StartServerSide`:
-  `/realsmoke disable`, `enable`, `clear`/`despawn` for authoritative parcels, the independent
-  `/realsmoke debug [radius]` parcel overlay, and bounded `/realsmoke perf` captures.
+  `/realsmoke disable` (removes all smoke and pauses emission), `enable`, `despawn` for every
+  parcel in the world, `count` for the alive parcels on the server and the caller's client
+  (the client answers through a `SmokeParcelCountReport` packet), the independent
+  `/realsmoke debug [radius]` parcel overlay, and bounded `/realsmoke perf` captures. The debug and
+  perf handlers delegate to `SmokeParcelReplicationService` and `SmokePerformanceCaptureService`.
 
-  It does *not* use the engine's collision tester: `RealSmoke/src/Gas/CollisionDetection.cs`
-  supplies `RSCollisionTester`, a fork that additionally understands the `porous` and
-  `semiporous` block tags, so smoke can seep through a grating or a fence.
+- **Parcel movement through blocks** — parcels are relocated between block cells, stopped by
+  closed faces and by collision boxes alike. `RealSmoke/src/Server/Simulation/SmokeFlowField.cs` reads each cell once and again
+  only when the engine reports it changed: a face is sealed where the engine would stop a liquid (`GetLiquidBarrierHeightOnSide`, so
+  doors and slabs behave as they do for water; chiseled faces are instead sealed only when their
+  voxels fill them, by `SmokeCell.OfVoxels` in `SmokeCellFaces.cs`, which also splits them into the
+  separate open spaces of `SmokeVoxelRegions.cs`), a block whose gas pump draws from below is
+  marked so the flow routes smoke under it (`BlockEntityBehaviorRealGasPump.DrawsFromBelow`), the `porous`/`semiporous` tags
+  open every face, and multiblock parts are judged by their control block. `SmokeBlockFields.cs`
+  turns those readings into one cached `SmokeBlockField` record per block, so a parcel's step is
+  one lookup: the open-face mask, the voxel boxes within the clearance (a neighbor's moved into the
+  block's own coordinates), the flow per buoyancy sign from `SmokeEscapeSearch.cs` (a bounded
+  breadth-first search for the way up, or down for cold smoke, that never moves against buoyancy,
+  treats each voxel region as its own cell, and returns a face plus a direction aimed along its
+  path; a divided block keeps one flow per region), and lazily built
+  `SmokePassageColumns.cs` tables of which voxel columns lead cleanly out through a face and where
+  a parcel in a blocked one should detour. `SmokeDisplacement.cs` moves a parcel by its velocity
+  through open faces only, stopping short of any collision box in its way, stops buoyant travel under a closed face at the parcel's resting depth in the ceiling layer
+  (`SmokeCeilingLayer.cs`: deeper as smoke pools, hotter smoke nearer the surface; tested in
+  `RealSmoke.Tests/SmokeCeilingLayerTest.cs`) and turns only the travel that stops along the flow direction (only the share
+  `RealSmokeConfig.Instance.BuoyancyToFlowConversion` sets; the rest stays buoyant),
+  detours it sideways out from under a lip while holding its travel out through the flow face,
+  holds it a clearance off closed faces and voxel boxes (by position rather than momentum), pushes
+  the point out of partial-block collision boxes so the client's spawn-room test still holds
+  (ejecting it into an accepting neighbor cell when it is buried in chiseled voxels or inside a
+  cell sealed on every face), and rewrites velocity to the travel that happened; merge obstruction
+  uses the same face walk. `SmokeCellFaces.cs` holds the two-sided face gate. The chisel grid's
+  resolution, shared with the client's wisps and spawn openings, is `RealSmoke/src/Shared/BlockVoxels.cs`. Change reports come
+  from `ChunkDirty`, `ChunkColumnUnloaded` and `Harmony_ServerWorldMap.cs` (a postfix on
+  `MarkBlockEntityDirty`, for doors and chiseling). `SmokeCellCache.cs` applies them on the step,
+  ignoring a block entity whose cell reads the same and re-reading the cells a door or gate spans
+  around one that changed, and `SmokeBlockChanges.cs` remembers them for
+  one lifetime so records within flow-search reach are re-checked, rebuilt only if their cells
+  differ. Cells, records and changes share one visit interval of three seconds, set in
+  `SmokeFlowField.cs`; the record cache takes it from the changes so the two cannot drift apart.
+  `BlockCohortCache.cs` visits one cohort per step, asking its owner about every value it keeps and
+  evicting values unread for five seconds, from cohort lists holding pooled entries;
+  `SmokePassageColumns.cs` shares one set of columns between blocks that rasterize alike, and
+  `SmokeVoxelRegions.cs` divides each engine box array once; `ResampledBlockCache` in `EnvironmentSampler.cs` builds on it
+  to resample every lifetime (`RealSmoke.Tests/ResampledBlockCacheTest.cs`). A flow search memoizes the cells it reads (`SearchWindowCells` in
+  `SmokeBlockFields.cs`), since it asks after each cell once per face it tries.
+  Cell, multiblock control and rainfall reads go through `SmokeChunkReads.cs`: each chunk is
+  unpacked through the engine's per-chunk lock once per step (`Unpack_ReadOnly`), then read directly
+  through `Data.GetBlockId` using the requested layer. This avoids another chunk lookup and the
+  `MaybeBlocks` air sentinel, whose fluid read can throw even after preparation. The lock-free
+  accessor only locates chunks and resolves block IDs. `RealSmoke.Tests/ChunkPreparationTest.cs`
+  covers once-per-step preparation, sentinel-backed chunks, block addressing and allocation-free reads.
+  `RealSmoke.Tests/BlockCohortCacheTest.cs`, `RealSmoke.Tests/SmokeCellCacheTest.cs`,
+  `RealSmoke.Tests/SmokeBlockChangesTest.cs`, `RealSmoke.Tests/SmokeBlockFieldsTest.cs`,
+  `RealSmoke.Tests/SmokePassageColumnsTest.cs`, `RealSmoke.Tests/SmokeEscapeSearchTest.cs`,
+  `RealSmoke.Tests/SmokeVoxelRegionsTest.cs`, `RealSmoke.Tests/GasPumpOutputSelectionTest.cs`,
+  `RealSmoke.Tests/SmokeDisplacementTest.cs` and `RealSmoke.Tests/SmokeCellFacesTest.cs` cover the
+  pure parts, including that a step within one block makes one record lookup and allocates
+  nothing; `SmokeFlowField` itself is engine-bound and verified in game.
 - **Which blocks are porous** — the tags are applied to vanilla blocks by
   `RealSmoke/assets/realsmoke/patches/tag-porous.json`, not declared in C#.
-  `GasUtils.IsAdjacentSidePorous` in `RealSmoke/src/Gas/GasUtils.cs` answers the per-face question.
-- **Centralized-simulation storage foundation** — `RealSmoke/src/Gas/Smoke/Simulation/SmokeParcelStore.cs`
+  `GasUtils.IsAdjacentSidePorous` in `RealSmoke/src/Shared/GasUtils.cs` answers the per-face question.
+- **Centralized-simulation storage foundation** — `RealSmoke/src/Server/Simulation/SmokeParcelStore.cs`
   owns packed parcel state behind generation-checked handles. Position, velocity and previous
   position are stored as primitive `double` component arrays rather than `Vec3d[]`, because
   `Vec3d` is a reference type and an array of it stores pointers into scattered heap objects; the
   store exposes dense-index component accessors (`GetPosition`, `SetPosition`, `GetVelocity`,
-  `SetVelocity`, `GetPreviousPosition`, `SetPreviousPosition`, `TryGetPosition`) for a per-step hot
-  path to read and write without constructing a `Vec3d`, alongside the existing `TryGet`/`TrySet`
-  boundary that still deals in `SmokeParcelState`. `SmokeParcelCommandBuffer.cs` queues create and
+  `SetVelocity`, `SetPreviousPosition`, `TryGetPosition`) for a per-step hot
+  path to read and write without copying a whole state, alongside the `TryGet`/`TrySet`
+  boundary that deals in `SmokeParcelState`. That state carries its vectors as `FastVec3d` structs,
+  so reading, merging, splitting or relocating a parcel allocates nothing (`RealSmoke.Tests/SmokeParcelStoreBoundaryTest.cs`
+  proves a read-merge-write round trip costs zero bytes). `SmokeParcelCommandBuffer.cs` queues create and
   remove requests during a step and applies them once a dense-index sweep is finished, since
   creating or removing mid-sweep would corrupt the packed array the sweep is walking; the parcel
-  authority drains it after each simulation sweep. `RealSmoke/src/Gas/Smoke/Simulation/SmokeSpatialIndex.cs` rebuilds one-block
-  occupied buckets for radius queries and each-nearby-pair-once enumeration, choosing coordinate
-  probes or occupied-bucket traversal by the smaller bound and reporting probes/candidates/results;
-  `RealSmoke.Tests/SmokeSpatialIndexTest.cs` covers large sparse queries and exact filtering.
-  `RealSmoke/src/Gas/Smoke/Simulation/FixedStepAccumulator.cs`
+  authority drains it after each simulation sweep. `RealSmoke/src/Server/Simulation/SmokeSpatialIndex.cs` rebuilds one-block
+  occupied buckets for range queries and each-nearby-pair-once enumeration, choosing coordinate
+  probes or occupied-bucket traversal by the smaller bound and reporting probes/candidates/results.
+  Parcels created since the last rebuild go into a second index of their own
+  (`SmokeParcelAuthority.createdSinceRebuild`), so a query never walks every new parcel; only
+  relocated ones are still checked one by one. `RealSmoke.Tests/SmokeSpatialIndexTest.cs` covers
+  large sparse queries and exact filtering, and `RealSmoke.Tests/SmokeParcelAuthorityTest.cs` covers
+  queries between rebuilds.
+  `RealSmoke/src/Server/Simulation/FixedStepAccumulator.cs`
   supplies the capped fixed-step schedule. `RealSmoke/src/AssemblyInfo.cs` grants `RealSmoke.Tests`
   access to these `internal` dense-index accessors via `InternalsVisibleTo`; they remain internal
   because other mods are meant to consume smoke through the controller API, not raw store slots.
   `RealSmoke.Tests/SmokeParcelCommandBufferTest.cs` covers the command buffer.
-- **Parcel authority boundary** — `RealSmoke/src/Gas/Smoke/Simulation/SmokeParcelAuthority.cs` owns the
+- **Parcel authority boundary** — `RealSmoke/src/Server/Simulation/SmokeParcelAuthority.cs` owns the
   packed store, transactional commands and handle index as the always-active authority. Its
-  `Advance(SmokeParcelSimulator, float)` overload drives every live parcel through the
-  store's dense-index primitive accessors directly, with no `SmokeParcelState` constructed per parcel
-  per step; the separate `Advance(Func<SmokeParcelState, SmokeParcelState>)` overload remains as a
-  generic, independently testable seam rather than the production hot path, since `SmokeParcelSimulator`
-  requires a running world and cannot itself be driven from a test. It exposes range-query handles
-  rather than entities, supports transactional merge/repel/transfer/remove commands, projects only
-  authoritative parcels, clears a range with one index rebuild, and tracks one slow-step of parcel
-  interaction for dissipation retention. `RealSmoke.Tests/SmokeParcelAuthorityTest.cs` covers creation,
-  range clearing and disabled tick policy.
-- **Versioned parcel persistence foundation** — `RealSmoke/src/Gas/Smoke/Simulation/SmokeParcelPersistence.cs`
-  defines the fixed binary chunk DTO: unsigned schema version, record count, and primitive parcel fields,
-  including environment, collision and simulation-timer state. It also partitions parcel states by their
-  deterministic floor-to-chunk owner, including negative coordinates, and tracks each live handle's
-  owner so creates, removals and chunk crossings dirty the affected chunk data.
-  It validates payload size and count before reading, preserves live state on malformed or unsupported
-  input, and deliberately refuses unknown schema versions. `SmokeController` flushes dirty DTOs to
-  chunk mod data on world save and chunk-column unload, removes stale data when a chunk empties, and
-  restores a loaded chunk only when it has no live authoritative parcels. Event ordering and legacy-save
-  migration remain in-game validation work.
-- **Parcel client replication** — `RealSmoke/src/Gas/Smoke/Simulation/SmokeParcelReplication.cs`
-  defines the protobuf batch, parcel records, snapshot request and client-only replica store. It also
-  defines the independent debug batch/state covered by `RealSmoke.Tests/SmokeParcelDebugStateTest.cs`. Batches
-  are revisioned and may arrive in multiple parts; a client applies a revision only after all its parts
-  arrive, rejects a delta whose base revision does not match, and asks the server for a replacement
-  snapshot. `ModSystem.cs` registers the reliable `realsmokeparcels` channel, sends nearby
-  parcel-state batches at the 200 ms cadence, and renders their composition through the existing sphere
-  particle system. Server sessions retain allocation-free primitive source state and emit only changed
-  records plus interest entry/exit; the effective interest distance is transmitted for matching client
-  culling. The unused always-complete interpolation layer is removed. `RealSmoke.Tests/SmokeParcelReplicationTest.cs`
-  covers multipart application, revision-gap recovery, deltas, hysteresis, nearest-first selection and
-  warmed unchanged allocation. `RealSmoke/src/Gas/Smoke/Particles/SmokeParcelDebugRenderer.cs`
+  `Advance` drives every live parcel through the store's dense-index primitive accessors directly,
+  with no `SmokeParcelState` constructed per parcel per step; it needs a running world through
+  `SmokeParcelSimulator`, so it is exercised in game while each stage it calls is tested alone. It
+  exposes range-query handles rather than entities, copies a range's handles paired with their states
+  or replication sources (`CopyStatesInRange`, `CopyReplicationSourcesInRange`), supports
+  transactional split/relocate/transfer commands, clears a range or the whole store with one index
+  rebuild, and runs the merge pass a fifth at a time, taking at each physics step the nearby pairs
+  whose bucket is due (`SmokeSpatialIndex.ForEachNearbyPairDueAt`, tested in
+  `RealSmoke.Tests/SmokeSpatialIndexTest.cs`), remembering which parcels were in a pair during the
+  last slow interval for dissipation retention and spread suppression. `RealSmoke.Tests/SmokeParcelAuthorityTest.cs`
+  covers creation, range copies, and range and full clearing.
+- **Parcel client replication** — `RealSmoke/src/Shared/SmokeParcelReplication.cs`
+  defines the protobuf batch, `SmokeParcelRecordCodec` and the client-only replica store. Records are
+  fixed-layout little-endian bytes carried in the batch's single `PackedRecords` bytes field, so neither
+  side builds an object per record: the client decodes straight into `SmokeParcelReplica` structs.
+  Fields are quantized (1/256-block fixed-point position, half floats, byte content shares) and
+  saturate rather than wrap; `RealSmoke.Tests/SmokeParcelWireTest.cs` bounds each field's error.
+  Tests build and read packed records through `RealSmoke.Tests/PackedRecords.cs`. It also defines the
+  independent debug batch/state covered by `RealSmoke.Tests/SmokeParcelDebugStateTest.cs`. Replication
+  is full state: every revision carries every parcel in the player's interest, so there are no deltas,
+  removal records, base revisions or snapshot requests. A revision may arrive in multiple parts; the
+  client clears and rebuilds its store only when every part has arrived, lets a newer revision discard
+  an incomplete older one, and drops malformed or stale parts without asking for anything back.
+  Server-side pieces live under `RealSmoke/src/Server/Replication/`:
+  `SmokeParcelServerSession.cs` numbers revisions, keeps interest-exit hysteresis and skips idle
+  players; `SmokeParcelBandwidthBudget.cs` turns `MaxBandwidthMegabitsPerSecond` into one per-player parcel cap each
+  interval, split max-min fairly over each player's last interest count; `SmokeParcelNearestSelector.cs`
+  applies that cap, nearest first;
+  `SmokeParcelPacketWriter.cs` keeps each slot's last encoded record, encodes it again only once the parcel's
+  state differs, so every player served before the parcel next moves shares one encoding, and assembles
+  each player's packets from those cached bytes, a whole number of records per byte budget, for the engine's pre-serialized
+  `SendPacket` overload. It writes the header fields itself rather than through protobuf-net and reuses each part's
+  buffer while its length is unchanged, which is safe because the engine serializes a custom packet before
+  `SendPacket` returns. `ModSystem.cs` registers the reliable `realsmokeparcels` channel;
+  `RealSmoke/src/Server/Replication/SmokeParcelReplicationService.cs` spreads players across each
+  200 ms interval in 20 ms slices with `IntervalRoundRobin` from
+  `RealSmoke/src/Shared/IntervalSlicing.cs`, which the client's particle slicing also uses, and sends
+  the `/realsmoke debug` markers. On the client, `RealSmoke/src/Client/Particles/SmokeParcelParticleSpawner.cs`
+  applies received revisions and generates spheres and stock embers per visible parcel at the
+  0.8-second visual cadence; the effective interest distance is transmitted for matching client culling. `RealSmoke.Tests/SmokeParcelReplicationTest.cs`
+  covers sessions, the store's multipart and malformed-part handling (including a record buffer that
+  is not a whole number of records), allocation-free decoding, hysteresis and nearest-first client
+  selection; `RealSmoke.Tests/SmokeParcelPacketWriterTest.cs` covers wire compatibility of assembled packets,
+  encode reuse, part budgets and that a revision of unchanged size allocates nothing; `RealSmoke.Tests/SmokeParcelNearestSelectorTest.cs` covers the cap and `RealSmoke.Tests/SmokeParcelBandwidthBudgetTest.cs` how bandwidth becomes it;
+  `RealSmoke.Tests/IntervalSlicingTest.cs` covers the interval scheduler.
+  `RealSmoke/src/Client/Particles/SmokeParcelDebugRenderer.cs`
   draws authoritative extent crosses and velocity lines independently of normal smoke particles.
-- **Parcel simulation operations** — `RealSmoke/src/Gas/Smoke/Simulation/SmokeMotion.cs` applies
+- **Parcel thermodynamics and limits** — `RealSmoke/src/Shared/SmokeThermodynamics.cs` converts
+  between a parcel's energy and its temperature and derives buoyancy; the server simulation and the
+  client particles both use it, so the two sides cannot disagree about how hot smoke is
+  (`RealSmoke.Tests/SmokeThermodynamicsTest.cs`). `RealSmoke/src/Shared/SmokeParcelLimits.cs` holds the
+  most smoke one parcel can carry and the volume per amount shared by the ceiling layer and puffs.
+- **Parcel simulation operations** — `RealSmoke/src/Server/Simulation/SmokeMotion.cs` applies
   engine-independent buoyancy, random motion, drag, and independently orderable wind to a parcel velocity.
-  Its force and wind methods, `SmokeCollisionRules.cs`'s semiporous-clamp and vertical-momentum methods,
-  and `GasUtils.ApplyDrag` in `RealSmoke/src/Gas/GasUtils.cs` each have a primitive `double`-component
-  overload that allocates no `Vec3d`; the existing `Vec3d`/`SmokeParcelState` overloads are thin wrappers
-  over these for boundary and test use. `SmokeParcelStep.cs`, `SmokeParcelLifecycle.cs` and
-  `SmokeParcelOperations.cs`'s `ApplyEnvironmentalHeatOrCold`/`LoseCarbon` each have a matching
-  `SmokeParcelStore`-and-dense-index overload that mutates the store in place instead of constructing a
-  `SmokeParcelState`; a parity test proves each store overload produces the same result as its
-  `SmokeParcelState` counterpart, and an allocation test proves a full `Prepare`/`Complete` sweep across
-  every live parcel costs zero bytes regardless of parcel count. `SmokeCollisionResolver.Resolve` and
+  It also applies the density push from neighboring cells' smoke, read from `SmokeSpatialIndex.AmountInCell`,
+  which replaced pairwise repulsion; a closed side face pushes back with the parcel's own cell's smoke,
+  so smoke is not driven into walls and corners. Its force and wind methods, `SmokeCollisionRules.cs`'s semiporous clamp,
+  and `GasUtils.ApplyDrag` in `RealSmoke/src/Shared/GasUtils.cs` take primitive `double` components and
+  allocate no `Vec3d`. `SmokeParcelStep.cs`, `SmokeParcelLifecycle.cs` and
+  `SmokeParcelOperations.cs`'s `ApplyEnvironmentalHeatOrCold`/`LoseCarbon` take a `SmokeParcelStore`
+  and dense index and mutate the store in place; there is deliberately no `SmokeParcelState` variant.
+  Tests drive them through a one-parcel store (`RealSmoke.Tests/SingleParcelStore.cs`), and an
+  allocation test proves a full `Prepare`/`Complete` sweep across every live parcel costs zero bytes
+  regardless of parcel count. `SmokeDisplacement.Advance` and
   `EnvironmentSampler.cs`'s `Sample` take a store and dense index (or raw position components) rather than a
   `SmokeParcelState`, write their result back in place, and reuse a scratch `Vec3d`/`BlockPos` field
   across calls rather than constructing one per parcel per step. Environment samples are cached by
-  block for each fixed step, with wind cached on its one-second cadence; cache hits, misses and engine
-  samples reach performance captures. Both adapters are engine-bound and so are
+  block for one second, expiring one hash cohort of blocks per step so resampling is spread evenly. Temperature and wind change only with weather and season,
+  so they have caches of their own that resample every three seconds. Wind is read only for a
+  block exposed to it. Both are read once per 16×16 column and 2-block height band (`ClimateSampleGrid`,
+  `RealSmoke.Tests/ClimateSampleGridTest.cs`): each wind reading takes a weather lock other threads
+  contend for, and each temperature reading allocates a `ClimateCondition` plus the engine's climate
+  event delegate list, which was the simulation's largest source of garbage. Cache hits,
+  misses and engine samples reach performance captures. Rainfall distance comes from
+  `RainfallSearch.cs`, an allocation-free port of the engine's `GetDistanceToRainFall` that keeps its
+  quirks and takes passability and rain height as delegates (`RealSmoke.Tests/RainfallSearchTest.cs`). Both adapters are engine-bound and so are
   validated in game rather than by a test, per the testing boundary in AGENTS.md.
   `SmokeParcelOperations.cs` also provides capacity-bounded, energy-conserving, composition-aware
-  transfer, merge and split, plus `TryReduceAmount`, a pure proportional-energy reduction shared by
-  `SmokeParcelCommands.cs`'s `TryRemoveAmount` and the dissipation step below. Together these support
-  controller emitter, vent, pump and interaction commands. `SmokeParcelCommands.cs` makes merge, split
-  and transfer transactional store mutations, including repulsion and proportional removal.
-  `SmokeParcelInteraction.cs` applies the parcel-only repulsion impulse, while `SmokeParcelDissipation.cs`
+  transfer, merge and split, plus `TryReduceAmount`, a pure proportional-energy reduction used by the
+  dissipation and spread steps below. Together these support controller emitter, vent, pump and
+  interaction commands. `SmokeParcelCommands.cs` makes merge, split and transfer
+  transactional store mutations.
+  `SmokeParcelInteraction.cs` decides merges, letting trapped parcels (no flow, or stagnant per
+  `SmokeParcelStagnation.cs`, whose anchor `SmokeParcelStore.UpdateAnchor` keeps; judged by
+  `SmokeParcelSimulator.IsTrapped`) merge up to the largest parcel, while `SmokeParcelDissipation.cs`
   turns world/random observations into a dissipation decision. `SmokeParcelSpread.cs` owns spread
-  eligibility and split amounts; both have a primitive-component `Decide`/`TryGetSplitAmount` overload
-  alongside their `Vec3d`/`SmokeParcelState` one, for the same allocation-free reason as the motion and
-  collision primitives above. `SmokeParcelStep.cs`'s `ApplyDissipation` and `ApplySpread` apply those
+  eligibility and split amounts; both take primitive components, for the same allocation-free reason as
+  the motion and collision primitives above. `SmokeParcelStep.cs`'s `ApplyDissipation` and `ApplySpread` apply those
   decisions to a store dense index: `ApplyDissipation` reduces amount and energy or queues a removal
   through `SmokeParcelCommandBuffer.cs`, and `ApplySpread` reduces the source in place and queues the
-  split parcel's creation through it, so neither runs a structural store change mid-sweep. Both are
+  split parcel's creation through it, so neither runs a structural store change mid-sweep.
+  `ApplySpread` keeps splitting while its roll passes, sends each new parcel off in a random horizontal direction, and
+  splits nothing (restarting the spread timer) for a parcel that interacted in the latest pass. Both are
   tested and engine-independent, and `ApplyDissipation` returns whether it queued a removal so a
-  caller can skip spreading a parcel that is going away this step.
-  `SmokeParcelSimulator.cs`'s `Advance(SmokeParcelStore, int, float, SmokeParcelCommandBuffer)` now
-  calls both after `Complete`: live and maximum smoke counts come from `store.Count` and
-  `RealSmokeConfig.Instance.MaxSmokeEntities`, the dissipation rate from
+  caller can skip spreading a parcel that is going away this step. `RemoveIfUnloaded` queues removal of
+  a parcel whose sample reports an unloaded chunk, so smoke unloads with its chunk.
+  `SmokeParcelSimulator.cs`'s `Advance` calls dissipation and spread after `Complete` only when
+  `SmokeSlowWorkSchedule.cs` says the parcel's slot is due: each parcel takes those random rolls once
+  per 500 ms slow interval, with parcels staggered across its five physics steps by slot
+  (`RealSmoke.Tests/SmokeSlowWorkScheduleTest.cs`); block-owned work is staggered by block hash. Live and maximum smoke counts come from `store.Count` and
+  `RealSmokeConfig.Instance.MaxSmokeParcels`, the dissipation rate from
   `RealSmokeConfig.Instance.DissipationRate`, and rainfall distance from a second, narrower
-  `IBlockAccessor.GetDistanceToRainFall` query in `EnvironmentSampler.cs` (radius 2/1, distinct from
+  `RainfallSearch` query in `EnvironmentSampler.cs` (radius 2/1, distinct from
   the radius 6/1 query the same sample uses for `IsOutside`/wind, matching the two different radii the
-  legacy entity used for each check) now exposed as `SmokeEnvironmentSample.RainfallDistance`.
-  `hasRecentInteraction` is always passed as `false`, because smoke-to-smoke interaction tracking does
-  not exist yet (phase 5 step 3); that step should replace the hardcoded `false` once it exists.
-  `SmokeParcelAuthority.cs`'s `Advance(SmokeParcelSimulator, float)` overload owns the
+  legacy entity used for each check) now exposed as `SmokeEnvironmentSample.RainfallDistance`. A
+  missing climate reading is reported as `HasTemperature == false`, and the parcel keeps its previous
+  environment temperature rather than taking 0 °C.
+  `SmokeParcelAuthority.cs`'s `Advance` owns the
   `SmokeParcelCommandBuffer` for the sweep and drains it once every dense index has been advanced, so a
   removal from `ApplyDissipation` or a creation from `ApplySpread` never mutates the store mid-sweep.
-  The controller maps every command-buffer-created parcel to a newly spawned passive shell before
-  projection, and removes/despawns a shell whose parcel dissipated. `EnableParcelAuthority` is a
-  default-off conversion-branch switch that activates this path on the next server tick; its engine
-  behavior still requires in-game validation.
-  `SmokeCollisionRules.cs` owns the parcel-safe semiporous and vertical-momentum decisions used by the
-  legacy behavior and `SmokeCollisionResolver.cs`, whose block-geometry adapter advances parcel position
-  without entity physics and requires in-game verification. `SmokeParcelStep.cs` owns the testable
-  force/collision/lifecycle ordering, while `SmokeParcelSimulator.cs` supplies its engine environment,
-  geometry and randomness. `RealSmoke.Tests/SmokeMotionTest.cs`,
+  `SmokeParcelStep.cs` owns the testable force/lifecycle ordering, while `SmokeParcelSimulator.cs`
+  supplies its engine environment, flow field and randomness, and runs the movement between them. `RealSmoke.Tests/SmokeMotionTest.cs`,
   `RealSmoke.Tests/SmokeEnvironmentSampleTest.cs`, `RealSmoke.Tests/SmokeCollisionRulesTest.cs`, and
   `RealSmoke.Tests/SmokeParcelOperationsTest.cs`, `RealSmoke.Tests/SmokeParcelCommandsTest.cs`,
   `RealSmoke.Tests/SmokeParcelLifecycleTest.cs`, `RealSmoke.Tests/SmokeParcelInteractionTest.cs` and
   `RealSmoke.Tests/SmokeParcelDissipationTest.cs`, `RealSmoke.Tests/SmokeParcelStepTest.cs`, and
   `RealSmoke.Tests/SmokeParcelSpreadTest.cs` and `RealSmoke.Tests/SmokeParcelAuthorityTest.cs` cover
-  the pure rules, including ordering, merge conservation, capacity rejection, transactional store mutations
+  the pure rules, including ordering, merge conservation, capacity eviction, transactional store mutations
   and invalid input normalization.
-- **Parcel emission arithmetic** — `RealSmoke/src/Gas/Smoke/Simulation/SmokeEmissionPlan.cs` calculates
+- **Parcel emission arithmetic** — `RealSmoke/src/Server/Emission/SmokeEmissionPlan.cs` calculates
   nearest-parcel transfer, created parcel sizes and unaccepted back-pressure without a world;
   `RealSmoke.Tests/SmokeEmissionPlanTest.cs` covers transfer caps, splitting, capacity and sub-minimum remainder.
-- **Centralized parcel scheduler** — `RealSmoke/src/Gas/Smoke/Simulation/SmokeController.cs` owns one server
+- **Centralized parcel scheduler** — `RealSmoke/src/Server/Simulation/SmokeController.cs` owns one server
   tick listener, advances the parcel store at 100 ms fixed steps, runs obstruction-aware interactions,
-  persistence and gameplay queries, and gates simulation/persistence when RealSmoke is disabled.
+  and serves gameplay queries. Each step is worked over five 20 ms slices, a fifth of the parcels per
+  slice (`SmokeStepSlices` in `SmokeSlowWorkSchedule.cs`, tested in
+  `RealSmoke.Tests/SmokeSlowWorkScheduleTest.cs`), with cache expiry, the merge share and the index
+  rebuild on separate slices, so no server frame carries the whole step. Parcels are session-only: shutdown does not save or clear them, and
+  startup does not restore them. Disabling RealSmoke stops simulation and removes every parcel.
   Created and relocated handles overlay the last index for immediate query visibility; the next fixed
-  step performs the single spatial-index/chunk-owner maintenance pass.
-- **Performance-capture foundation** — `RealSmoke/src/Gas/Smoke/Simulation/SmokePerformanceRecorder.cs`
+  step performs the single spatial-index maintenance pass.
+- **Performance-capture foundation** — `RealSmoke/src/Server/Performance/SmokePerformanceRecorder.cs`
   owns the bounded, allocation-free hot-path sample/marker buffers and produces capture snapshots plus
-  post-capture timing summaries. `RealSmoke/src/Gas/Smoke/Simulation/SmokePerformanceCaptureWriter.cs`
+  post-capture timing summaries. `RealSmoke/src/Server/Performance/SmokePerformanceCaptureWriter.cs`
   writes those snapshots as complete-or-incomplete CSV/JSON result sets via a staging directory and an
-  atomic directory move. `RealSmoke/src/Gas/Smoke/Simulation/SmokePerformanceBaselineAccumulator.cs`
+  atomic directory move. `RealSmoke/src/Server/Performance/SmokePerformanceBaselineAccumulator.cs`
   aggregates simulation, interaction, replication, spatial-query, environment-cache and maintenance
   readings into 500 ms samples.
-  `ModSystem` owns the privileged `/realsmoke perf start`, `mark` and `stop` commands; the
-  recorder/writer remain independent of Vintage Story, so their capacity and percentile behavior can be
+  `RealSmoke/src/Server/Performance/SmokePerformanceCaptureService.cs` samples every 500 ms and
+  handles the privileged `/realsmoke perf start`, `mark` and `stop` commands that `ModSystem`
+  registers; the recorder/writer remain independent of Vintage Story, so their capacity and percentile behavior can be
   tested without a world.
 
 ## Smoke production
 
-- **Emitters** — `RealSmoke/src/Gas/Smoke/BlockEntityBehaviorRealSmokeEmitter.cs` is attached to
+- **Emitters** — `RealSmoke/src/Server/Emission/BlockEntityBehaviorRealSmokeEmitter.cs` is attached to
   vanilla blocks by `RealSmoke/assets/realsmoke/patches/realsmokeemitter.json`, which is also
   where each block's smoke rate, carbon and moisture content, and venting rules are set. The
   behavior decides how much smoke a lit block owes per tick, then finds somewhere to put it.
-- **Where smoke comes out** — `RealSmoke/src/Gas/Smoke/SmokeUtils.cs` holds the venting search
-  (`TryVentSmoke`, `TryMultiVentSmoke`, `ChimneyOutputPosition`) and the parcel amount limit
-  `MAX_SMOKE`. The emitter's chimney
+- **When emitters and pumps tick** — `RealSmoke/src/Server/Emission/EmitterTickSchedule.cs`, owned by
+  `ModSystem`, replaces per-block tick listeners: every emitter and pump registers with it and it runs
+  one of ten balanced cohorts every 100 ms, so an area's emitters activating together never land on
+  one server frame. Per-block listeners cannot guarantee that because the engine re-phases each
+  listener to the frame it fired on. An emitter runs whenever its chunk is fully loaded, whether
+  or not a player is near, so the simulation never depends on who is watching. Vent geometry (`SmokeUtils.VentPosition`, `VentVelocity`) are pure and allocation-free
+  (`RealSmoke.Tests/EmitterTickScheduleTest.cs`, `RealSmoke.Tests/SmokeEmitterRulesTest.cs`).
+- **How much smoke, and when** — the emitter's arithmetic lives in
+  `RealSmoke/src/Server/Emission/SmokeUtils.cs` rather than in the engine-bound behavior: production
+  after the smoke multiplier, the small-emitter catch-up, when stored smoke is released or held back,
+  when a backed-up fire is extinguished, and the smoke content a fire temperature produces
+  (`RealSmoke.Tests/SmokeEmitterRulesTest.cs`).
+- **Where smoke comes out** — also `RealSmoke/src/Server/Emission/SmokeUtils.cs`, which holds the
+  venting search (`TryVentSmoke`, `TryMultiVentSmoke`, `ChimneyOutputPosition`). The emitter's chimney
   search caches its answer and rechecks on an interval, so a chimney built after the fire is lit
   is picked up late rather than never. Existing parcels are refilled through the controller before
   `SmokeEmissionPlan` creates any remainder.
-- **Moving smoke through a chimney** — `RealSmoke/src/Gas/BlockEntityBehaviorRealGasPump.cs`,
+- **Moving smoke through a chimney** — `RealSmoke/src/Server/Emission/BlockEntityBehaviorRealGasPump.cs`,
   attached by `RealSmoke/assets/realsmoke/patches/realgaspump.json` to chimney courses and stick
   layers. A pump queries the controller index, moves only the configured amount (splitting a smoke
-  entity when necessary), and a chimney is a stack of them rather than a single modelled flue.
+  entity when necessary), and a chimney is a stack of them rather than a single modeled flue.
   `RealSmoke.Tests/GasPumpOutputSelectionTest.cs` covers allocation-free direct outlet selection.
-- **Smoke composition** — `RealSmoke/src/Gas/Smoke/SmokeContent.cs` is the renderer-safe carbon,
+- **Smoke composition** — `RealSmoke/src/Shared/SmokeContent.cs` is the renderer-safe carbon,
   moisture, and unburnt-content value type and performs amount-weighted mixing.
 - **Suppressing vanilla smoke** — three separate mechanisms, all of which have to agree.
   `RealSmoke/assets/realsmoke/patches/remove-smokeparticles.json` deletes the particle
   declarations from the firepit, charcoal pit and chimney course;
   `RealSmoke/assets/realsmoke/patches/remove-blockbehaviorchimney.json` removes vanilla's own
   chimney behavior; and where the particles are emitted from compiled code rather than JSON, the
-  Harmony transpilers `RealSmoke/src/Gas/Smoke/Harmony_BlockEntityBeeHiveKiln.cs` and
-  `RealSmoke/src/Gas/Smoke/Harmony_BlockEntityStoneCoffin.cs` branch around the emitting IL. Both
+  Harmony transpilers `RealSmoke/src/Client/VanillaSuppression/Harmony_BlockEntityBeeHiveKiln.cs` and
+  `RealSmoke/src/Client/VanillaSuppression/Harmony_BlockEntityStoneCoffin.cs` branch around the emitting IL. Both
   transpilers match on an opcode sequence, so they are the first thing to check after a game
   update.
 
@@ -211,58 +316,119 @@ a NAMES_WITHOUT_CODE entry in `.agents/tools/project_conventions.py`.
 
 - **The plume** — the sphere particle system, which is what a player actually sees. Smoke is
   fed by parcel replication rather than an engine entity.
-  `RealSmoke/src/Gas/Smoke/Particles/SphereParticleSystem.cs` is the client-only ModSystem and OIT-stage
+  `RealSmoke/src/Client/Particles/SphereParticleSystem.cs` is the client-only ModSystem and OIT-stage
   renderer, owning the simulation thread, the ring of update buffers, the free list and the live
-  cap; replicas outside the server-provided effective distance are culled, remaining replicas are
-  admitted nearest first, and distance culls are counted separately from exhausted queue drops. Both are covered by
-  `RealSmoke.Tests/SphereParticleQueueTest.cs`. `RealSmoke/src/Gas/Smoke/Particles/SphereParticle.cs` is one particle and, in `UpdateBuffers`, the
-  per-instance memory layout the shaders read. `RealSmoke/src/Gas/Smoke/Particles/SphereParticleMesh.cs`
-  builds the icosphere each puff is drawn from, and the instance buffers, `RealSmoke/src/Gas/Smoke/Particles/SphereParticleBudget.cs` turns
-  a fixed share of the client's `maxAsyncQuadParticles` setting into a live pool size and updates it when that setting changes, and
-  `RealSmoke/src/Gas/Smoke/Particles/SphereParticleMotion.cs` holds the age, size, opacity and spin
-  arithmetic, plus the per-particle noise seed the fragment shader indexes its noise field with.
-  `RealSmoke/src/Gas/Smoke/Particles/SphereParticleDepth.cs` reads the near and far planes back out of the
+  cap; its render range follows the server's live `MaxSmokeDistanceToPlayer` value, and replicas
+  outside that range are culled. A code toggle in
+  `SmokeParcelParticleSpawner` enables nearest-first admission; the default preserves replica order and rotates the
+  starting parcel after queue saturation. `RealSmoke.Tests/SmokeParcelReplicationTest.cs` covers selection;
+  `RealSmoke.Tests/SphereParticleQueueTest.cs` covers queue admission and separate distance-cull counts.
+  `RealSmoke/src/Client/Particles/SphereParticle.cs` is one particle and, in `UpdateBuffers`, the
+  per-instance memory layout the shaders read. `RealSmoke/src/Client/Particles/SphereParticleMesh.cs`
+  builds the icosphere each puff is drawn from, and the instance buffers, `RealSmoke/src/Client/Particles/SphereParticleBudget.cs` turns
+  the client's `particleLevel` setting into a live pool size and updates it when that setting changes, and
+  `RealSmoke/src/Client/Particles/SphereParticleMotion.cs` holds the per-tick age, growth, dilution, steam
+  evaporation, opacity, color mix and travel-aligned roll arithmetic, plus the per-particle noise seed the fragment shader indexes its noise field with.
+  `RealSmoke/src/Client/Particles/SphereParticleDepth.cs` reads the near and far planes back out of the
   projection matrix, because the engine's own copies are out of reach of a mod and the shader's
   soft-particle fade is wrong without them.
-  `RealSmoke/src/Gas/Smoke/Particles/SphereParticleImmersion.cs` rations the fog a puff draws when
-  the camera is inside it. That fog is a full screen of shading per puff, and a plume puts the
-  camera inside a dozen at once, so the frame lets only the nearest few draw and raises their
-  extinction to carry the rest; the shader applies the cutoff it is handed in
-  `immersionWithinBudget`, and puffs past it are clipped away rather than discarded per fragment.
-  `RealSmoke/src/Gas/Smoke/Particles/SphereParticleOcclusion.cs` decides where a puff is cut off by
-  terrain. A puff's collision proxy stands in for its centre alone, because `Cuboidd`'s push-out
+  A puff near the eye fades out and draws nothing. `RealSmoke/src/Client/Particles/SphereParticleImmersion.cs`
+  owns the fade radii, which it sends to the vertex stage as uniforms, gathers up to 32 of the puffs
+  the fade has removed most of, and measures how deep the eye sits inside puffs.
+  `RealSmoke/src/Client/Particles/SmokeImmersionRenderer.cs` draws the gathered puffs after the
+  transparent pass as one full-screen pass (`shaders/smokeimmersion.*sh`) that sums each view ray's
+  chord through every one, cut short by the first solid surface.
+  `RealSmoke/src/Client/Particles/SmokeImmersionFog.cs` remembers how deep the eye is, thickening
+  over a quarter second and thinning over a second after the eye leaves; its
+  `PuffsHiddenBeyondBlocks` gives the distance past which that smoke hides a puff, and the puff
+  vertex stage clips every puff beyond it. It also lights the pass as the engine lights the puffs.
+  `RealSmoke/src/Client/Particles/SphereParticleOcclusion.cs` decides where a puff is cut off by
+  terrain. A puff's collision proxy stands in for its center alone, because `Cuboidd`'s push-out
   does nothing for a box already overlapping a block and a proxy sized from the growing radius drove
   puffs into that state against any wall, after which they passed through the world freely. The puff
   is therefore free to overlap terrain, and its volume is cut against the solid cells around it in
   the fragment shader instead: a world-space test, because the depth buffer can only hide the part
   of a puff behind a wall, never the part emerging from the far side. This file holds the bit
-  assignment for the 6 face and 12 edge neighbours, which `SphereParticle.SlowTick` fills whenever a
+  assignment for the 6 face and 12 edge neighbors, which `SphereParticle.SlowTick` fills whenever a
   puff crosses into a new block and `particlessphere.fsh` mirrors in `occlusionBitFor`. The two
   copies are a C#-to-asset seam the compiler does not check. `SlowTick` also retires a puff whose
-  centre is inside a block, which is the only way one that started there can ever stop.
-- **How a parcel of smoke becomes spheres** — `RealSmoke/src/Gas/Smoke/Particles/SphereSmokeParticles.cs`. It is
-  the whole appearance layer: how many puffs a parcel is worth, which of steam, soot or unburnt
-  fuel each one is, and the colour, opacity, size, growth, lifespan and spin that follow. It is
+  center is inside a block, which is the only way one that started there can ever stop.
+- **How a parcel of smoke becomes spheres** — `RealSmoke/src/Client/Particles/SphereSmokeParticles.cs`. It is
+  the whole appearance layer. `Appear` turns a parcel into shape-agnostic `SmokeParcelAppearance`:
+  its volume, the soot-and-tar and condensed-steam matter it carries, and their colors.
+  `PlanSpheres` then sizes it as puffs: the start radius widens with height climbed, the count
+  follows from volume and falls where puffs would be too faint to earn a pool slot, and each puff's
+  optical depth is its share of the matter over its cross-section, so the count sets grain, not
+  density. `ClientSmokeThickness` scales release frequency around its default of 5,
+  without changing individual puff opacity, size or lifetime. `CreateSpawn` adds independent
+  random velocity drift on X, Y and Z with one full spread range of
+  `0.3 + 0.03 * ClientSmokeThickness`. The life lasts until dilution and evaporation make a puff invisible. It is
   pure arithmetic with no engine dependency, which is the point — it is where the plume is tuned
-  and the only part of the rendering path that can be tested.
-- **Embers only** — `RealSmoke/src/Gas/Smoke/Particles/EmberParticles.cs`, reduced to `Create`.
+  and its selection rules can be tested. Before queueing a puff,
+  Each parcel's spawn batch shares one `RealSmoke/src/Client/Particles/SphereSpawnSites.cs`: `SphereParticleSystem.MeasureSpawnSites`
+  reads the nearby particle collision boxes once, the sites measure the room at a 3x3x3 lattice of 4-voxel-spaced
+  points around the parcel (`SphereParticleOcclusion.SpawnRoom`), and each puff takes a random site it fits whole,
+  or the roomiest one shrunk to fit, nudged within the spare room; a shrunk puff does not grow and carries its matter packed denser. A puff never starts overlapping a block, because
+  the occlusion mask cannot hide an overlap with corner cells or thin walls, and nothing spawns where no site has
+  room for `MinimumSpawnRadius`.
+  `SphereParticleSpawn` is blittable (position, velocity and roll axis as components), so describing,
+  placing and queueing a puff allocates nothing; `SphereParticle.Reset` copies the components in.
+  `RealSmoke.Tests/SphereSpawnPlacementTest.cs` covers site selection, shrinking to fit and thin-wall geometry;
+  `RealSmoke.Tests/SphereSmokeParticlesTest.cs` holds a warmed describe-and-place batch to zero bytes.
+- **Embers only** — `RealSmoke/src/Client/Particles/EmberParticles.cs`, reduced to `Create`.
   Embers are still stock glowing cube particles, because the sphere system draws alpha-blended
   puffs and an ember is neither. The quad plume that used to live here, and the
   CustomEvolvingNatFloat reflection helper that gave it a sinusoidal opacity curve, are both gone;
   they were deleted when the spheres replaced them, so neither name exists in the tree any more.
+- **Decorative wisps** — a few thin ribbons curling up off a lit firepit, charcoal pit, torch, torch
+  holder, oven, candle, candle bunch or chandelier, independent of parcels and the server.
+  `RealSmoke/assets/realsmoke/patches/smokewisps.json` attaches one of two behaviors. Blocks with a
+  block entity get `RealSmoke/src/Client/Particles/BlockEntityBehaviorSmokeWisps.cs`, with an `isLit` member,
+  an origin (optionally per variant, by wildcard, as the torch's wall and ground flames need) and a facing
+  variant; it registers the fire with `RealSmoke/src/Client/Particles/SmokeWispRenderer.cs` for its lifetime.
+  Candles and chandeliers have no block entity, so `RealSmoke/src/Client/Particles/BlockBehaviorSmokeWisps.cs`
+  sights them from the engine's client particle ticks into `RealSmoke/src/Client/Particles/SmokeWispSightings.cs`,
+  which forgets a block no longer sighted. Candle bunches never pass that tick to their behaviors, so the
+  Harmony postfix `RealSmoke/src/Client/Particles/Harmony_BlockBunchOCandles.cs` forwards it; the wick
+  positions in the patch are vanilla's, from `BlockBunchOCandles` and the chandelier shapes.
+  `SphereParticleSystem` owns the renderer so the two share the noise volume. It draws one instanced ribbon
+  per wisp in the OIT stage and shortens each to stop under the first collision box above it
+  (`RealSmoke/src/Client/Particles/SmokeWispClearance.cs`). Sway, billboarding and streaming breakup are in
+  `RealSmoke/assets/realsmoke/shaders/smokewisps.vsh` and `smokewisps.fsh`; the sway parameters live in
+  `RealSmoke/src/Client/Particles/SmokeWisps.cs` alongside the ribbon mesh, facing rotation, per-fire seeds
+  and instance layout. `RealSmoke.Tests/SmokeWispsTest.cs`, `RealSmoke.Tests/SmokeWispClearanceTest.cs` and
+  `RealSmoke.Tests/SmokeWispSightingsTest.cs` cover them, including that the ribbon never bends tighter than
+  it is wide and that rotations match the engine's own.
 - The shaders are assets, not code: `RealSmoke/assets/realsmoke/shaders/particlessphere.vsh`
   scales the sphere uniformly, tumbles the noise field with the particle's spin and hands the
   fragment stage the view ray in the puff's own frame, and
   `RealSmoke/assets/realsmoke/shaders/particlessphere.fsh` does the OIT write, the soft-particle
-  depth fade, and the short march through 3D noise along the sphere's own chord that gives each
-  puff its volume, its ragged silhouette and its churning interior. The vertex stage also decides,
+  depth fade, and procedural 3D noise that gives each puff its ragged silhouette and churning
+  interior. Interior alpha varies from 0.5 to 1.5 times the particle's base alpha, with
+  procedural edge and grazing fades. Optional square mode uses a
+  camera-facing mask inside the same tumbling carrier, with a uniformly darkened soot/pale tint and no visible roll;
+  reconstructed plane positions supply block clipping, fragment depth and OIT depth weights,
+  and square mode skips terrain soft fading.
+  `SquareHalfWidthInRadii` in the fragment shader sets its size. That noise was the
+  shader's dominant cost, so it is read from a tiling 3D texture instead of computed:
+  `RealSmoke/src/Client/Particles/SmokeNoiseVolume.cs` bakes gnoise's gradient noise, periodic in
+  its lattice, and `RealSmoke/src/Client/Particles/SmokeNoiseTexture.cs` uploads and binds it
+  through OpenGL directly, since the engine's API has no 3D textures and its sampler discovery
+  does not recognize `sampler3D`. `RealSmoke.Tests/SmokeNoiseVolumeTest.cs` covers the seamless
+  wrap, smoothness, spread and texel layout. The vertex stage also decides,
   once per instance, whether the camera is outside the puff or inside it, because none of that
-  shading describes a puff the camera is inside: outside, it fades the whole puff out as the
-  camera closes in; inside, it flattens the puff's vertices onto the near plane to cover the
-  screen and the fragment stage draws immersion fog instead, opacity coming from the length of
-  the view ray that lies inside the puff's sphere and in front of the depth buffer. Both depend on uniforms the engine sets for its own shaders but not for a mod's —
-  `zNear`, `zFar`, `liquidDepth`, `cameraUnderwater` and `waterMurkColor` — which
-  `SphereParticleSystem.BindSceneDepth` uploads by hand. They are registered by name from `SphereParticleSystem.LoadShader`, which is another
+  shading describes a puff the camera is inside: it fades the whole puff out as the camera closes
+  in, and clips away a puff the eye is inside. The silhouette depends on `zNear`, `zFar` and the scene's
+  depth texture, whose projection planes `SphereParticleSystem.BindDepthPlanes` uploads by hand; the shadow maps,
+  `liquidDepth` and the underwater uniforms are bound by the engine's own `Use()`, on units it
+  numbers from the program's 2D samplers in declaration order.
+  `RealSmoke/src/Client/Particles/SmokeShaderTextures.cs` shares texture binding across spheres,
+  wisps and immersion: it caches active sampler locations (including arrays), reads their current
+  units after engine and mod `Use()` hooks, and selects unused units for noise and scene depth.
+  It restores previous texture and sampler-object bindings after drawing and skips an exhausted
+  program with one warning. `RealSmoke.Tests/SmokeShaderTexturesTest.cs` covers selection,
+  changed assignments and exhaustion; the OpenGL calls still need in-game verification.
+  The shaders are registered by name from `SphereParticleSystem.LoadShader`, which is another
   C#-to-asset seam the compiler does not check — and, since the deletion above, the mod's most
   fragile engine coupling after the Harmony transpilers. A shader that fails to compile means no
   smoke at all.
@@ -271,7 +437,7 @@ a NAMES_WITHOUT_CODE entry in `.agents/tools/project_conventions.py`.
 
 ## Asphyxiation
 
-- **Players choking in smoke** — `RealSmoke/src/Gas/EntityBehaviorAsphyxiate.cs`, attached to the
+- **Players choking in smoke** — `RealSmoke/src/Shared/EntityBehaviorAsphyxiate.cs`, attached to the
   vanilla player entity by `RealSmoke/assets/realsmoke/patches/asphyxiation.json`. Tracks breath
   held, coughing and damage. The behavior is added unconditionally; whether it does anything is
   gated at runtime by `RealSmokeConfig.Instance.Asphyxiation`; its smoke total comes from the
@@ -281,23 +447,40 @@ a NAMES_WITHOUT_CODE entry in `.agents/tools/project_conventions.py`.
 
 Two unrelated things are both called configuration here, and confusing them is the easy mistake.
 
-- **Mod-wide settings, from a config file on disk** — four files under `RealSmoke/src/Config/`.
-  `RealSmoke/src/Config/RealSmokeConfig.cs` and
-  `RealSmoke/src/Config/RealSmokeClientConfig.cs` are the shapes — the knobs a player edits;
-  `RealSmoke/src/Config/ConfigManager.cs` and `RealSmoke/src/Config/ClientConfigManager.cs` load
-  them from disk, mirror them into world config so the client learns the server's values, and
-  save them back. The server config is authoritative for everything except
-  `ClientSmokeThickness`, which is the one setting a player may set for themselves.
-  `EnableParcelAuthority` is a default-off server-only conversion-branch switch for the first parcel
-  authority in-game validation. While active, it rejects mutable-shell queries, projects state before
-  the legacy entity save event, and uses entity despawn notifications rather than a reconciliation scan
-  to remove mapped parcels.
+- **Mod-wide settings, from a config file on disk** — server settings under `RealSmoke/src/Shared/Config/`
+  and the client preferences under `RealSmoke/src/Client/Config/`.
+  `RealSmoke/src/Shared/Config/RealSmokeConfig.cs` and
+  `RealSmoke/src/Client/Config/RealSmokeClientConfig.cs` are the shapes — the knobs a player edits;
+  `RealSmoke/src/Shared/Config/ConfigManager.cs` and `RealSmoke/src/Client/Config/ClientConfigManager.cs` load
+  them from disk, mirror the server's into world config so the client learns its values, and
+  save them back. Server and client each poll their own config file once per second, validate edits,
+  including the client-only `SquareSmokeParticles` toggle (off by default),
+  and keep the last valid settings when a read fails. Distance changes travel through parcel replication,
+  including when no parcels change; enabled changes use the same network channel. Temporary enable/disable
+  commands persist until the file changes. In-game config editors such as AutoConfigLib
+  mutate `RealSmokeConfig.Instance` in place, so the file poll may see no change; settings must be read
+  from the live instance rather than applied only when the poll reports one. `SmokeController` applies
+  `MaxSmokeParcels` every tick, and `ConfigManager.PublishIfChanged` mirrors the config to world config
+  and clients whenever the in-memory instance differs from what was last published, for that reason. The parcel store grows
+  when `MaxSmokeParcels` increases and immediately evicts its smallest parcels when the limit decreases. At the limit,
+  creating a parcel evicts the smallest ones rather than refusing, so emitters are never backed up.
+  `MaxBandwidthMegabitsPerSecond` bounds the upload all players' parcel records share; players in light
+  smoke get all of theirs and the remainder goes to those in heavy smoke, nearest first; 0 means no cap.
+  The server config is authoritative for everything except
+  the client-owned `ClientSmokeThickness` spawn-frequency setting and `SquareSmokeParticles`
+  appearance toggle. Keys a newer
+  version has dropped are ignored when an older config file is read.
 - **Per-block settings, from the JSON that attaches a behavior** —
-  `RealSmoke/src/Gas/Smoke/SmokeConfigTranslator.cs`. It compiles the `properties` block of a
-  patch into a reusable configurator, caching by config key so a thousand firepits share one
-  compiled config. `ReflectionHelper` in the same file is how a string like `"IsBurning"` or
+  `RealSmoke/src/Server/Emission/SmokeConfigTranslator.cs`. It compiles the `properties` block of a
+  patch into a reusable configurator, caching per compiled-config type by block code so a thousand
+  firepits share one compiled config and one block can carry both an emitter and a pump. It also
+  maps a block's temperature to its smoke temperature. `ReflectionHelper`, in
+  `RealSmoke/src/Shared/BlockStatePredicate.cs` because the client's wisps use it too, is how a string like `"IsBurning"` or
   `"CoolNow"` in JSON becomes a call against the vanilla block entity — which is why those
-  strings break on a game update with no compile error.
+  strings break on a game update with no compile error. Its getters compile once per block-entity type and
+  member into a typed delegate, so reading a lit state or temperature every emitter tick neither boxes nor
+  reflects. `BlockStatePredicate` in that file turns an
+  `isSmoking` or `isLit` name into the lit test both sides share, including the torch holder's, which lives in its block variant.
 - Despite the filename, `SmokeConfigTranslator.cs` also holds the gas pump's configuration types;
   it is the whole per-block config layer, not a smoke-only one.
 
@@ -326,8 +509,14 @@ Two unrelated things are both called configuration here, and confusing them is t
 -- **What the mod's own tests cover** — `RealSmoke.Tests/`, one file per area. They exercise only
   what runs without a world: `RealSmoke.Tests/SmokeContentValueTest.cs` covers
   the extracted content value type; parcel tests cover packed handles and authority, and spatial
-  indexing; `RealSmoke.Tests/SmokeParcelPersistenceTest.cs` covers versioned binary parcel persistence
-  and malformed-payload rejection; `RealSmoke.Tests/SmokeMotionTest.cs` and
+  indexing; `RealSmoke.Tests/SmokeParcelStoreBoundaryTest.cs` covers capacity eviction, stale handles,
+  swap-remove field preservation and stagnation anchors; `RealSmoke.Tests/SmokeParcelStagnationTest.cs` covers
+  when a parcel leaves its anchor and when it counts as stagnant; `RealSmoke.Tests/ConfigPollingTest.cs` covers live config edits,
+  invalid reads and publishing through the API; `RealSmoke.Tests/GlobalConfigCollection.cs` keeps every
+  test that replaces a global config instance out of parallel runs, and fails any that is not; `RealSmoke.Tests/SmokeParcelWireTest.cs` covers serialized
+  revision round trips, every record field and flag, non-finite values, record size and float-velocity
+  precision; `RealSmoke.Tests/SmokeConfigReflectionTest.cs` covers reflection lookups, lit predicates,
+  compiled-config cache reuse and the block-to-smoke temperature mapping; `RealSmoke.Tests/SmokeMotionTest.cs` and
   `RealSmoke.Tests/SmokeParcelOperationsTest.cs`, `RealSmoke.Tests/SmokeParcelCommandsTest.cs`,
   `RealSmoke.Tests/SmokeParcelLifecycleTest.cs`, `RealSmoke.Tests/SmokeParcelInteractionTest.cs` and
   `RealSmoke.Tests/SmokeParcelDissipationTest.cs` cover
@@ -335,21 +524,24 @@ Two unrelated things are both called configuration here, and confusing them is t
   `RealSmoke.Tests/FixedStepAccumulatorTest.cs` covers fixed-step
   catch-up and dropped-time accounting; `RealSmoke.Tests/SmokePerformanceRecorderTest.cs` covers
   bounded capture, markers and post-capture percentile summaries;
-  `RealSmoke.Tests/SmokePerformanceBaselineAccumulatorTest.cs` covers entity-tick timing aggregation,
+  `RealSmoke.Tests/SmokePerformanceBaselineAccumulatorTest.cs` covers smoke-work timing aggregation,
   reset behavior, timestamp errors and saturation; `RealSmoke.Tests/GasUtilsTest.cs` covers which side of a block gas enters
   through and the drag curve; `RealSmoke.Tests/UnburntContentTest.cs` covers the vented-fuel
   formula; `RealSmoke.Tests/SphereParticlesTest.cs` covers the puff mesh being a closed, outward-facing sphere, the per-instance buffer
   layout, the pool sizing and the spin arithmetic; `RealSmoke.Tests/SphereParticleOcclusionTest.cs`
-  covers the neighbour-cell bit assignment being a bijection, the mask surviving the float it is
+  covers the neighbor-cell bit assignment being a bijection, the mask surviving the float it is
   carried to the shader in, and partial blocks such as slabs and fences never clipping;
   `RealSmoke.Tests/SphereParticleDepthTest.cs`
   covers reading the depth planes out of a projection matrix, including the corrupt and infinite
   cases; `RealSmoke.Tests/SphereParticleSeedTest.cs` covers the per-particle noise seed staying in
   range and spreading across the field; `RealSmoke.Tests/SphereParticleImmersionTest.cs` covers
-  reading the eye back out of a view matrix and rationing the full-screen fog layers, including the
-  zero-radius and NaN cases that would otherwise reach the shader as a cutoff; and `RealSmoke.Tests/SphereSmokeParticlesTest.cs`
-  covers the appearance layer — flavour mixing, colour, the size and opacity curves, and the
-  per-puff variance; and `RealSmoke.Tests/ShaderSourceTest.cs` holds the shader assets to ASCII,
+  reading the eye back out of a view matrix, measuring the smoke at it and gathering faded puffs,
+  including the capacity, zero-radius, transparent and NaN cases; `RealSmoke.Tests/SmokeImmersionFogTest.cs` covers the
+  fade in, the fade out, flicker, nonsensical frame times, lighting in darkness, the noise origin
+  far from the world origin and the distance past which immersion hides puffs; and `RealSmoke.Tests/SphereSmokeParticlesTest.cs`
+  covers the appearance layer — condensation, color, matter conserved across count, size,
+  dilution and evaporation, visibility-based life, and the per-puff variance; and `RealSmoke.Tests/ShaderSourceTest.cs` holds the shader assets to ASCII
+  and checks that each shader's locally declared uniforms are bound by its renderer,
   because the engine measures a shader's length in characters while sending it as UTF-8, so one
   accented letter or em-dash in a comment silently truncates the end of the file and the whole
   program fails to compile against a line that is perfectly correct. Between them that is everything of the rendering path that runs without a GL

@@ -10,3 +10,4 @@ Directory.Build.props
 vs_1_22_decompiled
 bench/results/*
 !bench/results/.gitkeep
+.editorconfig
