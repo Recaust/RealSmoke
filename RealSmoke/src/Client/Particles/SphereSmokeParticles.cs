@@ -45,10 +45,10 @@ public static class SphereSmokeParticles
 
     private const float SpawnIntervalSeconds = 0.8f;
     private const float BaseDriftSpread = 0.3f;
-    private const float DriftSpreadPerThickness = 0.03f;
+    private const float DriftSpreadPerPuff = 0.06f;
     private const float RollReferenceTilt = 0.5f;
-    private const float MinimumRollMultiplier = 0.5f;
-    private const float RollMultiplier = 1f;
+    private const float RollMultiplier = 0.5f;
+    private const float RollMultiplierVariance = 0.1f;
     private const float Bounciness = 0.25f;
     private const float RadiusVarianceShare = 0.25f;
     private const float LifeVarianceShare = 0.25f;
@@ -107,7 +107,7 @@ public static class SphereSmokeParticles
 
         float plumeRadius = PlumeRadius(replica.SourceBlockHeight, replica.HighestBlockHeightReached, confinement);
         float startRadius = WispRadius(appearance, plumeRadius);
-        int count = SphereCountFor(appearance, plumeRadius, startRadius);
+        int count = SphereCountFor(appearance, startRadius);
         float persistentDepth = DepthPerSphere(appearance.PersistentMatter, count, startRadius);
         float steamDepth = DepthPerSphere(appearance.SteamMatter, count, startRadius);
         float growthRate = (StillAirGrowth + GrowthPerBlockRisen * Math.Abs(velocityY)) * confinement;
@@ -155,9 +155,9 @@ public static class SphereSmokeParticles
         };
     }
 
-    public static SphereParticleSpawn CreateSpawn(in SpherePuffPlan plan, Random random, int smokeThickness)
+    public static SphereParticleSpawn CreateSpawn(in SpherePuffPlan plan, Random random)
     {
-        float driftSpread = BaseDriftSpread + DriftSpreadPerThickness * smokeThickness;
+        float driftSpread = BaseDriftSpread + DriftSpreadPerPuff * Math.Clamp(plan.Count, 1, MaximumSpheresPerTick);
         float radius = Math.Clamp(Vary(plan.StartRadius, plan.StartRadius * RadiusVarianceShare, random.NextDouble()),
             SphereParticleMotion.SmallestVisibleRadius, SphereParticleMotion.MaximumRadius);
         float lifeLength = Math.Clamp(plan.LifeLength * (1f - LifeVarianceShare * (float)random.NextDouble()),
@@ -170,7 +170,7 @@ public static class SphereSmokeParticles
             RollAxisX = (float)(random.NextDouble() - 0.5) * RollReferenceTilt,
             RollAxisY = 1f,
             RollAxisZ = (float)(random.NextDouble() - 0.5) * RollReferenceTilt,
-            RollMultiplier = RollMultiplier * (MinimumRollMultiplier + (float)random.NextDouble()),
+            RollMultiplier = Vary(RollMultiplier, RollMultiplierVariance, random.NextDouble()),
             Radius = radius,
             GrowthRate = plan.GrowthRate,
             PersistentDepth = SphereParticleMotion.ConservedDepth(plan.PersistentDepth, plan.StartRadius, radius),
@@ -244,11 +244,9 @@ public static class SphereSmokeParticles
 
     // Count follows from volume and size, then drops wherever that would share the matter out so
     // thinly that each puff is too faint to earn its place in the pool.
-    private static int SphereCountFor(in SmokeParcelAppearance appearance, float plumeRadius, float startRadius)
+    private static int SphereCountFor(in SmokeParcelAppearance appearance, float startRadius)
     {
         float matter = appearance.PersistentMatter + appearance.SteamMatter;
-        if (!(DepthPerSphere(matter, 1, plumeRadius) >= InvisibleDepth)) return 0;
-
         float sphereVolume = 4f / 3f * MathF.PI * startRadius * startRadius * startRadius;
         float byVolume = MathF.Round(PuffFillShare * appearance.Volume / sphereVolume);
         float byVisibility = MathF.Floor(DepthPerSphere(matter, 1, startRadius) / FaintestPuffDepth);

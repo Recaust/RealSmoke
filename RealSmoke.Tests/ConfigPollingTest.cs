@@ -17,6 +17,30 @@ public class ConfigPollingTest
         protected override object Invoke(MethodInfo method, object[] arguments) => InvokeMethod(method, arguments);
     }
 
+    [Theory]
+    [InlineData("FollowingTransportResponseSeconds")]
+    [InlineData("FollowingDriftDecaySeconds")]
+    [InlineData("FollowingMinimumSlackBlocks")]
+    [InlineData("FollowingCorrectionResponseSeconds")]
+    [InlineData("FollowingMaximumCorrectionSpeed")]
+    [InlineData("FollowingMaximumExcessSeparationBlocks")]
+    public void Obsolete_following_settings_are_ignored_and_not_saved(string setting)
+    {
+        RealSmokeClientConfig previous = RealSmokeClientConfig.Instance;
+        try
+        {
+            RealSmokeClientConfig.Instance = new RealSmokeClientConfig();
+            RealSmokeClientConfig loaded = JsonConvert.DeserializeObject<RealSmokeClientConfig>(
+                "{\"" + setting + "\":-1}");
+            Assert.False(ClientConfigManager.ApplyPolledConfig(loaded));
+            Assert.DoesNotContain(setting, JsonConvert.SerializeObject(loaded));
+        }
+        finally
+        {
+            RealSmokeClientConfig.Instance = previous;
+        }
+    }
+
     [Fact]
     public void Smoke_distance_endpoints_are_accepted_and_values_beyond_them_rejected()
     {
@@ -201,6 +225,31 @@ public class ConfigPollingTest
             Assert.Same(squareConfig, RealSmokeClientConfig.Instance);
             Assert.True(ClientConfigManager.ApplyPolledConfig(new RealSmokeClientConfig()));
             Assert.False(ClientConfigManager.ApplyPolledConfig(new RealSmokeClientConfig()));
+        }
+        finally
+        {
+            RealSmokeClientConfig.Instance = previous;
+        }
+    }
+
+    [Fact]
+    public void Client_poll_ignores_obsolete_sphere_tuning_but_keeps_particle_preferences()
+    {
+        RealSmokeClientConfig previous = RealSmokeClientConfig.Instance;
+        try
+        {
+            RealSmokeClientConfig.Instance = new RealSmokeClientConfig();
+            RealSmokeClientConfig edited = JsonConvert.DeserializeObject<RealSmokeClientConfig>(
+                "{\"ClientSmokeThickness\":10,\"SquareSmokeParticles\":true,\"SphereShapeFrequency\":0.507}");
+            Assert.True(ClientConfigManager.ApplyPolledConfig(edited));
+            Assert.Equal(10, RealSmokeClientConfig.Instance.ClientSmokeThickness);
+            Assert.True(RealSmokeClientConfig.Instance.SquareSmokeParticles);
+            RealSmokeClientConfig obsoleteEdit = JsonConvert.DeserializeObject<RealSmokeClientConfig>(
+                "{\"ClientSmokeThickness\":10,\"SquareSmokeParticles\":true,\"SphereShapeFrequency\":-1}");
+            Assert.False(ClientConfigManager.ApplyPolledConfig(obsoleteEdit));
+            Assert.Same(edited, RealSmokeClientConfig.Instance);
+            Assert.DoesNotContain("SphereShapeFrequency", JsonConvert.SerializeObject(edited));
+            Assert.True(ClientConfigManager.ApplyPolledConfig(new RealSmokeClientConfig()));
         }
         finally
         {

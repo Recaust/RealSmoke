@@ -31,20 +31,26 @@ public sealed class SmokeImmersionFog
 
     // Ports applyLightWithoutPointLight in fogandlight.vsh, which lights the puffs; light is
     // IBlockAccessor.GetLightRGBs' block rgb with sunlight in W.
-    public static Vec3f LightAtEye(Vec3f ambient, Vec4f light)
+    public static Vec3f LightAtEye(Vec3f ambient, Vec4f light, Vec3f output = null)
     {
-        Vec3f sun = ambient * Math.Max(SmallestSunlight, light.W);
-        Vec3f block = new Vec3f(light.X, light.Y, light.Z);
-        float sunBrightness = Brightness(sun);
-        float blockBrightness = Brightness(block);
-        float mixWeight = SunlightInfluence * sunBrightness + blockBrightness;
-        if (!(mixWeight > 0f)) return new Vec3f();
+        output ??= new Vec3f();
+        float sunlight = Math.Max(SmallestSunlight, light.W);
+        float sunX = ambient.X * sunlight, sunY = ambient.Y * sunlight, sunZ = ambient.Z * sunlight;
+        float sunBrightness = (sunX + sunY + sunZ) / 3f;
+        float blockBrightness = (light.X + light.Y + light.Z) / 3f;
+        float sunWeight = SunlightInfluence * sunBrightness;
+        float mixWeight = sunWeight + blockBrightness;
+        if (!(mixWeight > 0f)) return output.Set(0, 0, 0);
 
-        Vec3f mixed = (sun * (SunlightInfluence * sunBrightness) + block * blockBrightness) * (1f / mixWeight);
-        float mixedBrightness = Brightness(mixed);
-        if (!(mixedBrightness > 0f)) return new Vec3f();
+        float inverseWeight = 1f / mixWeight;
+        float mixedX = (sunX * sunWeight + light.X * blockBrightness) * inverseWeight;
+        float mixedY = (sunY * sunWeight + light.Y * blockBrightness) * inverseWeight;
+        float mixedZ = (sunZ * sunWeight + light.Z * blockBrightness) * inverseWeight;
+        float mixedBrightness = (mixedX + mixedY + mixedZ) / 3f;
+        if (!(mixedBrightness > 0f)) return output.Set(0, 0, 0);
 
-        return mixed * (Math.Max(sunBrightness, blockBrightness) / mixedBrightness);
+        float brightnessScale = Math.Max(sunBrightness, blockBrightness) / mixedBrightness;
+        return output.Set(mixedX * brightnessScale, mixedY * brightnessScale, mixedZ * brightnessScale);
     }
 
     public static float PuffsHiddenBeyondBlocks(float level)
@@ -75,6 +81,4 @@ public sealed class SmokeImmersionFog
             ? Math.Min(target, Level + frameSeconds / FadeInSeconds)
             : Math.Max(target, Level - frameSeconds / FadeOutSeconds);
     }
-
-    private static float Brightness(Vec3f color) => (color.X + color.Y + color.Z) / 3f;
 }

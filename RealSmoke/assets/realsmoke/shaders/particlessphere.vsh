@@ -38,6 +38,7 @@ out vec3 puffPointInWorld;
 out vec3 puffPointInView;
 flat out vec4 puffCenterAndRadiusInView;
 flat out vec3 puffCellOrigin;
+flat out vec3 worldUpInPuff;
 flat out int occlusionMask;
 flat out float cameraProximityFade;
 
@@ -101,6 +102,7 @@ void drawPuffSurface(int puffFlags, vec3 camera)
 	// Both the ray and the surface point are carried in the puff's own frame, where the sphere is
 	// the unit sphere and the noise field is fixed.
 	puffSurface = normalize(vertexPosition);
+	worldUpInPuff = transpose(tumble) * vec3(0.0, 1.0, 0.0);
 	puffRay = transpose(tumble) * normalize(worldPos.xyz - camera);
 	puffPointInWorld = worldPos.xyz;
 
@@ -119,6 +121,7 @@ void drawPuffSurface(int puffFlags, vec3 camera)
 void drawNothing()
 {
 	puffSurface = vec3(0.0);
+	worldUpInPuff = vec3(0.0, 1.0, 0.0);
 	puffRay = vec3(0.0);
 	puffPointInWorld = vec3(0.0);
 	puffPointInView = vec3(0.0);

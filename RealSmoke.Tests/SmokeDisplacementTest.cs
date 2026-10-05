@@ -337,6 +337,31 @@ public class SmokeDisplacementTest
         AssertPosition((0.7, 1 - LayerRestingDepth, 0.5), moved);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void Buoyant_settling_does_not_double_surface_clearance(int buoyancySign)
+    {
+        FakeWorld world = new FakeWorld().Solid(0, buoyancySign, 0);
+        double height = buoyancySign > 0 ? 1 - Clearance / 2 : Clearance / 2;
+        SmokeParcelState state = Parcel((0.5, height, 0.5), (0, 0, 0));
+        SmokeParcelState clearanceOnly = world.Advance(state, buoyancySign: 0);
+        SmokeParcelState settled = world.Advance(state, buoyancySign: buoyancySign);
+
+        Assert.Equal(clearanceOnly.Position.Y, settled.Position.Y, 6);
+        Assert.Equal(0, settled.Velocity.Y);
+    }
+
+    [Fact]
+    public void Deep_layer_settling_does_not_overshoot_when_surface_clearance_also_applies()
+    {
+        SmokeParcelState state = Parcel((0.5, 1 - Clearance / 2, 0.5), (0, 0, 0));
+        SmokeParcelState settled = new FakeWorld().Solid(0, 1, 0).Advance(state,
+            deltaTime: 1, restingDepth: LayerRestingDepth);
+
+        AssertPosition((0.5, 1 - LayerRestingDepth, 0.5), settled);
+    }
+
     [Fact]
     public void Smoke_above_its_resting_depth_settles_back_down_to_it()
     {

@@ -64,7 +64,11 @@ public static class SmokeDisplacement
 
         store.SetVelocity(denseIndex, (x - startX + held.X) / deltaTime, (y - startY + held.Y) / deltaTime,
             (z - startZ + held.Z) / deltaTime);
-        TravelThroughOpenFaces(ref x, ref y, ref z, easeX + detour.X, easeY + settleY + detour.Y, easeZ + detour.Z, startField,
+        // Layer settling and surface clearance can target the same gap; adding them doubles the correction.
+        double clearanceY = easeY * settleY > 0
+            ? Math.CopySign(Math.Max(Math.Abs(easeY), Math.Abs(settleY)), settleY)
+            : easeY + settleY;
+        TravelThroughOpenFaces(ref x, ref y, ref z, easeX + detour.X, clearanceY + detour.Y, easeZ + detour.Z, startField,
             fieldAt);
         PushOutOfCollisionBoxes(ref x, ref y, ref z, startField, fieldAt);
         store.SetPosition(denseIndex, x, y, z);

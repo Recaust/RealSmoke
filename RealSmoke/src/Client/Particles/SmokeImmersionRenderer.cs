@@ -22,6 +22,8 @@ public sealed class SmokeImmersionRenderer : IRenderer
     private readonly SphereParticleImmersion.FadedPuffs fadedPuffs;
     private readonly SmokeNoiseTexture noiseTexture;
     private readonly MeshRef screenQuad;
+    private readonly Vec3f noiseOrigin = new Vec3f();
+    private readonly Vec3f lightAtEye = new Vec3f();
     private readonly BlockPos eyeBlock = new BlockPos(0);
     private readonly float[] inverseProjection = new float[MatrixLength];
     private readonly float[] inverseView = new float[MatrixLength];
@@ -101,10 +103,11 @@ public sealed class SmokeImmersionRenderer : IRenderer
         shader.UniformMatrix("inverseView", inverseView);
 
         float worldPeriod = SmokeNoiseVolume.CellsPerSide / NoiseScale;
-        shader.Uniform("noiseOrigin", new Vec3f(
+        noiseOrigin.Set(
             SmokeImmersionFog.NoiseOrigin(eye.X, worldPeriod),
             SmokeImmersionFog.NoiseOrigin(eye.Y, worldPeriod),
-            SmokeImmersionFog.NoiseOrigin(eye.Z, worldPeriod)));
+            SmokeImmersionFog.NoiseOrigin(eye.Z, worldPeriod));
+        shader.Uniform("noiseOrigin", noiseOrigin);
         shader.Uniform("noiseScale", NoiseScale);
     }
 
@@ -112,7 +115,7 @@ public sealed class SmokeImmersionRenderer : IRenderer
     {
         eyeBlock.Set((int)Math.Floor(eye.X), (int)Math.Floor(eye.Y), (int)Math.Floor(eye.Z));
         shader.Uniform("lightAtEye", SmokeImmersionFog.LightAtEye(capi.Ambient.BlendedAmbientColor,
-            capi.World.BlockAccessor.GetLightRGBs(eyeBlock)));
+            capi.World.BlockAccessor.GetLightRGBs(eyeBlock), lightAtEye));
 
         shader.Uniform("fadedPuffCount", fadedPuffs.Count);
         shader.Uniforms4("fadedSpheres", fadedPuffs.Count, fadedPuffs.Spheres);

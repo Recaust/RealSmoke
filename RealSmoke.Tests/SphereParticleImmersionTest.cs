@@ -11,6 +11,23 @@ public class SphereParticleImmersionTest
     private const float Radius = Diameter / 2f;
 
     [Fact]
+    public void Reusing_camera_storage_allocates_nothing_and_invalid_views_clear_it()
+    {
+        Vec3f eye = new Vec3f(3.5f, -1.25f, 7f);
+        float[] view = ViewMatrixFrom(eye, MathF.PI / 3f);
+        Vec3f output = new Vec3f();
+        for (int index = 0; index < 100; index++) SphereParticleImmersion.CameraPosition(view, output);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++) SphereParticleImmersion.CameraPosition(view, output);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(eye.X, output.X, Tolerance);
+        Assert.Equal(eye.Y, output.Y, Tolerance);
+        Assert.Equal(eye.Z, output.Z, Tolerance);
+        Assert.Same(output, SphereParticleImmersion.CameraPosition(null, output));
+        Assert.Equal(0f, output.Length());
+    }
+
+    [Fact]
     public void The_eye_a_view_matrix_was_built_around_is_the_eye_read_back_out_of_it()
     {
         Vec3f eye = new Vec3f(3.5f, -1.25f, 7f);

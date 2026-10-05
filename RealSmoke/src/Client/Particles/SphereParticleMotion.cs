@@ -1,5 +1,4 @@
 using System;
-using Vintagestory.API.MathTools;
 
 namespace RealSmoke;
 
@@ -7,7 +6,7 @@ public static class SphereParticleMotion
 {
     public const float FullByte = byte.MaxValue;
     public const float MaximumOpacity = FullByte;
-    public const float MaximumRadius = 1.6f;
+    public const float MaximumRadius = 2f;
     public const float SmallestVisibleRadius = 0.02f;
 
     // Cuboidd's push-out refuses to act on a box already overlapping a block, so a puff whose box
@@ -16,12 +15,11 @@ public static class SphereParticleMotion
     public const float CollisionSize = 0.02f;
 
     private const float IdleRollSpeed = 0.05f;
+    private const float MaximumRollRadiansPerSecond = 1f;
     private const float FadeInShare = 0.2f;
     private const float FadeOutShare = 0.2f;
     private const float MaximumOpticalDepth = 1e6f;
     internal const float RoundingOffset = 0.5f;
-    private static readonly Vec3f UpAxis = new Vec3f(0, 1, 0);
-    private static readonly Vec3f SideAxis = new Vec3f(1, 0, 0);
 
     // The golden ratio's fractional part is the classic low-discrepancy step: successive spawns
     // land as far from each other in the noise field as a sequence can put them, so a puff of
@@ -144,35 +142,9 @@ public static class SphereParticleMotion
         if (!float.IsFinite(dt) || dt < 0) dt = 0;
         if (!float.IsFinite(radius) || radius <= 0) radius = SmallestVisibleRadius;
 
-        return AdvanceSpin(angle, rollMultiplier * (travelDistance / radius + IdleRollSpeed * dt), 1f);
-    }
-
-    public static Vec3f RollAxis(Vec3f travel, Vec3f reference, Vec3f output)
-    {
-        float x = reference.Y * travel.Z - reference.Z * travel.Y;
-        float y = reference.Z * travel.X - reference.X * travel.Z;
-        float z = reference.X * travel.Y - reference.Y * travel.X;
-        float length = MathF.Sqrt(x * x + y * y + z * z);
-
-        if (!float.IsFinite(length) || length <= float.Epsilon)
-        {
-            Vec3f fallback = float.IsFinite(travel.X) && float.IsFinite(travel.Y) && float.IsFinite(travel.Z)
-                && MathF.Abs(travel.Y) > MathF.Abs(travel.X) + MathF.Abs(travel.Z)
-                ? SideAxis : UpAxis;
-            x = fallback.Y * travel.Z - fallback.Z * travel.Y;
-            y = fallback.Z * travel.X - fallback.X * travel.Z;
-            z = fallback.X * travel.Y - fallback.Y * travel.X;
-            length = MathF.Sqrt(x * x + y * y + z * z);
-        }
-
-        if (!float.IsFinite(length) || length <= float.Epsilon)
-        {
-            output.Set(UpAxis);
-            return output;
-        }
-
-        output.Set(x / length, y / length, z / length);
-        return output;
+        double wantedAngle = rollMultiplier * (travelDistance / (double)radius + IdleRollSpeed * dt);
+        double maximumAngle = MaximumRollRadiansPerSecond * (double)dt;
+        return AdvanceSpin(angle, (float)Math.Clamp(wantedAngle, -maximumAngle, maximumAngle), 1f);
     }
 
     public static float NoiseSeedFor(long spawnOrdinal)

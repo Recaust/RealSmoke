@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using RealSmoke.Config;
+using RealSmoke.Smoke.Simulation;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
@@ -11,6 +12,14 @@ namespace RealSmoke;
 
 public struct SphereParticleSpawn
 {
+    public bool HasSource;
+    public SmokeParcelHandle SourceHandle;
+    public double SourcePositionX;
+    public double SourcePositionY;
+    public double SourcePositionZ;
+    public float LocalDriftX;
+    public float LocalDriftY;
+    public float LocalDriftZ;
     public double PositionX;
     public double PositionY;
     public double PositionZ;
@@ -67,6 +76,9 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private ParticlePhysics particlePhysics;
     private MeshRef sphereModel;
     private SmokeNoiseTexture noiseTexture;
+    private readonly Vec2f frameSize = new Vec2f();
+    private readonly Vec3f renderOriginInBlock = new Vec3f();
+    private readonly Vec3f immersionCameraPosition = new Vec3f();
     private readonly SmokeImmersionFog immersionFog = new SmokeImmersionFog();
     private readonly SphereParticleImmersion.FadedPuffs fadedPuffs = new SphereParticleImmersion.FadedPuffs();
     private SmokeImmersionRenderer immersionRenderer;
@@ -83,6 +95,9 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private int advanceCount;
 
     private readonly ConcurrentQueue<SphereParticleSpawn> pendingSpawns = new ConcurrentQueue<SphereParticleSpawn>();
+    private readonly SphereParcelSnapshot.Exchange parcelSnapshots = new();
+    private float parcelSnapshotAge;
+    private int followingUpdateGroup;
     private readonly Stack<SphereParticle> recycledParticles = new Stack<SphereParticle>();
     private readonly BlockPos spawnSiteBlockPosition = new BlockPos(0);
     private readonly SphereSpawnSites spawnSites = new SphereSpawnSites();
@@ -147,6 +162,8 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         pendingSpawns.Enqueue(request);
         return true;
     }
+
+    public void PublishParcels(IReadOnlyList<SmokeParcelReplica> replicas) => parcelSnapshots.Publish(replicas);
 
     public SphereSpawnSites MeasureSpawnSites(Vec3d parcelPosition, float largestRadius)
     {
@@ -244,7 +261,9 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         sphereShader.Uniform("fogDensityIn", capi.Ambient.BlendedFogDensity);
         sphereShader.UniformMatrix("projectionMatrix", capi.Render.CurrentProjectionMatrix);
         sphereShader.UniformMatrix("modelViewMatrix", capi.Render.CurrentModelviewMatrix);
-        sphereShader.Uniform("frameSize", new Vec2f(primary.Width, primary.Height));
+        frameSize.X = primary.Width;
+        frameSize.Y = primary.Height;
+        sphereShader.Uniform("frameSize", frameSize);
         sphereShader.Uniform("softDepthRange", SoftDepthRangeBlocks);
         sphereShader.Uniform("invisibleWithinRadii", SphereParticleImmersion.InvisibleWithinRadii);
         sphereShader.Uniform("fullyVisibleBeyondRadii", SphereParticleImmersion.FullyVisibleBeyondRadii);
@@ -253,10 +272,11 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         // Instance positions are measured from the camera, which sits at no particular place inside
         // its block, so the shader cannot find a block boundary by rounding one. Every instance
         // shares the same origin, so the fraction it lost travels as a uniform rather than per puff.
-        sphereShader.Uniform("renderOriginInBlock", new Vec3f(
+        renderOriginInBlock.Set(
             SphereParticleOcclusion.OffsetWithinBlock(cameraPos.X),
             SphereParticleOcclusion.OffsetWithinBlock(cameraPos.Y),
-            SphereParticleOcclusion.OffsetWithinBlock(cameraPos.Z)));
+            SphereParticleOcclusion.OffsetWithinBlock(cameraPos.Z));
+        sphereShader.Uniform("renderOriginInBlock", renderOriginInBlock);
         BindDepthPlanes();
         if (shaderTextures.TryBind(noiseTexture, primary.DepthTextureId))
         {
@@ -279,7 +299,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private void MeasureSmokeAtEye(float dt)
     {
         float thicknessAtEye = SphereParticleImmersion.Measure(drawnInstanceFloats, drawnInstanceBytes, quantityDrawn,
-            SphereParticleImmersion.CameraPosition(capi.Render.CameraMatrixOriginf), fadedPuffs);
+            SphereParticleImmersion.CameraPosition(capi.Render.CameraMatrixOriginf, immersionCameraPosition), fadedPuffs);
 
         immersionFog.Advance(thicknessAtEye, dt);
     }
@@ -403,6 +423,9 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         Vec3d bufferCameraPos = bufferCameraPositions[writePosition].Set(cameraPos);
 
         float stepTime = Math.Max(particlePhysics.PhysicsTickTime, dt);
+        SphereParticleFollowStep followStep = new SphereParticleFollowStep(stepTime, followingUpdateGroup);
+        if (parcelSnapshots.Consume()) parcelSnapshotAge = 0;
+        SphereParcelSnapshot simulationParcels = parcelSnapshots.Current;
         int floatCursor = 0, byteCursor = 0, flagCursor = 0;
         int written = 0;
 
@@ -413,7 +436,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
             double previousY = particle.Position.Y;
             double previousZ = particle.Position.Z;
 
-            particle.TickNow(stepTime, stepTime, capi, particlePhysics);
+            particle.TickFollowing(followStep, simulationParcels, parcelSnapshotAge, capi, particlePhysics);
 
             if (!particle.Alive)
             {
@@ -435,6 +458,8 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         buffer.CustomFloats.Count = floatCursor;
         buffer.CustomBytes.Count = byteCursor;
         buffer.VerticesCount = written;
+        parcelSnapshotAge = Math.Min(float.MaxValue, parcelSnapshotAge + stepTime);
+        followingUpdateGroup = (followingUpdateGroup + 1) % SphereParticleFollowStep.UpdateGroupCount;
 
         bufferTickTimes[writePosition] = Math.Min(stepTime, MaximumCatchUpSeconds);
         writePosition = (writePosition + 1) % updateBuffers.Length;
@@ -453,8 +478,8 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
             particle.Reset(request.PositionX, request.PositionY, request.PositionZ,
                 request.VelocityX, request.VelocityY, request.VelocityZ, request.Radius, request.LifeLength);
+            particle.Following = new SphereParticleFollowing(request, spawnOrdinal);
             particle.SpinAxis.Set(request.RollAxisX, request.RollAxisY, request.RollAxisZ);
-            particle.RollReferenceAxis.Set(request.RollAxisX, request.RollAxisY, request.RollAxisZ);
             particle.RollMultiplier = request.RollMultiplier;
             particle.GrowthRate = request.GrowthRate;
             particle.PersistentDepth = request.PersistentDepth;

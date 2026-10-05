@@ -77,15 +77,16 @@ public static class SphereParticleImmersion
     // Instance positions are measured from the player, whose displacement from the camera lives
     // inside the view matrix, so the eye is read back out of it as cameraPosition() in
     // particlessphere.vsh does. No scale is involved, so the rotation's transpose inverts it.
-    public static Vec3f CameraPosition(float[] viewMatrix)
+    public static Vec3f CameraPosition(float[] viewMatrix, Vec3f output = null)
     {
-        if (viewMatrix == null || viewMatrix.Length < ViewMatrixLength) return new Vec3f();
+        output ??= new Vec3f();
+        if (viewMatrix == null || viewMatrix.Length < ViewMatrixLength) return output.Set(0, 0, 0);
 
         float alongRight = viewMatrix[TranslationColumn];
         float alongUp = viewMatrix[TranslationColumn + 1];
         float alongForward = viewMatrix[TranslationColumn + 2];
 
-        return new Vec3f(
+        return output.Set(
             -ProjectedOnColumn(viewMatrix, RightColumn, alongRight, alongUp, alongForward),
             -ProjectedOnColumn(viewMatrix, UpColumn, alongRight, alongUp, alongForward),
             -ProjectedOnColumn(viewMatrix, ForwardColumn, alongRight, alongUp, alongForward));

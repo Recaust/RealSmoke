@@ -11,6 +11,24 @@ public class SmokeImmersionFogTest
     private const float NoisePeriod = 16f;
 
     [Fact]
+    public void Reusing_eye_light_storage_allocates_nothing_and_clears_previous_light()
+    {
+        Vec3f ambient = new Vec3f(1, 0.8f, 0.6f);
+        Vec4f light = new Vec4f(0.9f, 0.5f, 0.1f, 0.4f);
+        Vec3f output = new Vec3f();
+        Vec3f expected = SmokeImmersionFog.LightAtEye(ambient, light);
+        for (int index = 0; index < 100; index++) SmokeImmersionFog.LightAtEye(ambient, light, output);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 100; index++) SmokeImmersionFog.LightAtEye(ambient, light, output);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(expected.X, output.X);
+        Assert.Equal(expected.Y, output.Y);
+        Assert.Equal(expected.Z, output.Z);
+        Assert.Same(output, SmokeImmersionFog.LightAtEye(new Vec3f(), new Vec4f(), output));
+        Assert.Equal(0f, output.Length());
+    }
+
+    [Fact]
     public void Stepping_into_smoke_thickens_the_fog_over_a_moment_rather_than_in_one_frame()
     {
         SmokeImmersionFog fog = new SmokeImmersionFog();

@@ -272,10 +272,10 @@ public class SpherePuffPlanTest
     }
 
     [Fact]
-    public void A_parcel_with_nothing_visible_in_it_spawns_no_puffs()
+    public void Even_a_parcel_with_nothing_visible_in_it_plans_one_puff()
     {
-        Assert.Equal(0, SmokeParcels.Plan(SmokeParcels.Parcel(amount: 0f)).Count);
-        Assert.Equal(0, SmokeParcels.Plan(SmokeParcels.Parcel(temperature: 150f, carbon: 0f, moisture: 1f, unburnt: 0f)).Count);
+        Assert.Equal(1, SmokeParcels.Plan(SmokeParcels.Parcel(amount: 0f)).Count);
+        Assert.Equal(1, SmokeParcels.Plan(SmokeParcels.Parcel(temperature: 150f, carbon: 0f, moisture: 1f, unburnt: 0f)).Count);
     }
 
     [Fact]
@@ -304,9 +304,9 @@ public class SpherePuffPlanTest
     }
 
     [Fact]
-    public void Smoke_too_thin_to_see_even_as_a_wisp_spawns_nothing()
+    public void Smoke_too_thin_to_see_even_as_a_wisp_still_plans_one_puff()
     {
-        Assert.Equal(0, SmokeParcels.Plan(SmokeParcels.Parcel(amount: 0.05f, carbon: 0.01f, moisture: 0f, unburnt: 0f)).Count);
+        Assert.Equal(1, SmokeParcels.Plan(SmokeParcels.Parcel(amount: 0.05f, carbon: 0.01f, moisture: 0f, unburnt: 0f)).Count);
     }
 
     [Fact]
@@ -314,7 +314,7 @@ public class SpherePuffPlanTest
     {
         SpherePuffPlan plan = SmokeParcels.Plan(SmokeParcels.Parcel(amount: 1e9f, temperature: 900f));
 
-        Assert.InRange(plan.Count, 0, SphereSmokeParticles.MaximumSpheresPerTick);
+        Assert.InRange(plan.Count, 1, SphereSmokeParticles.MaximumSpheresPerTick);
     }
 
     [Fact]
@@ -356,7 +356,7 @@ public class SpherePuffPlanTest
 
     private static void AssertDrawable(SpherePuffPlan plan)
     {
-        Assert.InRange(plan.Count, 0, SphereSmokeParticles.MaximumSpheresPerTick);
+        Assert.InRange(plan.Count, 1, SphereSmokeParticles.MaximumSpheresPerTick);
         Assert.InRange(plan.StartRadius, SphereParticleMotion.SmallestVisibleRadius, SphereParticleMotion.MaximumRadius);
         Assert.True(float.IsFinite(plan.PersistentDepth) && plan.PersistentDepth >= 0f);
         Assert.True(float.IsFinite(plan.SteamDepth) && plan.SteamDepth >= 0f);
@@ -527,8 +527,6 @@ public class SphereDilutionTest
 
 public class SmokeSphereSpawnTest
 {
-    private const int SmokeThickness = 5;
-
     private static SpherePuffPlan Plan() => SmokeParcels.Plan(SmokeParcels.Parcel(temperature: 200f));
 
     [Fact]
@@ -536,8 +534,8 @@ public class SmokeSphereSpawnTest
     {
         SpherePuffPlan plan = Plan();
         Random random = new Random(7);
-        SphereParticleSpawn first = SphereSmokeParticles.CreateSpawn(plan, random, SmokeThickness);
-        SphereParticleSpawn second = SphereSmokeParticles.CreateSpawn(plan, random, SmokeThickness);
+        SphereParticleSpawn first = SphereSmokeParticles.CreateSpawn(plan, random);
+        SphereParticleSpawn second = SphereSmokeParticles.CreateSpawn(plan, random);
 
         Assert.NotEqual(first.Radius, second.Radius);
         Assert.NotEqual(first.LifeLength, second.LifeLength);
@@ -550,8 +548,8 @@ public class SmokeSphereSpawnTest
     {
         SpherePuffPlan plan = Plan();
         Random random = new Random(7);
-        SphereParticleSpawn first = SphereSmokeParticles.CreateSpawn(plan, random, SmokeThickness);
-        SphereParticleSpawn second = SphereSmokeParticles.CreateSpawn(plan, random, SmokeThickness);
+        SphereParticleSpawn first = SphereSmokeParticles.CreateSpawn(plan, random);
+        SphereParticleSpawn second = SphereSmokeParticles.CreateSpawn(plan, random);
 
         Assert.NotEqual(first.VelocityX, second.VelocityX);
         Assert.NotEqual(first.VelocityY, second.VelocityY);
@@ -560,11 +558,13 @@ public class SmokeSphereSpawnTest
     }
 
     [Fact]
-    public void Thicker_smoke_increases_drift_on_every_axis_without_changing_particle_matter()
+    public void More_planned_puffs_increase_drift_on_every_axis_without_changing_particle_matter()
     {
         SpherePuffPlan plan = Plan();
-        SphereParticleSpawn thin = SphereSmokeParticles.CreateSpawn(plan, new Random(7), 1);
-        SphereParticleSpawn thick = SphereSmokeParticles.CreateSpawn(plan, new Random(7), 10);
+        plan.Count = 1;
+        SphereParticleSpawn thin = SphereSmokeParticles.CreateSpawn(plan, new Random(7));
+        plan.Count = 10;
+        SphereParticleSpawn thick = SphereSmokeParticles.CreateSpawn(plan, new Random(7));
 
         Assert.True(Math.Abs(thick.VelocityX - plan.VelocityX) > Math.Abs(thin.VelocityX - plan.VelocityX));
         Assert.True(Math.Abs(thick.VelocityY - plan.VelocityY) > Math.Abs(thin.VelocityY - plan.VelocityY));
@@ -585,7 +585,7 @@ public class SmokeSphereSpawnTest
 
         for (int puff = 0; puff < 20; puff++)
         {
-            SphereParticleSpawn spawn = SphereSmokeParticles.CreateSpawn(plan, random, SmokeThickness);
+            SphereParticleSpawn spawn = SphereSmokeParticles.CreateSpawn(plan, random);
             Assert.Equal(planned, spawn.PersistentDepth * spawn.Radius * spawn.Radius, planned * 0.001f);
         }
     }
@@ -598,7 +598,7 @@ public class SmokeSphereSpawnTest
 
         for (int puff = 0; puff < 50; puff++)
         {
-            Assert.InRange(SphereSmokeParticles.CreateSpawn(plan, random, SmokeThickness).LifeLength, 0.0001f,
+            Assert.InRange(SphereSmokeParticles.CreateSpawn(plan, random).LifeLength, 0.0001f,
                 SphereSmokeParticles.MaximumPuffSeconds);
         }
     }
@@ -654,14 +654,14 @@ public class SmokeSphereSpawnTest
         sites.Begin(new Vec3d(replica.PositionX, replica.PositionY, replica.PositionZ), largestRadius: 1f);
         sites.Measure();
         SpherePuffPlan plan = SmokeParcels.Plan(replica);
-        SphereParticleSpawn warmed = SphereSmokeParticles.CreateSpawn(plan, random, SmokeThickness);
+        SphereParticleSpawn warmed = SphereSmokeParticles.CreateSpawn(plan, random);
         sites.TryPlace(ref warmed, random);
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         plan = SmokeParcels.Plan(replica);
         for (int puff = 0; puff < BatchSize; puff++)
         {
-            SphereParticleSpawn spawn = SphereSmokeParticles.CreateSpawn(plan, random, SmokeThickness);
+            SphereParticleSpawn spawn = SphereSmokeParticles.CreateSpawn(plan, random);
             sites.TryPlace(ref spawn, random);
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;

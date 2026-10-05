@@ -373,6 +373,32 @@ public class SphereInstanceBufferTest
         Assert.Equal(0, SphereParticleOcclusion.DecodeMask(buffer.CustomFloats.Values[5]));
     }
 
+    [Fact]
+    public void A_puff_keeps_its_spawn_axis_when_it_stops_to_retire()
+    {
+        SphereParticle particle = NewParticle();
+        particle.SpinAxis.Set(0.2f, 1f, 0.1f);
+        particle.RollMultiplier = 1f;
+        particle.Following = new SphereParticleFollowing(new SphereParticleSpawn { HasSource = true });
+        SphereParticleFollowStep step = new SphereParticleFollowStep(
+            Math.Min(0.01f, SphereParticleFollowing.RetirementSeconds / 4));
+        double sourceJump = 2 * (Math.Max(particle.Radius, SphereParticleFollowing.MinimumSlackBlocks)
+            + SphereParticleFollowing.MaximumExcessSeparationBlocks);
+        particle.Following.Advance(new SphereParcelSnapshot(new[]
+        {
+            new RealSmoke.Smoke.Simulation.SmokeParcelReplica(sourceJump, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, false)
+        }), 0, particle.Position, particle.Radius, step, particle.Velocity);
+
+        Assert.True(particle.Following.IsRetiring);
+        particle.TickNow(step.Seconds, step.Seconds, null, null);
+
+        Assert.True(particle.Alive);
+        Assert.Equal(0.2f, particle.SpinAxis.X);
+        Assert.Equal(1f, particle.SpinAxis.Y);
+        Assert.Equal(0.1f, particle.SpinAxis.Z);
+        Assert.True(particle.SpinAngle > 0);
+    }
+
     private static SphereParticle NewParticle()
     {
         SphereParticle particle = new SphereParticle();
@@ -421,33 +447,40 @@ public class SphereParticleMotionTest
     public void Faster_travel_rolls_farther_and_a_stationary_puff_still_turns()
     {
         float still = SphereParticleMotion.AdvanceRoll(0f, 0f, 1f, 1f, 0.1f);
-        float slow = SphereParticleMotion.AdvanceRoll(0f, 0.1f, 1f, 1f, 0.1f);
-        float fast = SphereParticleMotion.AdvanceRoll(0f, 0.2f, 1f, 1f, 0.1f);
+        float slow = SphereParticleMotion.AdvanceRoll(0f, 0.01f, 1f, 1f, 0.1f);
+        float fast = SphereParticleMotion.AdvanceRoll(0f, 0.02f, 1f, 1f, 0.1f);
 
         Assert.True(0f < still && still < slow && slow < fast);
     }
 
     [Fact]
-    public void Roll_follows_travel_and_its_random_reference_changes_the_wobble()
+    public void Tiny_fast_puffs_reach_a_roll_limit_that_is_independent_of_tick_size()
     {
-        Vec3f forward = SphereParticleMotion.RollAxis(new Vec3f(1, 0, 0), new Vec3f(0, 1, 0), new Vec3f());
-        Vec3f backward = SphereParticleMotion.RollAxis(new Vec3f(-1, 0, 0), new Vec3f(0, 1, 0), new Vec3f());
-        Vec3f tilted = SphereParticleMotion.RollAxis(new Vec3f(1, 0, 0), new Vec3f(0, 1, 0.3f), new Vec3f());
+        float capped = SphereParticleMotion.AdvanceRoll(0f, 1f, 0.02f, 1f, 0.1f);
+        float faster = SphereParticleMotion.AdvanceRoll(0f, 2f, 0.01f, 2f, 0.1f);
+        float halfTick = SphereParticleMotion.AdvanceRoll(0f, 0.5f, 0.02f, 1f, 0.05f);
+        float twoTicks = SphereParticleMotion.AdvanceRoll(halfTick, 0.5f, 0.02f, 1f, 0.05f);
+        float extreme = SphereParticleMotion.AdvanceRoll(0f, float.MaxValue, float.Epsilon, float.MaxValue, 0.1f);
 
-        Assert.True(forward.Z < 0 && backward.Z > 0);
-        Assert.NotEqual(forward.Y, tilted.Y);
+        Assert.True(capped > 0f);
+        Assert.Equal(capped, faster, 5);
+        Assert.Equal(capped, twoTicks, 5);
+        Assert.Equal(capped, extreme, 5);
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(-1f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void Roll_does_not_advance_without_a_valid_elapsed_time(float elapsed)
+    {
+        Assert.Equal(1f, SphereParticleMotion.AdvanceRoll(1f, 1f, 0.02f, 1f, elapsed));
     }
 
     [Fact]
-    public void Vertical_or_invalid_travel_keeps_a_finite_roll_axis_and_angle()
+    public void Invalid_travel_keeps_a_finite_roll_angle()
     {
-        Vec3f vertical = SphereParticleMotion.RollAxis(new Vec3f(0, 1, 0), new Vec3f(0.2f, 1, 0.1f), new Vec3f());
-        Vec3f invalid = SphereParticleMotion.RollAxis(new Vec3f(float.NaN, 0, 0), new Vec3f(), new Vec3f());
-
-        Assert.True(float.IsFinite(vertical.X) && float.IsFinite(vertical.Y) && float.IsFinite(vertical.Z));
-        Assert.True(vertical.Length() > 0f);
-        Assert.True(float.IsFinite(invalid.X) && float.IsFinite(invalid.Y) && float.IsFinite(invalid.Z));
-        Assert.True(invalid.Length() > 0f);
         Assert.True(float.IsFinite(SphereParticleMotion.AdvanceRoll(0f, float.NaN, 0f, 1f, 0.1f)));
     }
 

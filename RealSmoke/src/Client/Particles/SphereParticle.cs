@@ -16,10 +16,10 @@ public class SphereParticle : ParticleBase
     public static readonly int[] ByteInterleaveOffsets = [0, 4, 8];
 
     private const byte SlowTickInterval = 2;
+    private const double CollisionTravelShare = 0.999;
     private static readonly Vec3f UprightAxis = new Vec3f(0, 1, 0);
 
     public readonly Vec3f SpinAxis = new Vec3f(0, 1, 0);
-    public readonly Vec3f RollReferenceAxis = new Vec3f(0, 1, 0);
     public float SpinAngle;
     public float RollMultiplier;
     public float Radius = SphereParticleMesh.UnitRadius;
@@ -36,6 +36,7 @@ public class SphereParticle : ParticleBase
     public float Buoyancy;
     public float NoiseSeed;
     public int OcclusionMask;
+    public SphereParticleFollowing Following;
 
     private readonly BlockPos maskedBlock = new BlockPos(0);
     private readonly BlockPos neighborBlock = new BlockPos(0);
@@ -60,9 +61,9 @@ public class SphereParticle : ParticleBase
         SecondsAlive = 0;
         SpinAngle = 0;
         SpinAxis.Set(UprightAxis);
-        RollReferenceAxis.Set(UprightAxis);
         NoiseSeed = 0;
         OcclusionMask = 0;
+        Following = default;
         hasMaskedBlock = false;
         hasOcclusionMask = false;
         prevPosDeltaX = prevPosDeltaY = prevPosDeltaZ = 0;
@@ -77,10 +78,18 @@ public class SphereParticle : ParticleBase
         SlowTick(physicsSim);
     }
 
+    public void TickFollowing(in SphereParticleFollowStep step, SphereParcelSnapshot parcels, float snapshotAge,
+        ICoreClientAPI api, ParticlePhysics physicsSim)
+    {
+        float nextRadius = SphereParticleMotion.RadiusAt(StartRadius, GrowthRate, SecondsAlive + step.Seconds);
+        Following.Advance(parcels, snapshotAge, Position, nextRadius, step, Velocity);
+        TickNow(step.Seconds, step.Seconds, api, physicsSim);
+    }
+
     public override void TickNow(float dt, float physicsdt, ICoreClientAPI api, ParticlePhysics physicsSim)
     {
         SecondsAlive += dt;
-        if (SecondsAlive >= LifeLength)
+        if (SecondsAlive >= LifeLength || Following.OpacityMultiplier <= 0)
         {
             Alive = false;
             return;
@@ -89,18 +98,24 @@ public class SphereParticle : ParticleBase
         float ageFraction = SphereParticleMotion.AgeFraction(SecondsAlive, LifeLength);
         Radius = SphereParticleMotion.RadiusAt(StartRadius, GrowthRate, SecondsAlive);
         float depth = SphereParticleMotion.OpticalDepth(PersistentDepth, RemainingSteamDepth(), StartRadius, Radius);
-        ColorAlpha = (byte)SphereParticleMotion.OpacityAt(depth, ageFraction);
+        ColorAlpha = (byte)(SphereParticleMotion.OpacityAt(depth, ageFraction) * Following.OpacityMultiplier);
 
-        Velocity.Y += Buoyancy * dt;
+        if (!Following.IsAttached) Velocity.Y += Buoyancy * dt;
 
         double previousX = Position.X;
         double previousY = Position.Y;
         double previousZ = Position.Z;
         motion.Set(Velocity.X * dt, Velocity.Y * dt, Velocity.Z * dt);
-        updatePositionWithCollision(dt, api, physicsSim, SphereParticleMotion.CollisionSize);
+        if (Following.IsAttached)
+        {
+            if (!Following.IsRetiring) MoveWithParcelCollision(physicsSim, dt);
+        }
+        else
+        {
+            updatePositionWithCollision(dt, api, physicsSim, SphereParticleMotion.CollisionSize);
+        }
         motion.Set((float)(Position.X - previousX), (float)(Position.Y - previousY), (float)(Position.Z - previousZ));
         SpinAngle = SphereParticleMotion.AdvanceRoll(SpinAngle, motion.Length(), Radius, RollMultiplier, dt);
-        SphereParticleMotion.RollAxis(motion, RollReferenceAxis, SpinAxis);
 
         tickCount++;
         if (tickCount > SlowTickInterval)
@@ -144,6 +159,26 @@ public class SphereParticle : ParticleBase
         instanceBytes[rgbaPosition++] = HighlightShare;
 
         buffer.Flags[flagPosition++] = VertexFlags;
+    }
+
+    private void MoveWithParcelCollision(ParticlePhysics physicsSim, float dt)
+    {
+        float requestedX = motion.X, requestedY = motion.Y, requestedZ = motion.Z;
+        flags = physicsSim.UpdateMotion(Position, motion, SphereParticleMotion.CollisionSize);
+        Position.X += motion.X * CollisionTravelShare;
+        Position.Y += motion.Y * CollisionTravelShare;
+        Position.Z += motion.Z * CollisionTravelShare;
+        if (flags == 0)
+        {
+            Following.RecordCollisionSquared(0, 0, false, dt);
+            return;
+        }
+
+        double requestedLengthSquared = (double)requestedX * requestedX
+            + (double)requestedY * requestedY + (double)requestedZ * requestedZ;
+        double removedX = requestedX - motion.X, removedY = requestedY - motion.Y, removedZ = requestedZ - motion.Z;
+        double removedLengthSquared = removedX * removedX + removedY * removedY + removedZ * removedZ;
+        Following.RecordCollisionSquared(requestedLengthSquared, removedLengthSquared, true, dt);
     }
 
     private void SlowTick(ParticlePhysics physicsSim)

@@ -16,6 +16,7 @@ public class ClientConfigManager
         {
             RealSmokeClientConfig.Instance = api.LoadModConfig<RealSmokeClientConfig>(RealSmokeClientConfig.ConfigPath);
             RealSmokeClientConfig.Instance ??= new RealSmokeClientConfig();
+            ValidateConfig(RealSmokeClientConfig.Instance);
             api.StoreModConfig(RealSmokeClientConfig.Instance, RealSmokeClientConfig.ConfigPath);
         }
         catch (Exception exception)
@@ -44,16 +45,21 @@ public class ClientConfigManager
 
     internal static bool ApplyPolledConfig(RealSmokeClientConfig diskConfig)
     {
-        if (diskConfig == null || !Validator.TryValidateObject(
-            diskConfig, new ValidationContext(diskConfig), null, true))
-        {
-            throw new ArgumentException("RealSmokeClient.json contains invalid settings.");
-        }
+        ValidateConfig(diskConfig);
 
         if (RealSmokeClientConfig.Instance.ClientSmokeThickness == diskConfig.ClientSmokeThickness
             && RealSmokeClientConfig.Instance.SquareSmokeParticles == diskConfig.SquareSmokeParticles) return false;
         RealSmokeClientConfig.Instance = diskConfig;
         return true;
+    }
+
+    private static void ValidateConfig(RealSmokeClientConfig diskConfig)
+    {
+        if (diskConfig == null || !Validator.TryValidateObject(
+            diskConfig, new ValidationContext(diskConfig), null, true))
+        {
+            throw new ArgumentException("RealSmokeClient.json contains invalid settings.");
+        }
     }
 
     internal static void UnloadModClientConfig()

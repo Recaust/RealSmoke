@@ -36,6 +36,7 @@ public sealed class SmokeWispRenderer : IRenderer
     private readonly ICoreClientAPI capi;
     private readonly SmokeNoiseTexture noiseTexture;
     private readonly List<SmokeWispSource> sources = new();
+    private readonly Vec2f frameSize = new Vec2f();
     private readonly BlockPos collisionProbe = new BlockPos(0);
     private readonly System.Func<int, int, int, Cuboidf[]> collisionBoxesAt;
     private float secondsSinceClearance;
@@ -107,7 +108,9 @@ public sealed class SmokeWispRenderer : IRenderer
         shader.Uniform("fogDensityIn", capi.Ambient.BlendedFogDensity);
         shader.UniformMatrix("projectionMatrix", capi.Render.CurrentProjectionMatrix);
         shader.UniformMatrix("modelViewMatrix", capi.Render.CurrentModelviewMatrix);
-        shader.Uniform("frameSize", new Vec2f(primary.Width, primary.Height));
+        frameSize.X = primary.Width;
+        frameSize.Y = primary.Height;
+        shader.Uniform("frameSize", frameSize);
         BindSway();
         if (shaderTextures.TryBind(noiseTexture))
         {

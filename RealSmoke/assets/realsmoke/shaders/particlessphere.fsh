@@ -13,6 +13,7 @@ in vec3 puffPointInWorld;
 in vec3 puffPointInView;
 flat in vec4 puffCenterAndRadiusInView;
 flat in vec3 puffCellOrigin;
+flat in vec3 worldUpInPuff;
 flat in int occlusionMask;
 flat in float cameraProximityFade;
 
@@ -38,30 +39,41 @@ const int FaceCellCount = 6;
 const int SignsPerEdgePair = 4;
 const int FurthestTrackedCell = 1;
 
-const float SeedFieldSpacing = 37.0;
-const float ShapeDriftRate = 4.0;
-const float MinimumInteriorOpacityMultiplier = 0.7;
+const vec3 SeedFieldSpacing = vec3(37.0, 71.0, 113.0);
+const vec3 SeedFieldOffset = vec3(0.0, 19.0, 43.0);
+const float ShapeFrequency = 0.51;
+const vec2 WarpFrequencies = vec2(1.13, 0.91);
+const vec2 WarpSeedShares = vec2(0.17, 0.31);
+const vec3 SecondWarpOffset = vec3(19.7, 41.3, 7.1);
+const float MediumFrequency = 0.54;
+const vec3 MediumOffset = vec3(17.1, 31.7, 11.3);
+const vec3 MediumDrift = vec3(0.12, -0.20, 0.07);
+const float InteriorRippleLightStrength = 0.54;
+const float DensityFrom = 0.30;
+const float DensityTo = 0.70;
+const float BaseBoundaryRadius = 0.72;
+const float BoundaryLobeReach = 0.25;
+const float SootEdgeWidth = 0.25;
+const float PaleEdgeWidth = 0.20;
+const float FullyFeatheredRadiusBlocks = 0.20;
+const float RimFeatheredRadiusBlocks = 0.55;
+const float MinimumInteriorOpacityMultiplier = 0.35;
+const float CenterOpacityMultiplierFloor = 1.0;
+const float CenterProtectionRadiusShare = 1.0;
 const float MaximumInteriorOpacityMultiplier = 1.2;
+const float LightSampleDistance = 0.01;
+const float DensityLightStrength = 4.0;
+const float AmbientBillowLight = 0.9;
+const float SootDensityShade = 1.0;
+const float PaleDensityShade = 0.21;
+const float MinimumBillowLight = 0.0;
+const float MaximumBillowLight = 1.0;
+const float InvisibleCoverage = 0.0001;
+const float InvisibleOpacity = 0.001;
+const float MinimumSoftDepthRange = 0.0001;
+const float MaximumGlowLevel = 255.0;
 
-// Steam condenses and tar thins where a plume mixes with the air around it, so the pale matter is
-// laid into the puff's wispy, low-density edges and the soot keeps to its dense core. The core is a
-// fixed size and the soot share sets only how dark it is: a core that shrank with the soot share
-// left a small dark spot in a pale puff, which reads as an eye rather than smoke.
-const float PaleFromWispiness = 0.55;
-const float PaleFromRim = 0.35;
-const float PaleFromEdgeDetail = 0.3;
-const float SootCoreWispinessLimit = 0.6;
-const float SootCoreEdgeSoftness = 0.2;
-const float NoPaleShare = 0.004;
-const float AllPaleShare = 0.996;
-
-// Tar and steam scatter, so they catch the light on top.
-const float PaleTopHighlight = 0.22;
-
-// Soot has crisp lobes and dark creases; pale matter has softer internal structure.
-const float SootEdgeSharpening = 0.45;
-const float SootStructureFrom = 0.40;
-const float SootStructureTo = 0.60;
+// Square mode retains its flat tint independently of the billow lighting.
 const float SootCreaseShade = 0.55;
 const float PaleCreaseShade = 0.72;
 
@@ -134,39 +146,6 @@ bool insideSolidNeighbor(vec3 pointInWorld)
 }
 
 
-float smokeNoise(vec3 position)
-{
-	float result =
-	0.57 * noise01(position);
-
-	result +=
-	0.29 *
-	noise01(
-	position * 2.03 +
-	vec3(17.1, 31.7, 11.3)
-	);
-
-	result +=
-	0.14 *
-	noise01(
-	position * 4.11 +
-	vec3(43.7, 13.9, 29.1)
-	);
-
-	return result;
-}
-
-
-vec3 seedOffsetForPuff()
-{
-	return vec3(
-	noiseSeed * SeedFieldSpacing,
-	noiseSeed * 71.0 + 19.0,
-	noiseSeed * 113.0 + 43.0
-	);
-}
-
-
 float sceneDepthInBlocks()
 {
 	vec2 depthUv =
@@ -186,87 +165,20 @@ float softEdgeAgainstTerrain()
 
 	return clamp(
 	(sceneDepthInBlocks() - ownDistance) /
-	max(softDepthRange, 0.0001),
+	max(softDepthRange, MinimumSoftDepthRange),
 	0.0,
 	1.0
 	);
 }
 
 
-// The independent movement on each axis changes the shape instead of merely
-// scrolling the noise field.
-vec3 warpedSmokePosition(
-vec3 position,
-vec3 seedOffset
-) {
-	float time =
-	noiseTime * ShapeDriftRate;
-
-	vec3 firstDrift = vec3(
-	time * 0.17,
-	-time * 0.31,
-	time * 0.11
-	);
-
-	vec3 secondDrift = vec3(
-	-time * 0.13,
-	time * 0.19,
-	-time * 0.23
-	);
-
-	float warpA = smokeGradientNoise(
-	position * 1.13 +
-	seedOffset * 0.17 +
-	firstDrift
-	);
-
-	float warpB = smokeGradientNoise(
-	position * 0.91 +
-	seedOffset * 0.31 +
-	vec3(19.7, 41.3, 7.1) +
-	secondDrift
-	);
-
-	return position +
-	vec3(
-	warpA,
-	warpB,
-	warpA - warpB
-	) *
-	0.27;
-}
-
-
-float paleMask(float internalStructure, float normalizedRadius, float edgeDetail)
+vec3 warpedSmokePosition(vec3 position, vec3 seedOffset)
 {
-	float paleShare = highlightColor.a;
-
-	if (paleShare <= NoPaleShare)
-	{
-		return 0.0;
-	}
-
-	if (paleShare >= AllPaleShare)
-	{
-		return 1.0;
-	}
-
-	float wispiness =
-	(1.0 - internalStructure) * PaleFromWispiness +
-	normalizedRadius * PaleFromRim +
-	(edgeDetail - 0.5) * PaleFromEdgeDetail;
-
-	float sootCore = 1.0 - smoothstep(
-	SootCoreWispinessLimit - SootCoreEdgeSoftness,
-	SootCoreWispinessLimit + SootCoreEdgeSoftness,
-	wispiness
-	);
-
-	// Squaring the soot share outside the core keeps the rim paler than the core at every mix while
-	// still letting pure soot read dark throughout.
-	float sootShare = 1.0 - paleShare;
-
-	return 1.0 - sootShare * mix(sootShare, 1.0, sootCore);
+	float warpA = smokeGradientNoise(position * WarpFrequencies.x
+		+ seedOffset * WarpSeedShares.x);
+	float warpB = smokeGradientNoise(position * WarpFrequencies.y
+		+ seedOffset * WarpSeedShares.y + SecondWarpOffset);
+	return position + vec3(warpA, warpB, warpA - warpB);
 }
 
 
@@ -314,7 +226,7 @@ void emit(vec4 shadedColor, float oitDepth)
 
 void drawPuffSurface()
 {
-	if (cameraProximityFade <= 0.0001)
+	if (cameraProximityFade <= InvisibleCoverage)
 	{
 		discard;
 	}
@@ -386,170 +298,55 @@ void drawPuffSurface()
 	viewFacing
 	);
 
-	if (grazingFade <= 0.0001)
+	if (grazingFade <= InvisibleCoverage)
 	{
 		discard;
 	}
 
-	// Project the radial coordinate onto the plane perpendicular to the
-	// viewing ray, giving a view-facing coordinate system without UVs.
-	vec3 projectedPosition =
-	surface -
-	ray * dot(surface, ray);
-
-	float radialDistance =
-	length(projectedPosition);
-
-	vec3 seedOffset =
-	seedOffsetForPuff();
-
-	vec3 shapePosition =
-	warpedSmokePosition(
-	projectedPosition * 1.55,
-	seedOffset
-	);
-
-	float largeShape = smokeNoise(
-	shapePosition * 0.82 +
-	seedOffset
-	);
-
-	float edgeDetail = noise01(
-	shapePosition * 3.10 +
-	seedOffset * 0.47 +
-	vec3(
-	noiseTime * 0.07,
-	-noiseTime * 0.12,
-	noiseTime * 0.09
-	)
-	);
-
-	float boundaryRadius =
-	0.40 +
-	largeShape * 0.48 +
-	edgeDetail * 0.20;
-
-	boundaryRadius =
-	clamp(boundaryRadius, 0.48, 0.95);
-
-	float edgeWidth = mix(
-	0.07,
-	0.17,
-	noise01(
-	shapePosition * 2.40 +
-	vec3(7.3, 29.1, 53.7)
-	)
-	) * mix(SootEdgeSharpening, 1.0, highlightColor.a);
-
-	float shapeMask =
-	1.0 -
-	smoothstep(
-	boundaryRadius - edgeWidth,
-	boundaryRadius,
-	radialDistance
-	);
-
-	if (shapeMask <= 0.0001)
+	float terrainFade = softEdgeAgainstTerrain();
+	float coverage = grazingFade * cameraProximityFade * terrainFade;
+	if (coverage <= InvisibleCoverage)
 	{
 		discard;
 	}
 
-	float internalNoise = smokeNoise(
-	shapePosition * 1.85 +
-	seedOffset * 0.23 +
-	vec3(31.9, 5.7, 17.3)
-	);
+	vec3 projectedPosition = surface - ray * dot(surface, ray);
+	float radialDistance = length(projectedPosition);
+	vec3 seedOffset = noiseSeed * SeedFieldSpacing + SeedFieldOffset;
+	vec3 densityPosition = warpedSmokePosition(surface * ShapeFrequency, seedOffset) + seedOffset;
+	float broadDensity = noise01(densityPosition);
+	float mediumDensity = noise01(densityPosition * MediumFrequency + MediumOffset + noiseTime * MediumDrift);
+	float density = smoothstep(DensityFrom, DensityTo, mediumDensity);
 
-	float normalizedRadius =
-	radialDistance /
-	max(boundaryRadius, 0.001);
-
-	float centralCohesion =
-	(
-	1.0 -
-	clamp(normalizedRadius, 0.0, 1.0)
-	) *
-	0.18;
-
-	float internalStructure = smoothstep(
-	0.26,
-	0.76,
-	internalNoise + centralCohesion
-	);
-
-	float pale = paleMask(internalStructure, normalizedRadius, edgeDetail);
-
-	float sootStructure = smoothstep(
-	SootStructureFrom,
-	SootStructureTo,
-	internalNoise + centralCohesion
-	);
-
-	float structure = mix(sootStructure, internalStructure, pale);
-
-	float opacity = shapeMask * grazingFade * mix(
-	MinimumInteriorOpacityMultiplier,
-	MaximumInteriorOpacityMultiplier,
-	structure
-	);
-
-	opacity *=
-	cameraProximityFade;
-
-	opacity *=
-	softEdgeAgainstTerrain();
-
-	if (opacity <= 0.001)
+	// Only broad noise displaces the boundary to avoid pointed notches.
+	float boundaryRadius = BaseBoundaryRadius + BoundaryLobeReach * (broadDensity - 0.5);
+	float edgeWidth = mix(SootEdgeWidth, PaleEdgeWidth, highlightColor.a);
+	float rimFeatherShare = smoothstep(FullyFeatheredRadiusBlocks, RimFeatheredRadiusBlocks,
+		puffCenterAndRadiusInView.w);
+	float fadeStart = mix(0.0, boundaryRadius - edgeWidth, rimFeatherShare);
+	float featherPosition = clamp((radialDistance - fadeStart) / (boundaryRadius - fadeStart), 0.0, 1.0);
+	float smallPuffFade = featherPosition * featherPosition * featherPosition
+		* (featherPosition * (6.0 * featherPosition - 15.0) + 10.0);
+	float shapeMask = 1.0 - mix(smallPuffFade, smoothstep(0.0, 1.0, featherPosition), rimFeatherShare);
+	float interiorOpacity = mix(MinimumInteriorOpacityMultiplier, MaximumInteriorOpacityMultiplier, density);
+	float centerProtection = 1.0 - smoothstep(0.0, CenterProtectionRadiusShare, radialDistance / boundaryRadius);
+	interiorOpacity = mix(interiorOpacity, max(CenterOpacityMultiplierFloor, interiorOpacity), centerProtection);
+	float opacity = coverage * shapeMask * interiorOpacity;
+	if (opacity <= InvisibleOpacity)
 	{
 		discard;
 	}
 
-	// Procedural lighting avoids exposing the carrier's flat face normals.
-	float verticalLight = mix(
-	0.66,
-	1.04,
-	smoothstep(
-	-0.75,
-	0.75,
-	projectedPosition.y +
-	(largeShape - 0.5) * 0.30
-	)
-	);
+	float pale = highlightColor.a;
 
-	float densityShade = mix(
-	1.07,
-	mix(SootCreaseShade, PaleCreaseShade, pale),
-	structure
-	);
-
-	float lighting = clamp(
-	verticalLight * densityShade,
-	0.45,
-	1.08
-	);
-
-	float glowFraction = clamp(
-	glowLevel / 255.0,
-	0.0,
-	1.0
-	);
-
-	vec4 shadedColor = vec4(
-	mix(color.rgb, highlightColor.rgb, pale),
-	color.a
-	);
-
-	float paleLighting = lighting *
-	(1.0 + PaleTopHighlight * smoothstep(0.0, 0.8, projectedPosition.y));
-
-	shadedColor.rgb *= mix(
-	mix(lighting, paleLighting, pale),
-	1.0,
-	glowFraction
-	);
-
-	shadedColor.a *=
-	opacity;
+	// ponytail: one offset samples broad billows, not light transport; full self-shadowing needs a different budget.
+	float densityAbove = noise01(densityPosition + worldUpInPuff * LightSampleDistance);
+	float lighting = clamp(AmbientBillowLight + (broadDensity - densityAbove) * DensityLightStrength
+		+ (mediumDensity - broadDensity) * InteriorRippleLightStrength
+		- density * mix(SootDensityShade, PaleDensityShade, pale), MinimumBillowLight, MaximumBillowLight);
+	float glowFraction = clamp(glowLevel / MaximumGlowLevel, 0.0, 1.0);
+	vec4 shadedColor = vec4(mix(color.rgb, highlightColor.rgb, pale)
+		* mix(lighting, 1.0, glowFraction), color.a * opacity);
 
 	emit(shadedColor, (gl_FragCoord.z * 2.0 - 1.0) / gl_FragCoord.w);
 }
