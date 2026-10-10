@@ -1,0 +1,6 @@
+{
+  "code": "smoke",
+  "class": "EntitySmoke",
+  "client": { "renderer": "Dummy", "behaviors": [] },
+  "server": { "behaviors": [] }
+}
