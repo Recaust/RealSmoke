@@ -12,7 +12,7 @@ public class SmokeParcelNearestSelectorTest
         SmokeParcelNearestSelector selector = new SmokeParcelNearestSelector();
         (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(9, 1, 7, 3, 5);
 
-        selector.KeepNearest(handles, sources, 0, 0, 0, limit: 3);
+        selector.SortNearestFirst(handles, sources, 0, 0, 0, limit: 3);
 
         Assert.Equal(3, handles.Count);
         Assert.Equal(3, sources.Count);
@@ -21,6 +21,21 @@ public class SmokeParcelNearestSelectorTest
         {
             Assert.Equal(sources[index].PositionX, handles[index].SlotId);
         }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void Parcels_come_out_nearest_first_whether_capped_or_not(int limit)
+    {
+        SmokeParcelNearestSelector selector = new SmokeParcelNearestSelector();
+        (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(9, 1, -7, 3, 5);
+
+        selector.SortNearestFirst(handles, sources, 0, 0, 0, limit);
+
+        double[] expected = { 1, 3, 5, 7, 9 };
+        Assert.Equal(expected[..handles.Count], sources.ConvertAll(source => Math.Abs(source.PositionX)));
+        Assert.Equal(sources.ConvertAll(source => (uint)Math.Abs(source.PositionX)), handles.ConvertAll(handle => handle.SlotId));
     }
 
     [Theory]
@@ -33,14 +48,14 @@ public class SmokeParcelNearestSelectorTest
         SmokeParcelNearestSelector selector = new SmokeParcelNearestSelector();
         (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(9, 1, 7, 3, 5);
 
-        selector.KeepNearest(handles, sources, 0, 0, 0, limit);
+        selector.SortNearestFirst(handles, sources, 0, 0, 0, limit);
 
         Assert.Equal(5, handles.Count);
         Assert.Equal(5, sources.Count);
     }
 
     [Fact]
-    public void Equal_distances_keep_the_lowest_handles_whatever_the_input_order()
+    public void Equal_distances_order_by_handle_whatever_the_input_order()
     {
         SmokeParcelNearestSelector selector = new SmokeParcelNearestSelector();
         List<SmokeParcelHandle> handles = new List<SmokeParcelHandle>
@@ -52,10 +67,10 @@ public class SmokeParcelNearestSelectorTest
             Source(4), Source(-4), Source(4), Source(0, 4)
         };
 
-        selector.KeepNearest(handles, sources, 0, 0, 0, limit: 2);
+        selector.SortNearestFirst(handles, sources, 0, 0, 0, limit: 2);
 
         Assert.Equal(
-            new[] { new SmokeParcelHandle(2, 1), new SmokeParcelHandle(2, 0) },
+            new[] { new SmokeParcelHandle(2, 0), new SmokeParcelHandle(2, 1) },
             handles);
     }
 
@@ -68,7 +83,7 @@ public class SmokeParcelNearestSelectorTest
         SmokeParcelNearestSelector selector = new SmokeParcelNearestSelector();
         (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(badCoordinate, 50, 60);
 
-        selector.KeepNearest(handles, sources, 0, 0, 0, limit: 2);
+        selector.SortNearestFirst(handles, sources, 0, 0, 0, limit: 2);
 
         Assert.Equal(new[] { 50d, 60d }, SortedDistances(sources));
     }
@@ -80,7 +95,7 @@ public class SmokeParcelNearestSelectorTest
         (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(1, 2);
         sources.RemoveAt(0);
 
-        Assert.Throws<ArgumentException>(() => selector.KeepNearest(handles, sources, 0, 0, 0, limit: 1));
+        Assert.Throws<ArgumentException>(() => selector.SortNearestFirst(handles, sources, 0, 0, 0, limit: 1));
     }
 
     [Fact]
@@ -88,11 +103,11 @@ public class SmokeParcelNearestSelectorTest
     {
         SmokeParcelNearestSelector selector = new SmokeParcelNearestSelector();
         (List<SmokeParcelHandle> warmHandles, List<SmokeParcelReplicationSource> warmSources) = Parcels(9, 1, 7, 3, 5);
-        selector.KeepNearest(warmHandles, warmSources, 0, 0, 0, limit: 2);
+        selector.SortNearestFirst(warmHandles, warmSources, 0, 0, 0, limit: 2);
         (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(9, 1, 7, 3, 5);
 
         long before = GC.GetAllocatedBytesForCurrentThread();
-        selector.KeepNearest(handles, sources, 0, 0, 0, limit: 2);
+        selector.SortNearestFirst(handles, sources, 0, 0, 0, limit: 2);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Equal(0, allocated);
@@ -111,7 +126,7 @@ public class SmokeParcelNearestSelectorTest
         List<SmokeParcelReplicationSource> sources = new List<SmokeParcelReplicationSource>();
         foreach (double positionX in positionsX)
         {
-            handles.Add(new SmokeParcelHandle(double.IsFinite(positionX) ? (uint)positionX : 0, 0));
+            handles.Add(new SmokeParcelHandle(double.IsFinite(positionX) ? (uint)Math.Abs(positionX) : 0, 0));
             sources.Add(Source(positionX));
         }
 

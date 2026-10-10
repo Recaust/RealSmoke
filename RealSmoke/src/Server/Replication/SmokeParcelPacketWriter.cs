@@ -40,6 +40,7 @@ public sealed class SmokeParcelPacketWriter
     }
 
     public long EncodedRecordCount { get; private set; }
+    public int RecordsPerPart => Math.Max(1, partRecordByteBudget / SmokeParcelRecordCodec.RecordLength);
 
     public void Write(
         uint revision,
@@ -48,26 +49,37 @@ public sealed class SmokeParcelPacketWriter
         List<SmokeParcelReplicationSource> sources,
         List<byte[]> packets)
     {
+        int partCount = PartCount(parcels, sources);
+        packets.Clear();
+        for (int partIndex = 0; partIndex < partCount; partIndex++)
+            packets.Add(WritePart(revision, effectiveDistance, parcels, sources, partIndex));
+    }
+
+    public int PartCount(List<SmokeParcelHandle> parcels, List<SmokeParcelReplicationSource> sources)
+    {
         if (parcels.Count != sources.Count)
         {
             throw new ArgumentException("Parcel handles and sources must have matching counts.");
         }
 
-        packets.Clear();
+        return Math.Max(1, (parcels.Count + RecordsPerPart - 1) / RecordsPerPart);
+    }
+
+    public byte[] WritePart(uint revision, float effectiveDistance, List<SmokeParcelHandle> parcels,
+        List<SmokeParcelReplicationSource> sources, int partIndex)
+    {
+        int partCount = PartCount(parcels, sources);
+        if (partIndex < 0 || partIndex >= partCount) throw new ArgumentOutOfRangeException(nameof(partIndex));
+
+        int startIndex = partIndex * RecordsPerPart;
+        int endIndex = Math.Min(startIndex + RecordsPerPart, parcels.Count);
         revisionRecordOffsets.Clear();
-        for (int parcelIndex = 0; parcelIndex < parcels.Count; parcelIndex++)
+        for (int parcelIndex = startIndex; parcelIndex < endIndex; parcelIndex++)
         {
             revisionRecordOffsets.Add(GetOrEncode(parcels[parcelIndex], sources[parcelIndex]));
         }
 
-        int recordsPerPart = Math.Max(1, partRecordByteBudget / SmokeParcelRecordCodec.RecordLength);
-        int partCount = Math.Max(1, (revisionRecordOffsets.Count + recordsPerPart - 1) / recordsPerPart);
-        for (int partIndex = 0; partIndex < partCount; partIndex++)
-        {
-            int startIndex = partIndex * recordsPerPart;
-            int endIndex = Math.Min(startIndex + recordsPerPart, revisionRecordOffsets.Count);
-            packets.Add(AssemblePart(revision, effectiveDistance, partIndex, partCount, startIndex, endIndex));
-        }
+        return AssemblePart(revision, effectiveDistance, partIndex, partCount, 0, revisionRecordOffsets.Count);
     }
 
     private int GetOrEncode(SmokeParcelHandle parcel, in SmokeParcelReplicationSource source)

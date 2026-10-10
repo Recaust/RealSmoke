@@ -12,6 +12,9 @@ namespace RealSmoke;
 public sealed class SmokeParcelParticleSpawner
 {
     public const int SliceMilliseconds = 10;
+    private const int MaximumDecodeRecordsPerTick = 1024;
+    private const int MaximumCyclePreparationItemsPerTick = 1024;
+    private const int MaximumSpawnVisitsPerTick = 2048;
     private const float ThicknessAtDefaultSetting = 5f;
     private const float EmberTemperatureVariance = 0.3f;
     private const int MaximumEmberTemperature = 350;
@@ -22,12 +25,16 @@ public sealed class SmokeParcelParticleSpawner
     private const float EmberQuantityPerDegree = 0.003f;
     private const float EmberQuantityVariance = 0.19f;
     private const bool SortParcelsByDistance = false;
+    private const float DemandPassSeconds = 1f;
+    private const int MaximumDemandPlansPerTick = 512;
 
     private readonly ICoreClientAPI clientApi;
     private readonly float cycleSeconds;
     private readonly SmokeParcelReplicaStore replicas = new SmokeParcelReplicaStore();
     private readonly List<SmokeParcelReplica> cycleReplicas = new List<SmokeParcelReplica>();
-    private readonly List<SmokeParcelReplica> snapshotReplicas = new List<SmokeParcelReplica>();
+    private List<SmokeParcelReplica> snapshotReplicas = new List<SmokeParcelReplica>();
+    private List<SmokeParcelReplica> nextSnapshotReplicas = new List<SmokeParcelReplica>();
+    private readonly Dictionary<SmokeParcelHandle, int> nextSnapshotIndexByHandle = new Dictionary<SmokeParcelHandle, int>();
     private readonly Dictionary<SmokeParcelHandle, float> spawnElapsedByParcel = new Dictionary<SmokeParcelHandle, float>();
     private readonly List<SmokeParcelHandle> expiredSpawnHandles = new List<SmokeParcelHandle>();
     private readonly Vec3d parcelPositionScratch = new Vec3d();
@@ -37,6 +44,24 @@ public sealed class SmokeParcelParticleSpawner
     private int cycleVisited;
     private float cycleElapsedSeconds;
     private float cycleStepSeconds;
+    private float secondsSinceRoundStart;
+    private bool isGatheringDone;
+    private SphereParticleDemand demandPass;
+    private int demandPassIndex;
+    private float demandPassElapsedSeconds;
+    private float spawnShare = 1f;
+    private uint stagingRevision;
+    private bool isStagingRevision;
+    private SmokeParcelSpawnerPass lastPass;
+    private SphereParticleSystem publishingSpheres;
+    private Dictionary<SmokeParcelHandle, float>.Enumerator expiredSpawnCursor;
+    private uint preparingRevision;
+    private bool isPreparingCycle;
+    private int preparationIndex;
+    private double preparationCameraX;
+    private double preparationCameraY;
+    private double preparationCameraZ;
+    private float preparationRenderRange;
 
     public int ReplicaCount => replicas.Count;
 
@@ -50,80 +75,161 @@ public sealed class SmokeParcelParticleSpawner
 
     public void OnReplicationReceived(SmokeParcelReplicationBatch batch)
     {
-        if (replicas.TryApply(batch))
-        {
-            RealSmokeConfig.Instance.MaxSmokeDistanceToPlayer = (int)replicas.EffectiveDistance;
-            replicas.Copy(snapshotReplicas);
-            clientApi.ModLoader.GetModSystem<SphereParticleSystem>()?.PublishParcels(snapshotReplicas);
-        }
+        replicas.Queue(batch);
     }
 
     public void OnTick(float deltaTime)
     {
         if (clientApi.IsGamePaused) return;
+        if (float.IsFinite(deltaTime) && deltaTime > 0) secondsSinceRoundStart += deltaTime;
 
         SphereParticleSystem spheres = clientApi.ModLoader.GetModSystem<SphereParticleSystem>();
+        publishingSpheres = spheres;
+        bool isPreparationDue = isPreparingCycle || cycleElapsedSeconds >= cycleSeconds;
+        SmokeParcelSpawnerPass pass = SmokeParcelSpawnerSchedule.ChoosePass(
+            replicas.HasCompleteRevision, isPreparationDue, lastPass);
+        if (pass != SmokeParcelSpawnerPass.None) lastPass = pass;
+        if (pass == SmokeParcelSpawnerPass.Decode) AdvanceRevisionDecode(spheres);
+
         if (!RealSmokeConfig.Instance.Enabled || spheres == null || spheres.LivePoolLimit == 0)
         {
             cycleElapsedSeconds = cycleSeconds;
+            isPreparingCycle = false;
             return;
         }
 
-        if (cycleElapsedSeconds >= cycleSeconds && !TryBeginCycle(spheres)) return;
+        AdvanceDemandPass(spheres, deltaTime);
+        if (isPreparationDue && pass != SmokeParcelSpawnerPass.Preparation) return;
+        if (cycleElapsedSeconds >= cycleSeconds && !isPreparingCycle && !TryBeginCycle(spheres)) return;
+        if (isPreparingCycle && !ContinueCyclePreparation()) return;
 
         if (float.IsFinite(deltaTime) && deltaTime > 0) cycleElapsedSeconds += deltaTime;
         SpawnDueSlice(spheres);
     }
 
-    private bool TryBeginCycle(SphereParticleSystem spheres)
+    private void AdvanceDemandPass(SphereParticleSystem spheres, float deltaTime)
     {
-        cycleStepSeconds = cycleElapsedSeconds;
-        cycleElapsedSeconds = 0;
-        cycleVisited = 0;
-        replicas.Copy(cycleReplicas);
-        ForgetDepartedParcels();
         Vec3d cameraPosition = clientApi.World.Player?.Entity?.CameraPos;
-        if (cameraPosition == null)
+        if (cameraPosition == null) return;
+
+        demandPass ??= new SphereParticleDemand(SpawnRate(), cycleSeconds);
+        if (float.IsFinite(deltaTime) && deltaTime > 0) demandPassElapsedSeconds += deltaTime;
+        int replicaCount = snapshotReplicas.Count;
+        int targetPlanned = IntervalSlicing.TargetCompleted(replicaCount, demandPassElapsedSeconds, DemandPassSeconds);
+        int dueCount = IntervalSlicing.BoundedDueCount(targetPlanned, demandPassIndex, MaximumDemandPlansPerTick);
+        for (int planned = 0; planned < dueCount && demandPassIndex < replicaCount; planned++)
         {
-            cycleElapsedSeconds = cycleSeconds;
-            return false;
+            SmokeParcelReplica replica = snapshotReplicas[demandPassIndex++];
+            if (SmokeParcelReplicaSelection.IsWithin(replica, cameraPosition.X, cameraPosition.Y, cameraPosition.Z,
+                    spheres.RenderRange))
+                demandPass.Add(SphereSmokeParticles.PlanSpheres(replica));
         }
 
-        int culledParcels = SmokeParcelReplicaSelection.CullAndSort(
-            cycleReplicas,
-            cameraPosition.X,
-            cameraPosition.Y,
-            cameraPosition.Z,
-            spheres.RenderRange, SortParcelsByDistance);
-        spheres.RecordDistanceCulls(culledParcels);
+        if (demandPassIndex < replicaCount || demandPassElapsedSeconds < DemandPassSeconds) return;
+        spawnShare = SphereParticleBudget.ShareOfDemand(spheres.LivePoolLimit, demandPass.LimitedAlive);
+        demandPass = null;
+        demandPassIndex = 0;
+        demandPassElapsedSeconds = 0;
+    }
+
+    private void AdvanceRevisionDecode(SphereParticleSystem spheres)
+    {
+        if (!isStagingRevision || stagingRevision != replicas.PendingRevision)
+        {
+            stagingRevision = replicas.PendingRevision;
+            isStagingRevision = true;
+            nextSnapshotReplicas.Clear();
+            nextSnapshotIndexByHandle.Clear();
+            spheres?.BeginParcelRevision();
+        }
+
+        if (!replicas.AdvancePending(MaximumDecodeRecordsPerTick, StageReplica)) return;
+
+        RealSmokeConfig.Instance.MaxSmokeDistanceToPlayer = (int)replicas.EffectiveDistance;
+        (snapshotReplicas, nextSnapshotReplicas) = (nextSnapshotReplicas, snapshotReplicas);
+        spheres?.CommitParcelRevision();
+        isStagingRevision = false;
+    }
+
+    private void StageReplica(SmokeParcelReplica replica)
+    {
+        if (nextSnapshotIndexByHandle.TryGetValue(replica.Handle, out int index))
+            nextSnapshotReplicas[index] = replica;
+        else
+        {
+            nextSnapshotIndexByHandle.Add(replica.Handle, nextSnapshotReplicas.Count);
+            nextSnapshotReplicas.Add(replica);
+        }
+
+        publishingSpheres?.AppendParcel(replica);
+    }
+
+    private bool TryBeginCycle(SphereParticleSystem spheres)
+    {
+        Vec3d cameraPosition = clientApi.World.Player?.Entity?.CameraPos;
+        if (cameraPosition == null) return false;
+
+        preparationCameraX = cameraPosition.X;
+        preparationCameraY = cameraPosition.Y;
+        preparationCameraZ = cameraPosition.Z;
+        preparationRenderRange = spheres.RenderRange;
+        preparingRevision = replicas.Revision;
+        preparationIndex = 0;
+        isGatheringDone = false;
+        cycleReplicas.Clear();
+        expiredSpawnHandles.Clear();
+        expiredSpawnCursor = spawnElapsedByParcel.GetEnumerator();
+        isPreparingCycle = true;
+        return true;
+    }
+
+    private bool ContinueCyclePreparation()
+    {
+        // Restarting here never finished while revisions came quickly; the snapshot is nearest first.
+        if (preparingRevision != replicas.Revision) isGatheringDone = true;
+        int remaining = MaximumCyclePreparationItemsPerTick;
+        while (!isGatheringDone && preparationIndex < snapshotReplicas.Count && remaining-- > 0)
+        {
+            SmokeParcelReplica replica = snapshotReplicas[preparationIndex++];
+            if (SmokeParcelReplicaSelection.IsWithin(replica, preparationCameraX, preparationCameraY,
+                    preparationCameraZ, preparationRenderRange))
+                cycleReplicas.Add(replica);
+        }
+
+        if (preparationIndex >= snapshotReplicas.Count) isGatheringDone = true;
+        if (!isGatheringDone) return false;
+        while (remaining-- > 0 && expiredSpawnCursor.MoveNext())
+        {
+            SmokeParcelHandle handle = expiredSpawnCursor.Current.Key;
+            if (!replicas.TryGet(handle, out _)) expiredSpawnHandles.Add(handle);
+        }
+
+        if (remaining < 0) return false;
+        foreach (SmokeParcelHandle handle in expiredSpawnHandles) spawnElapsedByParcel.Remove(handle);
+        isPreparingCycle = false;
+        cycleStepSeconds = SmokeParcelSpawnerSchedule.CreditedRoundSeconds(secondsSinceRoundStart);
+        secondsSinceRoundStart = 0;
+        cycleElapsedSeconds = 0;
+        cycleVisited = 0;
         cycleStartIndex = SortParcelsByDistance || cycleReplicas.Count == 0
             ? 0
             : nextUnsortedReplicaIndex % cycleReplicas.Count;
         return true;
     }
 
-    private void ForgetDepartedParcels()
-    {
-        expiredSpawnHandles.Clear();
-        foreach (SmokeParcelHandle handle in spawnElapsedByParcel.Keys)
-        {
-            if (!replicas.TryGet(handle, out _)) expiredSpawnHandles.Add(handle);
-        }
-
-        foreach (SmokeParcelHandle handle in expiredSpawnHandles) spawnElapsedByParcel.Remove(handle);
-    }
-
     private void SpawnDueSlice(SphereParticleSystem spheres)
     {
         Random random = clientApi.World.Rand;
-        int smokeThickness = RealSmokeClientConfig.Instance.ClientSmokeThickness;
-        float spawnRate = smokeThickness / ThicknessAtDefaultSetting;
+        float spawnRate = SpawnRate() * spawnShare;
         int replicaCount = cycleReplicas.Count;
         int targetVisited = IntervalSlicing.TargetCompleted(replicaCount, cycleElapsedSeconds, cycleSeconds);
-        int sliceCount = targetVisited - cycleVisited;
+        int sliceCount = IntervalSlicing.BoundedDueCount(targetVisited, cycleVisited, MaximumSpawnVisitsPerTick);
         for (int visited = 0; visited < sliceCount; visited++)
         {
+            if (!spheres.HasQueueRoomFor(SphereSmokeParticles.MaximumSpheresPerTick)) return;
+
             int replicaIndex = (cycleStartIndex + cycleVisited++) % replicaCount;
+            nextUnsortedReplicaIndex = SmokeParcelReplicaSelection.NextStartIndex(replicaIndex, replicaCount);
             SmokeParcelReplica replica = cycleReplicas[replicaIndex];
             if (!spawnElapsedByParcel.TryGetValue(replica.Handle, out float elapsed))
                 elapsed = SphereSmokeParticles.InitialSpawnElapsed;
@@ -133,8 +239,6 @@ public sealed class SmokeParcelParticleSpawner
 
             if (!TrySpawnSpheres(spheres, replica, random))
             {
-                if (!SortParcelsByDistance)
-                    nextUnsortedReplicaIndex = SmokeParcelReplicaSelection.NextStartIndex(replicaIndex, replicaCount);
                 cycleVisited = replicaCount;
                 return;
             }
@@ -142,6 +246,8 @@ public sealed class SmokeParcelParticleSpawner
             if (SphereSmokeParticles.ShouldSpawnEmbers(replica.IsSemiporous)) SpawnEmbers(replica, random);
         }
     }
+
+    private static float SpawnRate() => RealSmokeClientConfig.Instance.ClientSmokeThickness / ThicknessAtDefaultSetting;
 
     private bool TrySpawnSpheres(SphereParticleSystem spheres, SmokeParcelReplica replica, Random random)
     {
@@ -186,5 +292,36 @@ public sealed class SmokeParcelParticleSpawner
             new Vec3d(replica.VelocityX, replica.VelocityY, replica.VelocityZ), buoyancy, hue, quantity)[0];
         embers.basePos.Set(replica.PositionX, replica.PositionY, replica.PositionZ);
         clientApi.World.SpawnParticles(embers, null);
+    }
+}
+
+public enum SmokeParcelSpawnerPass
+{
+    None,
+    Decode,
+    Preparation
+}
+
+/// <summary>
+/// A client tick listener runs once per rendered frame however short its interval, so decoding an
+/// incoming revision and preparing a spawn cycle — both driven by the replication interval, and the
+/// two costliest passes on the main thread — would otherwise fall on the same frame. One runs per
+/// frame, and the one that did not run last frame wins contention so that neither starves at a frame
+/// rate low enough for a revision's decode to outlast a cycle.
+/// </summary>
+public static class SmokeParcelSpawnerSchedule
+{
+    private const float LongestCreditedRoundSeconds = 2f;
+
+    public static float CreditedRoundSeconds(float secondsSinceLastRound) =>
+        float.IsNaN(secondsSinceLastRound) ? 0f : Math.Clamp(secondsSinceLastRound, 0f, LongestCreditedRoundSeconds);
+
+    public static SmokeParcelSpawnerPass ChoosePass(bool decodeDue, bool preparationDue, SmokeParcelSpawnerPass lastPass)
+    {
+        if (!decodeDue) return preparationDue ? SmokeParcelSpawnerPass.Preparation : SmokeParcelSpawnerPass.None;
+        if (!preparationDue) return SmokeParcelSpawnerPass.Decode;
+        return lastPass == SmokeParcelSpawnerPass.Decode
+            ? SmokeParcelSpawnerPass.Preparation
+            : SmokeParcelSpawnerPass.Decode;
     }
 }

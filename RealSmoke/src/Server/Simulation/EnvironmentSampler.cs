@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 
@@ -71,20 +72,20 @@ public sealed class EnvironmentSampler
     {
         this.blockAccessor = blockAccessor ?? throw new ArgumentNullException(nameof(blockAccessor));
         this.chunkReads = chunkReads ?? throw new ArgumentNullException(nameof(chunkReads));
-        cache = new SmokeEnvironmentCache(SampleBlock);
-        temperatures = new ResampledBlockCache<float>(SampleTemperatureCell, ClimateLifetimeSteps);
-        windSpeeds = new ResampledBlockCache<(double X, double Z)>(SampleWindCell, ClimateLifetimeSteps);
+        cache = new SmokeEnvironmentCache(SampleBlock, phaseOffset: SmokeCachePhases.Environment);
+        temperatures = new ResampledBlockCache<float>(SampleTemperatureCell, ClimateLifetimeSteps,
+            phaseOffset: SmokeCachePhases.Temperature);
+        windSpeeds = new ResampledBlockCache<(double X, double Z)>(SampleWindCell, ClimateLifetimeSteps,
+            phaseOffset: SmokeCachePhases.Wind);
         rainfallSearch = new RainfallSearch(IsPassableForRainfall, blockAccessor.GetRainMapHeightAt);
     }
 
-    public int CacheHits => cache.Hits;
-    public int CacheMisses => cache.Misses;
 
-    public void BeginStep()
+    public void AddUpkeepPasses(List<Action> passes)
     {
-        cache.BeginStep();
-        temperatures.BeginStep();
-        windSpeeds.BeginStep();
+        passes.Add(temperatures.BeginStep);
+        passes.Add(windSpeeds.BeginStep);
+        passes.Add(cache.BeginStep);
     }
 
     public SmokeEnvironmentSample Sample(double x, double y, double z)
@@ -176,9 +177,9 @@ public sealed class SmokeEnvironmentCache
 
     private readonly ResampledBlockCache<SmokeEnvironmentSample> samples;
 
-    public SmokeEnvironmentCache(System.Func<int, int, int, SmokeEnvironmentSample> sampleBlock)
+    public SmokeEnvironmentCache(System.Func<int, int, int, SmokeEnvironmentSample> sampleBlock, int phaseOffset = 0)
     {
-        samples = new ResampledBlockCache<SmokeEnvironmentSample>(sampleBlock, LifetimeSteps);
+        samples = new ResampledBlockCache<SmokeEnvironmentSample>(sampleBlock, LifetimeSteps, phaseOffset);
     }
 
     public int Hits => samples.Hits;
@@ -205,10 +206,10 @@ public sealed class ResampledBlockCache<T>
     private readonly System.Func<int, int, int, T> sampleBlock;
     private readonly BlockCohortCache<T> samples;
 
-    public ResampledBlockCache(System.Func<int, int, int, T> sampleBlock, int lifetimeSteps)
+    public ResampledBlockCache(System.Func<int, int, int, T> sampleBlock, int lifetimeSteps, int phaseOffset = 0)
     {
         this.sampleBlock = sampleBlock ?? throw new ArgumentNullException(nameof(sampleBlock));
-        samples = new BlockCohortCache<T>(ResampledEveryLifetime, lifetimeSteps);
+        samples = new BlockCohortCache<T>(ResampledEveryLifetime, lifetimeSteps, phaseOffset: phaseOffset);
     }
 
     public int Hits { get; private set; }

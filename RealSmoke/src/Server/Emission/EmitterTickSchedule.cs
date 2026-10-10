@@ -1,18 +1,21 @@
 using System;
 using System.Collections.Generic;
+using RealSmoke.Smoke.Simulation;
 
 namespace RealSmoke;
 
 /// <summary>
-/// Runs one cohort of emitter ticks per slice, so no more than a slice's share of emitters ever
-/// works on the same server frame. Per-block tick listeners cannot guarantee that: the engine
-/// re-phases a listener to the frame it fired on, so any hitch leaves every overdue listener
-/// sharing one phase from then on.
+/// Runs one cohort of emitter ticks per physics slice, so no more than a slice's share of emitters
+/// ever works on the same server frame, and an emitter still ticks once per
+/// <see cref="TickIntervalMilliseconds"/> however finely the step is sliced. Per-block tick listeners
+/// cannot guarantee that: the engine re-phases a listener to the frame it fired on, so any hitch
+/// leaves every overdue listener sharing one phase from then on.
 /// </summary>
 public sealed class EmitterTickSchedule
 {
-    public const int SliceMilliseconds = 100;
-    public const int CohortCount = 10;
+    public const int SliceMilliseconds = SmokeStepSlices.SliceMilliseconds;
+    private const int TickIntervalMilliseconds = 1000;
+    public const int CohortCount = TickIntervalMilliseconds / SliceMilliseconds;
 
     private const int NotVisiting = -1;
 

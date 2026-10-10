@@ -159,4 +159,15 @@ public class IntervalSlicingTest
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new IntervalRoundRobin(intervalSeconds));
     }
+
+    [Theory]
+    [InlineData(10, 4, 3, 3)]
+    [InlineData(10, 4, 100, 6)]
+    [InlineData(4, 4, 3, 0)]
+    [InlineData(4, 9, 3, 0)]
+    [InlineData(10, 0, 0, 0)]
+    public void Due_visits_are_bounded_per_callback_and_never_negative(int target, int visited, int maximum, int expected)
+    {
+        Assert.Equal(expected, IntervalSlicing.BoundedDueCount(target, visited, maximum));
+    }
 }

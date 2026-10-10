@@ -332,9 +332,8 @@ public static class SmokeParcelReplicaSelection
     {
         if (replicas == null) throw new ArgumentNullException(nameof(replicas));
 
-        double maximumDistanceSquared = Math.Max(0, effectiveDistance) * Math.Max(0, effectiveDistance);
         int originalCount = replicas.Count;
-        replicas.RemoveAll(replica => DistanceSquared(replica, x, y, z) > maximumDistanceSquared);
+        replicas.RemoveAll(replica => !IsWithin(replica, x, y, z, effectiveDistance));
         if (sortByDistance)
         {
             cameraX = x;
@@ -348,6 +347,12 @@ public static class SmokeParcelReplicaSelection
     public static int NextStartIndex(int attemptedIndex, int replicaCount)
     {
         return replicaCount > 0 ? (attemptedIndex + 1) % replicaCount : 0;
+    }
+
+    public static bool IsWithin(SmokeParcelReplica replica, double x, double y, double z, double effectiveDistance)
+    {
+        double maximumDistance = Math.Max(0, effectiveDistance);
+        return DistanceSquared(replica, x, y, z) <= maximumDistance * maximumDistance;
     }
 
     private static int Compare(SmokeParcelReplica first, SmokeParcelReplica second)
@@ -370,49 +375,119 @@ public static class SmokeParcelReplicaSelection
     }
 }
 
+/// <summary>
+/// A complete newer revision cuts the current decode short. The server sends nearest first, so a
+/// slow client keeps the nearest smoke instead of never finishing a revision.
+/// </summary>
 public sealed class SmokeParcelReplicaStore
 {
-    private readonly Dictionary<SmokeParcelHandle, SmokeParcelReplica> replicas = new Dictionary<SmokeParcelHandle, SmokeParcelReplica>();
-    private readonly Dictionary<int, SmokeParcelReplicationBatch> pendingParts = new Dictionary<int, SmokeParcelReplicationBatch>();
-    private uint pendingRevision;
-    private int pendingPartCount;
+    private Dictionary<SmokeParcelHandle, SmokeParcelReplica> replicas = new Dictionary<SmokeParcelHandle, SmokeParcelReplica>();
+    private Dictionary<SmokeParcelHandle, SmokeParcelReplica> staging = new Dictionary<SmokeParcelHandle, SmokeParcelReplica>();
+    private readonly Dictionary<int, SmokeParcelReplicationBatch> arrivingParts = new Dictionary<int, SmokeParcelReplicationBatch>();
+    private readonly Dictionary<int, SmokeParcelReplicationBatch> decodingParts = new Dictionary<int, SmokeParcelReplicationBatch>();
+    private uint arrivingRevision;
+    private int arrivingPartCount;
+    private uint decodingRevision;
+    private int decodingPartCount;
+    private int decodingPartIndex;
+    private int decodingByteOffset;
+    private float decodingDistance;
+    private bool isDecoding;
 
     public uint Revision { get; private set; }
     public float EffectiveDistance { get; private set; }
     public int Count => replicas.Count;
+    public bool HasCompleteRevision => isDecoding;
+    public uint PendingRevision => isDecoding ? decodingRevision : arrivingRevision;
 
     public bool TryApply(SmokeParcelReplicationBatch batch)
     {
-        if (!IsWellFormed(batch) || batch.Revision <= Revision) return false;
-        if (pendingParts.Count > 0 && batch.Revision != pendingRevision)
+        Queue(batch);
+        return AdvancePending(int.MaxValue);
+    }
+
+    public void Queue(SmokeParcelReplicationBatch batch)
+    {
+        if (!IsWellFormed(batch) || batch.Revision <= Revision) return;
+        if (isDecoding && batch.Revision <= decodingRevision) return;
+        if (arrivingParts.Count > 0 && batch.Revision != arrivingRevision)
         {
-            if (batch.Revision < pendingRevision) return false;
-            pendingParts.Clear();
+            if (batch.Revision < arrivingRevision) return;
+            arrivingParts.Clear();
         }
 
-        if (pendingParts.Count == 0)
+        if (arrivingParts.Count == 0)
         {
-            pendingRevision = batch.Revision;
-            pendingPartCount = batch.PartCount;
+            arrivingRevision = batch.Revision;
+            arrivingPartCount = batch.PartCount;
         }
-        else if (batch.PartCount != pendingPartCount)
+        else if (batch.PartCount != arrivingPartCount)
         {
-            return false;
+            return;
         }
 
-        pendingParts[batch.PartIndex] = batch;
-        if (pendingParts.Count != pendingPartCount) return false;
+        arrivingParts[batch.PartIndex] = batch;
+        StartDecodingIfIdle();
+    }
 
+    public bool AdvancePending(int maximumRecords, Action<SmokeParcelReplica> onRecord = null)
+    {
+        if (!isDecoding || maximumRecords <= 0) return false;
+
+        int decodedRecords = 0;
+        while (decodingPartIndex < decodingPartCount && decodedRecords < maximumRecords)
+        {
+            byte[] records = decodingParts[decodingPartIndex].PackedRecords;
+            if (records == null || decodingByteOffset == records.Length)
+            {
+                decodingPartIndex++;
+                decodingByteOffset = 0;
+                continue;
+            }
+
+            SmokeParcelReplica replica = SmokeParcelRecordCodec.Read(
+                records.AsSpan(decodingByteOffset, SmokeParcelRecordCodec.RecordLength));
+            staging[replica.Handle] = replica;
+            onRecord?.Invoke(replica);
+            decodingByteOffset += SmokeParcelRecordCodec.RecordLength;
+            decodedRecords++;
+        }
+
+        if (decodingPartIndex < decodingPartCount &&
+            decodingByteOffset == (decodingParts[decodingPartIndex].PackedRecords?.Length ?? 0))
+        {
+            decodingPartIndex++;
+            decodingByteOffset = 0;
+        }
+
+        if (decodingPartIndex != decodingPartCount && !IsNewerRevisionComplete) return false;
+
+        replicas.EnsureCapacity(staging.Count);
         replicas.Clear();
-        for (int partIndex = 0; partIndex < pendingPartCount; partIndex++)
-        {
-            ApplyRecords(pendingParts[partIndex].PackedRecords);
-        }
-
-        Revision = pendingRevision;
-        EffectiveDistance = batch.EffectiveDistance;
-        pendingParts.Clear();
+        (replicas, staging) = (staging, replicas);
+        Revision = decodingRevision;
+        EffectiveDistance = decodingDistance;
+        decodingParts.Clear();
+        isDecoding = false;
+        StartDecodingIfIdle();
         return true;
+    }
+
+    private bool IsNewerRevisionComplete => arrivingParts.Count > 0 && arrivingParts.Count == arrivingPartCount;
+
+    private void StartDecodingIfIdle()
+    {
+        if (isDecoding || !IsNewerRevisionComplete) return;
+
+        foreach (KeyValuePair<int, SmokeParcelReplicationBatch> part in arrivingParts) decodingParts[part.Key] = part.Value;
+        arrivingParts.Clear();
+        decodingRevision = arrivingRevision;
+        decodingPartCount = arrivingPartCount;
+        decodingPartIndex = 0;
+        decodingByteOffset = 0;
+        decodingDistance = decodingParts[0].EffectiveDistance;
+        staging.Clear();
+        isDecoding = true;
     }
 
     public bool TryGet(SmokeParcelHandle handle, out SmokeParcelReplica replica)
@@ -434,13 +509,4 @@ public sealed class SmokeParcelReplicaStore
             && SmokeParcelRecordCodec.IsWholeRecords(batch.PackedRecords);
     }
 
-    private void ApplyRecords(byte[] packedRecords)
-    {
-        if (packedRecords == null) return;
-        for (int offset = 0; offset < packedRecords.Length; offset += SmokeParcelRecordCodec.RecordLength)
-        {
-            SmokeParcelReplica replica = SmokeParcelRecordCodec.Read(packedRecords.AsSpan(offset, SmokeParcelRecordCodec.RecordLength));
-            replicas[replica.Handle] = replica;
-        }
-    }
 }

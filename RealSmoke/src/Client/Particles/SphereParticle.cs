@@ -15,7 +15,7 @@ public class SphereParticle : ParticleBase
     public static readonly int[] ByteInterleaveSizes = [4, 4, 4];
     public static readonly int[] ByteInterleaveOffsets = [0, 4, 8];
 
-    private const byte SlowTickInterval = 2;
+    private const byte SlowTickInterval = SphereParticleSlowSchedule.TickInterval - 1;
     private const double CollisionTravelShare = 0.999;
     private static readonly Vec3f UprightAxis = new Vec3f(0, 1, 0);
 
@@ -73,9 +73,10 @@ public class SphereParticle : ParticleBase
         Alive = true;
     }
 
-    public void OnSpawned(ParticlePhysics physicsSim)
+    public void OnSpawned(ParticlePhysics physicsSim, long spawnOrdinal)
     {
         SlowTick(physicsSim);
+        tickCount = SphereParticleSlowSchedule.InitialCounter(spawnOrdinal);
     }
 
     public void TickFollowing(in SphereParticleFollowStep step, SphereParcelSnapshot parcels, float snapshotAge,
@@ -308,4 +309,11 @@ public class SphereParticle : ParticleBase
         instanceFloats[posPosition++] = axis.Y;
         instanceFloats[posPosition++] = axis.Z;
     }
+}
+
+public static class SphereParticleSlowSchedule
+{
+    public const byte TickInterval = 3;
+
+    public static byte InitialCounter(long spawnOrdinal) => (byte)(spawnOrdinal % TickInterval);
 }

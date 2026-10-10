@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Vintagestory.API.Common;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
@@ -45,8 +46,9 @@ public sealed class SmokeFlowField : IDisposable
         blockAccessor = serverApi.World.BlockAccessor;
         porousTags = serverApi.CollectibleTagRegistry.CreateTagSet("porous");
         semiporousTags = serverApi.CollectibleTagRegistry.CreateTagSet("semiporous");
-        cells = new SmokeCellCache(ReadCell, ReadingLifetimeSteps);
-        fields = new SmokeBlockFields(cells.CellAt, cells.Changes, EscapeHorizontalReach, EscapeClimbGoal);
+        cells = new SmokeCellCache(ReadCell, ReadingLifetimeSteps, SmokeCachePhases.Cells);
+        fields = new SmokeBlockFields(cells.CellAt, cells.Changes, EscapeHorizontalReach, EscapeClimbGoal,
+            phaseOffset: SmokeCachePhases.Fields);
         FieldAtLookup = fields.FieldAt;
 
         serverEvents = serverApi.Event;
@@ -62,10 +64,10 @@ public sealed class SmokeFlowField : IDisposable
 
     public System.Func<int, int, int, SmokeBlockField> FieldAtLookup { get; }
 
-    public void BeginStep()
+    public void AddUpkeepPasses(List<Action> passes)
     {
-        cells.BeginStep();
-        fields.BeginStep();
+        passes.Add(cells.BeginStep);
+        passes.Add(fields.BeginStep);
     }
 
     public SmokeBlockField FieldAt(int x, int y, int z) => fields.FieldAt(x, y, z);

@@ -11,6 +11,16 @@ public sealed class SmokeParcelServerSession
     public uint Revision { get; private set; }
     public int InterestCount { get; set; } = int.MaxValue;
 
+    public bool IsInterested(SmokeParcelHandle parcel, in SmokeParcelReplicationSource state,
+        double centerX, double centerY, double centerZ, double effectiveDistance)
+    {
+        double xDistance = state.PositionX - centerX;
+        double yDistance = state.PositionY - centerY;
+        double zDistance = state.PositionZ - centerZ;
+        double distanceSquared = xDistance * xDistance + yDistance * yDistance + zDistance * zDistance;
+        return SmokeParcelInterest.Contains(distanceSquared, effectiveDistance, sentParcels.Contains(parcel));
+    }
+
     public void RetainInterest(
         double centerX,
         double centerY,
@@ -23,11 +33,7 @@ public sealed class SmokeParcelServerSession
         for (int parcelIndex = 0; parcelIndex < parcels.Count; parcelIndex++)
         {
             SmokeParcelReplicationSource state = states[parcelIndex];
-            double xDistance = state.PositionX - centerX;
-            double yDistance = state.PositionY - centerY;
-            double zDistance = state.PositionZ - centerZ;
-            double distanceSquared = xDistance * xDistance + yDistance * yDistance + zDistance * zDistance;
-            if (!SmokeParcelInterest.Contains(distanceSquared, effectiveDistance, sentParcels.Contains(parcels[parcelIndex])))
+            if (!IsInterested(parcels[parcelIndex], state, centerX, centerY, centerZ, effectiveDistance))
             {
                 continue;
             }

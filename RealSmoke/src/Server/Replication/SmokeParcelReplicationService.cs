@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using RealSmoke.Config;
 using RealSmoke.Smoke.Simulation;
@@ -11,7 +12,26 @@ public sealed class SmokeParcelReplicationService
 {
     public const int CadenceMilliseconds = 200;
     public const float IntervalSeconds = CadenceMilliseconds / 1000f;
-    private const int SliceMilliseconds = 20;
+    private const int MaximumSelectionCandidatesPerSlice = 1024;
+    private const int MaximumPartsPerSlice = 2;
+
+    private sealed class PendingSend
+    {
+        public readonly List<SmokeParcelHandle> Parcels = new List<SmokeParcelHandle>();
+        public readonly List<SmokeParcelHandle> Candidates = new List<SmokeParcelHandle>();
+        public readonly List<SmokeParcelReplicationSource> Sources = new List<SmokeParcelReplicationSource>();
+        public IServerPlayer Player;
+        public SmokeParcelServerSession Session;
+        public double CenterX, CenterY, CenterZ;
+        public uint Revision;
+        public int InterestRadius;
+        public int ParcelCap;
+        public int NextCandidate;
+        public int PartCount;
+        public int NextPart;
+        public bool IsPreparing;
+        public bool IsQueued;
+    }
 
     private readonly ICoreServerAPI serverApi;
     private readonly SmokeController smokeController;
@@ -20,11 +40,12 @@ public sealed class SmokeParcelReplicationService
     private readonly Dictionary<string, int> debugRadiusByPlayer = new Dictionary<string, int>();
     private readonly List<SmokeParcelHandle> parcels = new List<SmokeParcelHandle>();
     private readonly List<SmokeParcelState> debugStates = new List<SmokeParcelState>();
-    private readonly List<SmokeParcelReplicationSource> sources = new List<SmokeParcelReplicationSource>();
     private readonly SmokeParcelNearestSelector nearestSelector = new SmokeParcelNearestSelector();
     private readonly SmokeParcelPacketWriter packetWriter = new SmokeParcelPacketWriter();
-    private readonly List<byte[]> packets = new List<byte[]>();
     private readonly SmokeParcelReplicationBatch packetType = new SmokeParcelReplicationBatch();
+    private readonly Dictionary<string, PendingSend> pendingByPlayer = new Dictionary<string, PendingSend>();
+    private readonly Queue<PendingSend> preparingSends = new Queue<PendingSend>();
+    private readonly Queue<PendingSend> pendingSends = new Queue<PendingSend>();
     private readonly IntervalRoundRobin schedule = new IntervalRoundRobin(IntervalSeconds);
     private readonly List<IServerPlayer> scheduledPlayers = new List<IServerPlayer>();
     private readonly List<int> interestCounts = new List<int>();
@@ -36,8 +57,11 @@ public sealed class SmokeParcelReplicationService
         this.smokeController = smokeController;
         this.channel = channel;
         serverApi.Event.RegisterGameTickListener(OnDebugTick, CadenceMilliseconds);
-        serverApi.Event.RegisterGameTickListener(OnReplicationSliceTick, SliceMilliseconds);
-        serverApi.Event.PlayerDisconnect += player => sessionsByPlayer.Remove(player.PlayerUID);
+        serverApi.Event.PlayerDisconnect += player =>
+        {
+            sessionsByPlayer.Remove(player.PlayerUID);
+            pendingByPlayer.Remove(player.PlayerUID);
+        };
     }
 
     public bool ToggleDebug(IServerPlayer player, int radius)
@@ -66,7 +90,7 @@ public sealed class SmokeParcelReplicationService
         }
     }
 
-    private void OnReplicationSliceTick(float elapsedSeconds)
+    public void OnReplicationSliceTick(float elapsedSeconds)
     {
         if (schedule.IsIntervalDue)
         {
@@ -84,24 +108,16 @@ public sealed class SmokeParcelReplicationService
 
         int firstDuePlayer = schedule.ServedCount;
         int duePlayerCount = schedule.Advance(elapsedSeconds);
-        if (duePlayerCount == 0) return;
 
-        long replicationStartedTimestamp = SmokePerformanceInstrumentation.BeginMeasurement();
-        long recordCount = 0;
-        long byteCount = 0;
-        long packetCount = 0;
         for (int playerIndex = firstDuePlayer; playerIndex < firstDuePlayer + duePlayerCount; playerIndex++)
         {
             IServerPlayer player = scheduledPlayers[playerIndex];
             if (player.Entity == null || player.ConnectionState != EnumClientState.Playing) continue;
 
-            (int records, long bytes, int sentPackets) = SendReplication(player);
-            recordCount += records;
-            byteCount += bytes;
-            packetCount += sentPackets;
+            PrepareReplication(player);
         }
-        SmokePerformanceInstrumentation.CompleteReplication(
-            replicationStartedTimestamp, recordCount, byteCount, packetCount);
+        SendPendingParts();
+        AdvancePreparation();
     }
 
     private int ShareBandwidthAmongScheduledPlayers()
@@ -140,8 +156,15 @@ public sealed class SmokeParcelReplicationService
         channel.SendPacket(new SmokeParcelDebugBatch { Enabled = true, Records = records }, player);
     }
 
-    private (int Records, long Bytes, int Packets) SendReplication(IServerPlayer player)
+    private void PrepareReplication(IServerPlayer player)
     {
+        if (!pendingByPlayer.TryGetValue(player.PlayerUID, out PendingSend pending))
+        {
+            pending = new PendingSend();
+            pendingByPlayer.Add(player.PlayerUID, pending);
+        }
+
+        if (pending.IsPreparing || pending.IsQueued) return;
         if (!sessionsByPlayer.TryGetValue(player.PlayerUID, out SmokeParcelServerSession session))
         {
             session = new SmokeParcelServerSession();
@@ -151,24 +174,85 @@ public sealed class SmokeParcelReplicationService
         int interestRadius = RealSmokeConfig.Instance.MaxSmokeDistanceToPlayer;
         float queryRadius = (float)SmokeParcelInterest.QueryDistance(interestRadius);
         EntityPos playerPosition = player.Entity.Pos;
-        smokeController.CopyReplicationSourcesInRange(playerPosition.XYZ, queryRadius, queryRadius, parcels, sources);
-        session.RetainInterest(playerPosition.X, playerPosition.Y, playerPosition.Z, interestRadius, parcels, sources);
-        session.InterestCount = parcels.Count;
-        nearestSelector.KeepNearest(parcels, sources, playerPosition.X, playerPosition.Y, playerPosition.Z,
-            parcelCapThisInterval);
-        if (!session.BeginRevision(parcels, interestRadius))
+        smokeController.QueryParcels(playerPosition.XYZ, queryRadius, queryRadius, pending.Candidates);
+        pending.Parcels.Clear();
+        pending.Sources.Clear();
+        pending.Player = player;
+        pending.Session = session;
+        pending.CenterX = playerPosition.X;
+        pending.CenterY = playerPosition.Y;
+        pending.CenterZ = playerPosition.Z;
+        pending.InterestRadius = interestRadius;
+        pending.ParcelCap = parcelCapThisInterval;
+        pending.NextCandidate = 0;
+        pending.IsPreparing = true;
+        preparingSends.Enqueue(pending);
+    }
+
+    private void AdvancePreparation()
+    {
+        if (preparingSends.Count == 0) return;
+
+        PendingSend pending = preparingSends.Dequeue();
+        if (!pendingByPlayer.TryGetValue(pending.Player.PlayerUID, out PendingSend current)
+            || !ReferenceEquals(current, pending)
+            || pending.Player.Entity == null || pending.Player.ConnectionState != EnumClientState.Playing)
         {
-            return (0, 0, 0);
+            pending.IsPreparing = false;
+            return;
         }
 
-        packetWriter.Write(session.Revision, interestRadius, parcels, sources, packets);
-        long byteCount = 0;
-        foreach (byte[] packet in packets)
+        int untilCandidate = Math.Min(pending.Candidates.Count,
+            pending.NextCandidate + MaximumSelectionCandidatesPerSlice);
+        for (; pending.NextCandidate < untilCandidate; pending.NextCandidate++)
         {
-            channel.SendPacket(packetType, packet, player);
-            byteCount += packet.Length;
+            SmokeParcelHandle parcel = pending.Candidates[pending.NextCandidate];
+            if (!smokeController.TryGetReplicationSource(parcel, out SmokeParcelReplicationSource source)
+                || !pending.Session.IsInterested(parcel, source,
+                    pending.CenterX, pending.CenterY, pending.CenterZ, pending.InterestRadius)) continue;
+
+            pending.Parcels.Add(parcel);
+            pending.Sources.Add(source);
         }
 
-        return (parcels.Count, byteCount, packets.Count);
+        if (pending.NextCandidate < pending.Candidates.Count)
+        {
+            preparingSends.Enqueue(pending);
+            return;
+        }
+
+        pending.IsPreparing = false;
+        pending.Session.InterestCount = pending.Parcels.Count;
+        nearestSelector.SortNearestFirst(pending.Parcels, pending.Sources,
+            pending.CenterX, pending.CenterY, pending.CenterZ, pending.ParcelCap);
+        if (!pending.Session.BeginRevision(pending.Parcels, pending.InterestRadius)) return;
+
+        pending.Revision = pending.Session.Revision;
+        pending.PartCount = packetWriter.PartCount(pending.Parcels, pending.Sources);
+        pending.NextPart = 0;
+        pending.IsQueued = true;
+        pendingSends.Enqueue(pending);
+    }
+
+    private void SendPendingParts()
+    {
+        for (int sent = 0; sent < MaximumPartsPerSlice && pendingSends.Count > 0; sent++)
+        {
+            PendingSend pending = pendingSends.Dequeue();
+            if (!pendingByPlayer.TryGetValue(pending.Player.PlayerUID, out PendingSend current)
+                || !ReferenceEquals(current, pending)
+                || pending.Player.Entity == null || pending.Player.ConnectionState != EnumClientState.Playing)
+            {
+                pending.IsQueued = false;
+                continue;
+            }
+
+            byte[] packet = packetWriter.WritePart(pending.Revision, pending.InterestRadius,
+                pending.Parcels, pending.Sources, pending.NextPart);
+            channel.SendPacket(packetType, packet, pending.Player);
+            pending.NextPart++;
+            if (pending.NextPart == pending.PartCount) pending.IsQueued = false;
+            else pendingSends.Enqueue(pending);
+        }
     }
 }

@@ -87,11 +87,26 @@ public static class SphereSmokeParticles
     {
         if (!float.IsFinite(deltaTime) || deltaTime <= 0
             || !float.IsFinite(thickness) || thickness <= 0) return false;
-        float spawnInterval = SpawnIntervalSeconds / thickness;
+        float spawnInterval = SpawnIntervalFor(thickness);
         double accumulatedElapsed = (double)elapsed + deltaTime;
-        elapsed = (float)(accumulatedElapsed % spawnInterval);
-        if (accumulatedElapsed < spawnInterval) return false;
+        if (accumulatedElapsed < spawnInterval)
+        {
+            elapsed = (float)accumulatedElapsed;
+            return false;
+        }
+
+        // Carrying more than one interval would turn a long absence into a burst.
+        elapsed = (float)Math.Min(accumulatedElapsed - spawnInterval, spawnInterval);
         return true;
+    }
+
+    public static float SpawnIntervalFor(float thickness) => SpawnIntervalSeconds / thickness;
+
+    public static float MeanLifeLength(float plannedLife)
+    {
+        float meanVarianceShare = LifeVarianceShare / 2f;
+        float mean = float.IsFinite(plannedLife) ? plannedLife * (1f - meanVarianceShare) : MaximumPuffSeconds;
+        return Math.Clamp(mean, ShortestPuffSeconds, MaximumPuffSeconds);
     }
 
     public static bool ShouldSpawnEmbers(bool isSemiporous) => !isSemiporous;

@@ -11,26 +11,20 @@ public sealed class SmokeController : IDisposable
     internal const int PhysicsStepMilliseconds = 100;
     internal const int SlowStepMilliseconds = 500;
     internal const float StepSeconds = PhysicsStepMilliseconds / 1000f;
-    private const int MaximumCatchUpSteps = 5;
     private const int InteractionSlice = SmokeStepSlices.SliceCount / 2;
     private const int LastSlice = SmokeStepSlices.SliceCount - 1;
 
-    private readonly ICoreServerAPI serverApi;
-    private readonly FixedStepAccumulator sliceSchedule = new FixedStepAccumulator(
-        SmokeStepSlices.SliceMilliseconds / 1000.0,
-        MaximumCatchUpSteps * SmokeStepSlices.SliceCount);
     private readonly SmokeParcelAuthority parcelAuthority;
     private readonly SmokeParcelSimulator parcelSimulator;
     private readonly List<SmokeParcelHandle> createdParcels;
-    private readonly long tickListenerId;
+    private bool stepOpen;
 
     public SmokeController(ICoreServerAPI serverApi)
     {
-        this.serverApi = serverApi ?? throw new ArgumentNullException(nameof(serverApi));
+        if (serverApi == null) throw new ArgumentNullException(nameof(serverApi));
         parcelAuthority = new SmokeParcelAuthority(Math.Max(RealSmokeConfig.Instance.MaxSmokeParcels, 1));
         parcelSimulator = new SmokeParcelSimulator(serverApi);
         createdParcels = new List<SmokeParcelHandle>(Math.Max(RealSmokeConfig.Instance.MaxSmokeParcels, 1));
-        tickListenerId = serverApi.Event.RegisterGameTickListener(OnServerTick, SmokeStepSlices.SliceMilliseconds);
     }
 
     public long PhysicsStepCount { get; private set; }
@@ -64,11 +58,8 @@ public sealed class SmokeController : IDisposable
         parcelAuthority.CopyStatesInRange(center, horizontalRange, verticalRange, parcels, states);
     }
 
-    public void CopyReplicationSourcesInRange(Vec3d center, float horizontalRange, float verticalRange,
-        List<SmokeParcelHandle> parcels, List<SmokeParcelReplicationSource> sources)
-    {
-        parcelAuthority.CopyReplicationSourcesInRange(center, horizontalRange, verticalRange, parcels, sources);
-    }
+    public bool TryGetReplicationSource(SmokeParcelHandle parcel, out SmokeParcelReplicationSource source) =>
+        parcelAuthority.TryGetReplicationSource(parcel, out source);
 
     public void QueryParcels(Vec3d center, float horizontalRange, float verticalRange, List<SmokeParcelHandle> results)
     {
@@ -132,22 +123,26 @@ public sealed class SmokeController : IDisposable
 
     public void Dispose()
     {
-        serverApi.Event.UnregisterGameTickListener(tickListenerId);
         parcelSimulator.Dispose();
     }
 
     // Config editors such as AutoConfigLib mutate RealSmokeConfig.Instance in place, so the file
     // poll never sees a change; the limit is therefore applied from the live instance every tick.
-    private void OnServerTick(float elapsedSeconds)
+    public void AdvanceServerSlice()
     {
         ApplyConfiguredCapacityLimit();
         if (!RealSmokeConfig.Instance.Enabled)
         {
             if (parcelAuthority.Count > 0) parcelAuthority.Clear();
+            stepOpen = false;
+            SliceCount++;
             return;
         }
 
-        sliceSchedule.Advance(elapsedSeconds, AdvanceSlice);
+        int slice = (int)(SliceCount % SmokeStepSlices.SliceCount);
+        if (slice == 0) stepOpen = true;
+        if (stepOpen) AdvanceSlice(slice);
+        SliceCount++;
     }
 
     private void ApplyConfiguredCapacityLimit()
@@ -156,31 +151,21 @@ public sealed class SmokeController : IDisposable
         if (configuredLimit != parcelAuthority.CapacityLimit) parcelAuthority.SetCapacityLimit(configuredLimit);
     }
 
-    // The step's fixed work is spread too: cache expiry opens it, the merge share sits mid-step,
-    // and the index and pressure map are rebuilt once every parcel has moved.
-    private void AdvanceSlice(double sliceSeconds)
+    // The step's fixed work is spread too: one cache's expiry per slice, the merge share mid-step,
+    // and the index and pressure map rebuilt once every parcel has moved.
+    private void AdvanceSlice(int slice)
     {
-        _ = sliceSeconds;
-        long startedTimestamp = SmokePerformanceInstrumentation.BeginMeasurement();
-        int slice = (int)(SliceCount % SmokeStepSlices.SliceCount);
-        if (slice == 0) parcelSimulator.BeginStep();
+        parcelSimulator.BeginSlice(slice);
 
-        int advancedCount = parcelAuthority.AdvanceSlice(parcelSimulator, StepSeconds, PhysicsStepCount, slice,
+        parcelAuthority.AdvanceSlice(parcelSimulator, StepSeconds, PhysicsStepCount, slice,
             createdParcels);
-        if (slice == InteractionSlice)
-        {
-            long interactionStartedTimestamp = SmokePerformanceInstrumentation.BeginMeasurement();
-            parcelAuthority.ProcessInteractions(parcelSimulator, PhysicsStepCount);
-            SmokePerformanceInstrumentation.CompleteInteraction(interactionStartedTimestamp);
-        }
+        if (slice == InteractionSlice) parcelAuthority.ProcessInteractions(parcelSimulator, PhysicsStepCount);
 
         if (slice == LastSlice)
         {
             parcelAuthority.CompleteStep(parcelSimulator);
             PhysicsStepCount++;
+            stepOpen = false;
         }
-
-        SliceCount++;
-        SmokePerformanceInstrumentation.CompleteSmokeWork(startedTimestamp, advancedCount);
     }
 }

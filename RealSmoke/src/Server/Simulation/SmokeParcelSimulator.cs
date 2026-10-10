@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using RealSmoke.Config;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
@@ -12,6 +13,7 @@ public sealed class SmokeParcelSimulator : IDisposable
     private readonly SmokeFlowField flowField;
     private readonly Random random;
     private readonly Func<double> nextRandom;
+    private readonly List<Action>[] upkeepPassesBySlice;
 
     public SmokeParcelSimulator(ICoreServerAPI serverApi)
     {
@@ -25,13 +27,23 @@ public sealed class SmokeParcelSimulator : IDisposable
         flowField = new SmokeFlowField(serverApi, chunkReads);
         random = new Random();
         nextRandom = random.NextDouble;
+
+        List<Action> passes = new List<Action> { chunkReads.BeginStep };
+        flowField.AddUpkeepPasses(passes);
+        environmentSampler.AddUpkeepPasses(passes);
+        upkeepPassesBySlice = new List<Action>[SmokeStepSlices.SliceCount];
+        for (int slice = 0; slice < upkeepPassesBySlice.Length; slice++) upkeepPassesBySlice[slice] = new List<Action>();
+        for (int pass = 0; pass < passes.Count; pass++)
+        {
+            upkeepPassesBySlice[SmokeCacheUpkeepSlices.SliceOfPass(passes.Count, pass, SmokeStepSlices.SliceCount)]
+                .Add(passes[pass]);
+        }
     }
 
-    public void BeginStep()
+    public void BeginSlice(int slice)
     {
-        chunkReads.BeginStep();
-        environmentSampler.BeginStep();
-        flowField.BeginStep();
+        List<Action> duePasses = upkeepPassesBySlice[slice];
+        for (int pass = 0; pass < duePasses.Count; pass++) duePasses[pass]();
     }
 
     public void Advance(
@@ -135,12 +147,5 @@ public sealed class SmokeParcelSimulator : IDisposable
         SmokeDisplacement.Advance(store, denseIndex, deltaTime, buoyancySign,
             flowField.FlowOf(field, buoyancySign, region), field, flowField.FieldAtLookup,
             SmokeCeilingLayer.RestingDepth(ownCellAmount, buoyancy), RealSmokeConfig.Instance.BuoyancyToFlowConversion);
-    }
-
-    public void RecordEnvironmentMetrics()
-    {
-        SmokePerformanceInstrumentation.RecordEnvironmentSamples(
-            environmentSampler.CacheHits,
-            environmentSampler.CacheMisses);
     }
 }

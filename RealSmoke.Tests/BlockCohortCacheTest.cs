@@ -10,6 +10,31 @@ public class BlockCohortCacheTest
     private const int IdleSteps = 5 * VisitSteps / 2;
 
     [Fact]
+    public void Offset_caches_visit_the_same_block_on_different_steps()
+    {
+        int firstVisits = 0;
+        int secondVisits = 0;
+        BlockCohortCache<string> first = new BlockCohortCache<string>(
+            (x, y, z, value) => { firstVisits++; return true; }, visitIntervalSteps: VisitSteps);
+        BlockCohortCache<string> second = new BlockCohortCache<string>(
+            (x, y, z, value) => { secondVisits++; return true; }, visitIntervalSteps: VisitSteps, phaseOffset: 1);
+        first.Add(3, 4, 5, "first");
+        second.Add(3, 4, 5, "second");
+
+        for (int step = 0; step < VisitSteps; step++)
+        {
+            int priorFirstVisits = firstVisits;
+            int priorSecondVisits = secondVisits;
+            first.BeginStep();
+            second.BeginStep();
+            Assert.False(firstVisits > priorFirstVisits && secondVisits > priorSecondVisits);
+        }
+
+        Assert.Equal(1, firstVisits);
+        Assert.Equal(1, secondVisits);
+    }
+
+    [Fact]
     public void A_value_in_use_is_kept_through_many_visits()
     {
         BlockCohortCache<string> cache = new BlockCohortCache<string>();

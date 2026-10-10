@@ -105,6 +105,56 @@ public class SmokeParcelReplicaStoreTest
     }
 
     [Fact]
+    public void Incremental_decode_publishes_only_a_complete_revision()
+    {
+        SmokeParcelReplicaStore replicas = new SmokeParcelReplicaStore();
+        SmokeParcelHandle old = new SmokeParcelHandle(9, 0);
+        SmokeParcelHandle first = new SmokeParcelHandle(1, 0);
+        SmokeParcelHandle second = new SmokeParcelHandle(2, 0);
+        Assert.True(replicas.TryApply(Batch(1, 0, 1, Record(old, 0, 0))));
+
+        replicas.Queue(Batch(2, 0, 1, Record(first, 1, 0), Record(second, 2, 0)));
+        Assert.False(replicas.AdvancePending(1));
+        Assert.Equal(1u, replicas.Revision);
+        Assert.True(replicas.TryGet(old, out _));
+        Assert.False(replicas.TryGet(first, out _));
+
+        Assert.True(replicas.AdvancePending(1));
+        Assert.Equal(2u, replicas.Revision);
+        Assert.False(replicas.TryGet(old, out _));
+        Assert.True(replicas.TryGet(first, out _));
+        Assert.True(replicas.TryGet(second, out _));
+    }
+
+    [Fact]
+    public void A_complete_newer_revision_cuts_the_decode_short_keeping_what_was_decoded()
+    {
+        SmokeParcelReplicaStore replicas = new SmokeParcelReplicaStore();
+        SmokeParcelHandle nearest = new SmokeParcelHandle(1, 0);
+        SmokeParcelHandle near = new SmokeParcelHandle(2, 0);
+        SmokeParcelHandle farther = new SmokeParcelHandle(3, 0);
+        SmokeParcelHandle farthest = new SmokeParcelHandle(4, 0);
+        SmokeParcelHandle newer = new SmokeParcelHandle(5, 0);
+
+        replicas.Queue(Batch(1, 0, 1, Record(nearest, 1, 0), Record(near, 2, 0), Record(farther, 3, 0),
+            Record(farthest, 4, 0)));
+        Assert.False(replicas.AdvancePending(1));
+        replicas.Queue(Batch(2, 0, 2, Record(newer, 5, 0)));
+        Assert.False(replicas.AdvancePending(1));
+        replicas.Queue(Batch(3, 0, 1, Record(newer, 5, 0)));
+
+        Assert.True(replicas.AdvancePending(1));
+        Assert.Equal(1u, replicas.Revision);
+        Assert.True(replicas.TryGet(farther, out _));
+        Assert.False(replicas.TryGet(farthest, out _));
+
+        Assert.True(replicas.AdvancePending(int.MaxValue));
+        Assert.Equal(3u, replicas.Revision);
+        Assert.True(replicas.TryGet(newer, out _));
+        Assert.False(replicas.TryGet(nearest, out _));
+    }
+
+    [Fact]
     public void Newer_revision_discards_an_incomplete_older_one()
     {
         SmokeParcelReplicaStore replicas = new SmokeParcelReplicaStore();

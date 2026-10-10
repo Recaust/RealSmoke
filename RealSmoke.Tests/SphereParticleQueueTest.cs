@@ -28,7 +28,7 @@ public class SphereParticleQueueTest
     }
 
     [Fact]
-    public void Full_spawn_queue_rejects_and_counts_discarded_requests()
+    public void Full_spawn_queue_rejects_further_requests()
     {
         SphereParticleSystem particles = new SphereParticleSystem();
         Assert.True(particles.Spawn(default));
@@ -40,17 +40,5 @@ public class SphereParticleQueueTest
         }
 
         Assert.False(admitted);
-        Assert.Equal(1, particles.DroppedSpawnCount);
-    }
-
-    [Fact]
-    public void Distance_culls_are_counted_separately_from_queue_drops()
-    {
-        SphereParticleSystem particles = new SphereParticleSystem();
-
-        particles.RecordDistanceCulls(3);
-
-        Assert.Equal(3, particles.DistanceCulledParcelCount);
-        Assert.Equal(0, particles.DroppedSpawnCount);
     }
 }

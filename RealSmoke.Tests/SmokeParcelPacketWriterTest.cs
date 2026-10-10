@@ -117,6 +117,21 @@ public class SmokeParcelPacketWriterTest
     }
 
     [Fact]
+    public void Parts_can_be_encoded_one_at_a_time_without_touching_later_records()
+    {
+        SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter(partRecordByteBudget: SmokeParcelRecordCodec.RecordLength);
+        (List<SmokeParcelHandle> handles, List<SmokeParcelReplicationSource> sources) = Parcels(3);
+
+        byte[] first = writer.WritePart(1, EffectiveDistance, handles, sources, 0);
+        Assert.Equal(1, writer.EncodedRecordCount);
+        Assert.Equal(handles[0], Assert.Single(PackedRecords.Unpack(Decode(first))).Handle);
+
+        byte[] second = writer.WritePart(1, EffectiveDistance, handles, sources, 1);
+        Assert.Equal(2, writer.EncodedRecordCount);
+        Assert.Equal(handles[1], Assert.Single(PackedRecords.Unpack(Decode(second))).Handle);
+    }
+
+    [Fact]
     public void Record_larger_than_the_budget_still_travels_alone()
     {
         SmokeParcelPacketWriter writer = new SmokeParcelPacketWriter(partRecordByteBudget: 1);

@@ -1,3 +1,5 @@
+using System;
+
 namespace RealSmoke.Smoke.Simulation;
 
 /// <summary>
@@ -33,4 +35,23 @@ public static class SmokeStepSlices
 
     public static bool IsDue(uint slotId, int slice) =>
         slotId / SmokeSlowWorkSchedule.CohortCount % SliceCount == slice;
+}
+
+/// <summary>
+/// Block cache upkeep is one pass per cache, and running them all on the step's opening slice put
+/// every cache's eviction on one server frame. Passes are declared with each cache ahead of the
+/// caches that read it, and are assigned to slices in that order, so a step still ages a cache after
+/// its sources. Passes beyond one per slice share the opening slice, which carries the cheapest of
+/// them.
+/// </summary>
+public static class SmokeCacheUpkeepSlices
+{
+    public static int SliceOfPass(int passCount, int pass, int sliceCount)
+    {
+        if (sliceCount < 1) throw new ArgumentOutOfRangeException(nameof(sliceCount));
+        if (pass < 0 || pass >= passCount) throw new ArgumentOutOfRangeException(nameof(pass));
+
+        int passesSharingOpeningSlice = Math.Max(0, passCount - sliceCount);
+        return Math.Min(Math.Max(0, pass - passesSharingOpeningSlice), sliceCount - 1);
+    }
 }

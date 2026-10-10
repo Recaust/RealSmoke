@@ -10,6 +10,9 @@ public static class IntervalSlicing
             return 0;
         return (int)Math.Clamp(itemCount * elapsedSeconds / intervalSeconds, 0, itemCount);
     }
+
+    public static int BoundedDueCount(int targetCompleted, int alreadyCompleted, int maximumPerCallback) =>
+        Math.Clamp(targetCompleted - alreadyCompleted, 0, Math.Max(0, maximumPerCallback));
 }
 
 public sealed class IntervalRoundRobin

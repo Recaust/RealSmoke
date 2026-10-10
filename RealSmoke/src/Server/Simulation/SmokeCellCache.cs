@@ -23,10 +23,10 @@ public sealed class SmokeCellCache
     private readonly HashSet<BlockBox> boxesThisStep = new HashSet<BlockBox>();
 
     public SmokeCellCache(Func<int, int, int, SmokeCell> readCell,
-        int lifetimeSteps = BlockCohortCache<SmokeCell>.VisitIntervalSteps)
+        int lifetimeSteps = BlockCohortCache<SmokeCell>.VisitIntervalSteps, int phaseOffset = 0)
     {
         this.readCell = readCell ?? throw new ArgumentNullException(nameof(readCell));
-        cells = new BlockCohortCache<SmokeCell>(visitIntervalSteps: lifetimeSteps);
+        cells = new BlockCohortCache<SmokeCell>(visitIntervalSteps: lifetimeSteps, phaseOffset: phaseOffset);
         Changes = new SmokeBlockChanges(lifetimeSteps);
     }
 

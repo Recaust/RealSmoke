@@ -8,7 +8,8 @@ public sealed class SmokeParcelNearestSelector
     private readonly Comparison<int> nearestFirst;
     private double[] distancesSquared = Array.Empty<double>();
     private int[] rankedIndices = Array.Empty<int>();
-    private bool[] isKept = Array.Empty<bool>();
+    private SmokeParcelHandle[] rankedParcels = Array.Empty<SmokeParcelHandle>();
+    private SmokeParcelReplicationSource[] rankedSources = Array.Empty<SmokeParcelReplicationSource>();
     private List<SmokeParcelHandle> rankingParcels;
 
     public SmokeParcelNearestSelector()
@@ -16,7 +17,7 @@ public sealed class SmokeParcelNearestSelector
         nearestFirst = CompareNearestFirst;
     }
 
-    public void KeepNearest(
+    public void SortNearestFirst(
         List<SmokeParcelHandle> parcels,
         List<SmokeParcelReplicationSource> sources,
         double centerX,
@@ -29,27 +30,33 @@ public sealed class SmokeParcelNearestSelector
             throw new ArgumentException("Parcel handles and sources must have matching counts.");
         }
 
-        bool isUncapped = limit <= 0;
-        if (isUncapped || parcels.Count <= limit) return;
-
         int parcelCount = parcels.Count;
+        bool isUncapped = limit <= 0;
+        int keptCount = isUncapped ? parcelCount : Math.Min(limit, parcelCount);
         EnsureCapacity(parcelCount);
         for (int parcelIndex = 0; parcelIndex < parcelCount; parcelIndex++)
         {
             distancesSquared[parcelIndex] = FiniteDistanceSquaredOrInfinity(sources[parcelIndex], centerX, centerY, centerZ);
             rankedIndices[parcelIndex] = parcelIndex;
-            isKept[parcelIndex] = false;
         }
 
         rankingParcels = parcels;
         rankedIndices.AsSpan(0, parcelCount).Sort(nearestFirst);
         rankingParcels = null;
-        for (int rank = 0; rank < limit; rank++)
+        for (int rank = 0; rank < keptCount; rank++)
         {
-            isKept[rankedIndices[rank]] = true;
+            rankedParcels[rank] = parcels[rankedIndices[rank]];
+            rankedSources[rank] = sources[rankedIndices[rank]];
         }
 
-        CompactKept(parcels, sources, parcelCount);
+        for (int rank = 0; rank < keptCount; rank++)
+        {
+            parcels[rank] = rankedParcels[rank];
+            sources[rank] = rankedSources[rank];
+        }
+
+        parcels.RemoveRange(keptCount, parcelCount - keptCount);
+        sources.RemoveRange(keptCount, parcelCount - keptCount);
     }
 
     private int CompareNearestFirst(int first, int second)
@@ -72,26 +79,12 @@ public sealed class SmokeParcelNearestSelector
         return double.IsFinite(distanceSquared) ? distanceSquared : double.PositiveInfinity;
     }
 
-    private void CompactKept(List<SmokeParcelHandle> parcels, List<SmokeParcelReplicationSource> sources, int parcelCount)
-    {
-        int keptCount = 0;
-        for (int parcelIndex = 0; parcelIndex < parcelCount; parcelIndex++)
-        {
-            if (!isKept[parcelIndex]) continue;
-            parcels[keptCount] = parcels[parcelIndex];
-            sources[keptCount] = sources[parcelIndex];
-            keptCount++;
-        }
-
-        parcels.RemoveRange(keptCount, parcelCount - keptCount);
-        sources.RemoveRange(keptCount, parcelCount - keptCount);
-    }
-
     private void EnsureCapacity(int parcelCount)
     {
         if (distancesSquared.Length >= parcelCount) return;
         distancesSquared = new double[parcelCount];
         rankedIndices = new int[parcelCount];
-        isKept = new bool[parcelCount];
+        rankedParcels = new SmokeParcelHandle[parcelCount];
+        rankedSources = new SmokeParcelReplicationSource[parcelCount];
     }
 }

@@ -24,7 +24,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
     private SmokeController smokeController;
     private IServerNetworkChannel parcelReplicationChannel;
     private SmokeParcelReplicationService replicationService;
-    private SmokePerformanceCaptureService performanceCapture;
+    private readonly SmokeServerSchedule serverSchedule = new SmokeServerSchedule();
     private SmokeParcelDebugRenderer debugRenderer;
 
     public SmokeController SmokeController => smokeController;
@@ -87,10 +87,11 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
 
         sapi = api;
         smokeController = new SmokeController(api);
-        performanceCapture = new SmokePerformanceCaptureService(api, smokeController);
         parcelReplicationChannel = api.Network.GetChannel(ParcelReplicationChannelName);
         replicationService = new SmokeParcelReplicationService(api, smokeController, parcelReplicationChannel);
-        api.Event.RegisterGameTickListener(EmitterTickSchedule.Advance, EmitterTickSchedule.SliceMilliseconds);
+        api.Event.RegisterGameTickListener(elapsedSeconds => serverSchedule.Advance(elapsedSeconds,
+            smokeController.AdvanceServerSlice, replicationService.OnReplicationSliceTick,
+            EmitterTickSchedule.Advance), SmokeServerSchedule.SliceMilliseconds);
         api.Event.RegisterGameTickListener(_ =>
         {
             ConfigManager.PollModConfig(api);
@@ -104,7 +105,6 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
     {
         ClientConfigManager.UnloadModClientConfig();
         ConfigManager.UnloadModConfig();
-        SmokePerformanceInstrumentation.Clear();
         if (debugRenderer != null) capi?.Event.UnregisterRenderer(debugRenderer, EnumRenderStage.Opaque);
         smokeController?.Dispose();
         harmony?.UnpatchAll(HarmonyId);
@@ -146,23 +146,6 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
             .WithArgs(api.ChatCommands.Parsers.OptionalInt("radius", DefaultDebugRadius))
             .RequiresPlayer()
             .HandleWith(args => ToggleParcelDebug((IServerPlayer)args.Caller.Player, args[0] as int? ?? DefaultDebugRadius))
-            .EndSub()
-            .BeginSub("perf")
-            .WithDescription("Captures RealSmoke performance samples.")
-            .BeginSub("start")
-            .WithDescription("Starts a bounded performance capture. Usage: /realsmoke perf start <name>")
-            .WithArgs(api.ChatCommands.Parsers.Word("name"))
-            .HandleWith(args => performanceCapture.Start(args[0] as string))
-            .EndSub()
-            .BeginSub("mark")
-            .WithDescription("Marks the current capture. Usage: /realsmoke perf mark <name>")
-            .WithArgs(api.ChatCommands.Parsers.Word("name"))
-            .HandleWith(args => performanceCapture.Mark(args[0] as string))
-            .EndSub()
-            .BeginSub("stop")
-            .WithDescription("Stops the capture and writes its result files.")
-            .HandleWith(_ => performanceCapture.Stop())
-            .EndSub()
             .EndSub();
     }
 

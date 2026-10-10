@@ -341,6 +341,25 @@ public class SphereParticleFollowingTest
     }
 
     [Fact]
+    public void Staged_snapshot_becomes_visible_only_when_committed()
+    {
+        SphereParcelSnapshot.Exchange exchange = new SphereParcelSnapshot.Exchange();
+        exchange.Publish(new[] { Replica(1) });
+        Assert.True(exchange.Consume());
+
+        exchange.BeginPublish();
+        exchange.Append(Replica(2));
+        Assert.False(exchange.Consume());
+        Assert.True(exchange.Current.TryGet(Source, out SmokeParcelReplica old));
+        Assert.Equal(1d, old.PositionX);
+
+        exchange.CommitPublish();
+        Assert.True(exchange.Consume());
+        Assert.True(exchange.Current.TryGet(Source, out SmokeParcelReplica current));
+        Assert.Equal(2d, current.PositionX);
+    }
+
+    [Fact]
     public void Publishing_and_consuming_allocate_nothing_after_buffers_reach_capacity()
     {
         SphereParcelSnapshot.Exchange exchange = new SphereParcelSnapshot.Exchange();

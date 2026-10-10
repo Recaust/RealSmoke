@@ -410,6 +410,61 @@ public class SphereInstanceBufferTest
 public class SphereParticleBudgetTest
 {
     private const int Maximum = 4000;
+    private const int QueueLimit = 100;
+    private const int Batch = 10;
+
+    [Fact]
+    public void A_batch_that_exactly_fills_the_queue_fits_and_one_more_puff_does_not()
+    {
+        Assert.True(SphereParticleBudget.HasQueueRoomFor(QueueLimit - Batch, Batch, QueueLimit));
+        Assert.False(SphereParticleBudget.HasQueueRoomFor(QueueLimit - Batch + 1, Batch, QueueLimit));
+    }
+
+    [Fact]
+    public void Demand_within_the_pool_gets_everything_it_asks_for()
+    {
+        Assert.Equal(1f, SphereParticleBudget.ShareOfDemand(Maximum, Maximum / 10.0));
+    }
+
+    [Fact]
+    public void Doubling_an_oversized_demand_halves_each_parcels_share()
+    {
+        float share = SphereParticleBudget.ShareOfDemand(Maximum, Maximum * 10.0);
+        float halved = SphereParticleBudget.ShareOfDemand(Maximum, Maximum * 20.0);
+
+        Assert.InRange(share, float.Epsilon, 1f);
+        Assert.Equal(share / 2, halved, 5);
+    }
+
+    [Fact]
+    public void Demand_over_the_pool_is_shared_out_below_the_pool_so_spikes_fit()
+    {
+        double demand = Maximum * 10.0;
+
+        Assert.True(SphereParticleBudget.ShareOfDemand(Maximum, demand) * demand < Maximum);
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(-1.0)]
+    [InlineData(double.NaN)]
+    public void No_measurable_demand_leaves_spawning_unscaled(double demand)
+    {
+        Assert.Equal(1f, SphereParticleBudget.ShareOfDemand(Maximum, demand));
+    }
+
+    [Fact]
+    public void No_pool_leaves_no_share()
+    {
+        Assert.Equal(0f, SphereParticleBudget.ShareOfDemand(0, Maximum));
+        Assert.Equal(0f, SphereParticleBudget.ShareOfDemand(Maximum, double.PositiveInfinity));
+    }
+
+    [Fact]
+    public void Counts_near_int_max_do_not_wrap_into_room()
+    {
+        Assert.False(SphereParticleBudget.HasQueueRoomFor(int.MaxValue, Batch, int.MaxValue));
+    }
 
     [Fact]
     public void Disabling_particles_leaves_no_pool_to_draw_from()

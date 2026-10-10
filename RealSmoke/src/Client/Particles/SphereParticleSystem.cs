@@ -62,13 +62,6 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private const float NeverHiddenBlocks = 1e6f;
     private const int MaximumQueuedSpawns = 2048;
 
-    private const int InspectionRingSize = 24;
-    private const float InspectionRingRadius = 3f;
-    private const float InspectionRingHeight = 1.5f;
-    private const float InspectionSphereRadius = 0.4f;
-    private const float InspectionRollMultiplier = 1.5f;
-    private const float InspectionLifeSeconds = 60f;
-    private const float InspectionDepth = 3f;
 
     private ICoreClientAPI capi;
     private IShaderProgram sphereShader;
@@ -108,8 +101,6 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private int livePoolLimit;
 
     private long spawnOrdinal;
-    private long droppedSpawnCount;
-    private long distanceCulledParcelCount;
     private Thread simulationThread;
     private bool isShuttingDown;
     private float accumulatedFrameTime;
@@ -120,8 +111,6 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     public int RenderRange => RealSmokeConfig.Instance.MaxSmokeDistanceToPlayer;
     public int QuantityAlive => quantityAlive;
     public int LivePoolLimit => livePoolLimit;
-    public long DroppedSpawnCount => Interlocked.Read(ref droppedSpawnCount);
-    public long DistanceCulledParcelCount => Interlocked.Read(ref distanceCulledParcelCount);
 
     public override bool ShouldLoad(EnumAppSide forSide) => forSide == EnumAppSide.Client;
 
@@ -148,22 +137,38 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
         simulationThread = TyronThreadPool.CreateDedicatedThread(RunSimulation, "realsmoke-spheresim");
         simulationThread.Start();
-
-        RegisterInspectionCommand(api);
     }
 
     public bool Spawn(SphereParticleSpawn request)
     {
         if (pendingSpawns.Count >= MaximumQueuedSpawns)
         {
-            Interlocked.Increment(ref droppedSpawnCount);
             return false;
         }
         pendingSpawns.Enqueue(request);
         return true;
     }
 
+    // One step per frame would play puffs in slow motion whenever frames are slower than ticks.
+    public static int ConsumeDueSteps(ref float accumulatedSeconds, float tickSeconds, int readyStepCount)
+    {
+        if (!(tickSeconds > 0) || !float.IsFinite(accumulatedSeconds)) return 0;
+
+        int dueCount = (int)Math.Clamp(Math.Floor(accumulatedSeconds / tickSeconds), 0, readyStepCount);
+        accumulatedSeconds -= dueCount * tickSeconds;
+        return dueCount;
+    }
+
+    public bool HasQueueRoomFor(int puffCount) =>
+        SphereParticleBudget.HasQueueRoomFor(pendingSpawns.Count, puffCount, MaximumQueuedSpawns);
+
     public void PublishParcels(IReadOnlyList<SmokeParcelReplica> replicas) => parcelSnapshots.Publish(replicas);
+
+    public void BeginParcelRevision() => parcelSnapshots.BeginPublish();
+
+    public void AppendParcel(in SmokeParcelReplica replica) => parcelSnapshots.Append(replica);
+
+    public void CommitParcelRevision() => parcelSnapshots.CommitPublish();
 
     public SphereSpawnSites MeasureSpawnSites(Vec3d parcelPosition, float largestRadius)
     {
@@ -195,11 +200,6 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
         spawnSites.Measure();
         return spawnSites;
-    }
-
-    public void RecordDistanceCulls(int parcelCount)
-    {
-        if (parcelCount > 0) Interlocked.Add(ref distanceCulledParcelCount, parcelCount);
     }
 
     public bool LoadShader()
@@ -323,49 +323,6 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         base.Dispose();
     }
 
-    private void RegisterInspectionCommand(ICoreClientAPI api)
-    {
-        api.ChatCommands.Create("realsmokespheres")
-            .WithDescription("Spawns a ring of sphere particles around you to check orientation, spin, "
-                             + "blending and the depth fade against nearby geometry.")
-            .WithArgs(api.ChatCommands.Parsers.OptionalInt("quantity", InspectionRingSize))
-            .HandleWith(args =>
-            {
-                int quantity = Math.Clamp(args[0] as int? ?? InspectionRingSize, 1, MaximumQueuedSpawns);
-                SpawnInspectionRing(api.World.Player.Entity.Pos.XYZ, quantity);
-                return TextCommandResult.Success(
-                    $"Spawned {quantity} spheres. Live pool limit is {livePoolLimit}; dropped spawn requests: {DroppedSpawnCount}; distance-culled parcels: {DistanceCulledParcelCount}.");
-            });
-    }
-
-    private void SpawnInspectionRing(Vec3d center, int quantity)
-    {
-        Random random = capi.World.Rand;
-
-        for (int sphere = 0; sphere < quantity; sphere++)
-        {
-            float angle = MathF.Tau * sphere / quantity;
-
-            Spawn(new SphereParticleSpawn
-            {
-                PositionX = center.X + MathF.Cos(angle) * InspectionRingRadius,
-                PositionY = center.Y + InspectionRingHeight,
-                PositionZ = center.Z + MathF.Sin(angle) * InspectionRingRadius,
-                RollAxisX = (float)random.NextDouble() - 0.5f,
-                RollAxisY = (float)random.NextDouble() - 0.5f,
-                RollAxisZ = (float)random.NextDouble() - 0.5f,
-                RollMultiplier = InspectionRollMultiplier,
-                Radius = InspectionSphereRadius,
-                PersistentDepth = InspectionDepth,
-                LifeLength = InspectionLifeSeconds,
-                ColorRed = 200,
-                ColorGreen = 200,
-                ColorBlue = 200,
-                ColorAlpha = 160
-            });
-        }
-    }
-
     private void ApplyParticleLevel()
     {
         int particleLevel = capi.Settings.Int[SphereParticleBudget.ParticleLevelSetting];
@@ -478,7 +435,8 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
             particle.Reset(request.PositionX, request.PositionY, request.PositionZ,
                 request.VelocityX, request.VelocityY, request.VelocityZ, request.Radius, request.LifeLength);
-            particle.Following = new SphereParticleFollowing(request, spawnOrdinal);
+            long ordinal = spawnOrdinal++;
+            particle.Following = new SphereParticleFollowing(request, ordinal);
             particle.SpinAxis.Set(request.RollAxisX, request.RollAxisY, request.RollAxisZ);
             particle.RollMultiplier = request.RollMultiplier;
             particle.GrowthRate = request.GrowthRate;
@@ -492,17 +450,14 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
             particle.ColorGreen = request.ColorGreen;
             particle.ColorBlue = request.ColorBlue;
             particle.ColorAlpha = request.ColorAlpha;
-            particle.NoiseSeed = SphereParticleMotion.NoiseSeedFor(spawnOrdinal++);
+            particle.NoiseSeed = SphereParticleMotion.NoiseSeedFor(ordinal);
             particle.VertexFlags = request.VertexFlags;
 
             LinkAlive(particle);
-            particle.OnSpawned(particlePhysics);
+            particle.OnSpawned(particlePhysics, ordinal);
         }
 
-        if (quantityAlive >= livePoolLimit)
-        {
-            while (pendingSpawns.TryDequeue(out _)) Interlocked.Increment(ref droppedSpawnCount);
-        }
+        if (quantityAlive >= livePoolLimit) pendingSpawns.Clear();
     }
 
     private void LinkAlive(SphereParticle particle)
@@ -550,13 +505,10 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         {
             lock (advanceCountLock)
             {
-                if (advanceCount > 0)
-                {
-                    readPosition = (readPosition + 1) % updateBuffers.Length;
-                    advanceCount--;
-                    accumulatedFrameTime -= tickTime;
-                    tickTime = bufferTickTimes[readPosition];
-                }
+                int consumed = ConsumeDueSteps(ref accumulatedFrameTime, tickTime, advanceCount);
+                readPosition = (readPosition + consumed) % updateBuffers.Length;
+                advanceCount -= consumed;
+                tickTime = bufferTickTimes[readPosition];
             }
 
             if (accumulatedFrameTime > MaximumCatchUpSeconds) accumulatedFrameTime = 0;

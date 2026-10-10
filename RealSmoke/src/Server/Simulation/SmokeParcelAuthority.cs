@@ -300,7 +300,6 @@ public sealed class SmokeParcelAuthority
     {
         if (simulator == null) throw new ArgumentNullException(nameof(simulator));
 
-        simulator.RecordEnvironmentMetrics();
         FlushMaintenance();
     }
 
@@ -333,7 +332,6 @@ public sealed class SmokeParcelAuthority
             indexed.BucketProbes + created.BucketProbes,
             indexed.ParcelCandidates + created.ParcelCandidates + relocatedCandidates,
             results.Count);
-        SmokePerformanceInstrumentation.RecordSpatialQuery(metrics);
     }
 
     private int AddRelocatedInRange(Vec3d center, double horizontalRange, double verticalRange,
@@ -384,7 +382,6 @@ public sealed class SmokeParcelAuthority
         relocatedSinceRebuild.Clear();
         maintenancePending = false;
         MaintenancePassCount++;
-        SmokePerformanceInstrumentation.RecordMaintenancePass();
     }
 
     private static double HorizontalDistanceSquared(double firstX, double firstZ, double secondX, double secondZ)

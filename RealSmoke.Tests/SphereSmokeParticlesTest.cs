@@ -622,6 +622,31 @@ public class SmokeSphereSpawnTest
     }
 
     [Fact]
+    public void Time_beyond_one_interval_is_carried_so_a_late_visit_does_not_lose_a_release()
+    {
+        const float DoubleThickness = 2f;
+        const float NegligibleStep = 0.0001f;
+        float twoIntervals = 2 * SphereSmokeParticles.SpawnIntervalFor(DoubleThickness);
+        float elapsed = 0f;
+
+        Assert.True(SphereSmokeParticles.ShouldSpawn(ref elapsed, twoIntervals, DoubleThickness));
+        Assert.True(SphereSmokeParticles.ShouldSpawn(ref elapsed, NegligibleStep, DoubleThickness));
+        Assert.False(SphereSmokeParticles.ShouldSpawn(ref elapsed, NegligibleStep, DoubleThickness));
+    }
+
+    [Fact]
+    public void A_long_absence_carries_at_most_one_release_forward()
+    {
+        const float LongAbsenceSeconds = 1000f;
+        const float NegligibleStep = 0.0001f;
+        float elapsed = 0f;
+
+        SphereSmokeParticles.ShouldSpawn(ref elapsed, LongAbsenceSeconds);
+        Assert.True(SphereSmokeParticles.ShouldSpawn(ref elapsed, NegligibleStep));
+        Assert.False(SphereSmokeParticles.ShouldSpawn(ref elapsed, NegligibleStep));
+    }
+
+    [Fact]
     public void Thickness_scales_the_number_of_releases_over_time()
     {
         int normal = ReleaseCount(1f);

@@ -70,13 +70,14 @@ public sealed class SmokeBlockFields
     private readonly List<Cuboidf> nearBoxScratch = new List<Cuboidf>();
 
     public SmokeBlockFields(Func<int, int, int, SmokeCell> cellAt, SmokeBlockChanges changes, int horizontalReach,
-        int climbGoal)
+        int climbGoal, int phaseOffset = 0)
     {
         this.cellAt = cellAt ?? throw new ArgumentNullException(nameof(cellAt));
         this.changes = changes ?? throw new ArgumentNullException(nameof(changes));
         escapeSearch = new SmokeEscapeSearch(IsFaceOpenToFlow, RegionsOnFace, horizontalReach, climbGoal);
         searchCells = new SearchWindowCells(cellAt, horizontalReach + 1, climbGoal + 1);
-        fields = new BlockCohortCache<SmokeBlockField>(KeepUnlessChanged, changes.LifetimeSteps);
+        fields = new BlockCohortCache<SmokeBlockField>(KeepUnlessChanged, changes.LifetimeSteps,
+            phaseOffset: phaseOffset);
         horizontalChangeReach = horizontalReach + 1;
         verticalChangeReach = climbGoal + 1;
     }

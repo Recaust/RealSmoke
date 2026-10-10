@@ -35,10 +35,11 @@ public sealed class BlockCohortCache<T>
     private readonly Func<int, int, int, T, bool> keepWhileUsed;
     private readonly int visitIntervalSteps;
     private readonly int idleStepsBeforeEviction;
+    private readonly int phaseOffset;
     private long stepIndex = -1;
 
     public BlockCohortCache(Func<int, int, int, T, bool> keepWhileUsed = null, int visitIntervalSteps = VisitIntervalSteps,
-        int idleStepsBeforeEviction = IdleStepsBeforeEviction)
+        int idleStepsBeforeEviction = IdleStepsBeforeEviction, int phaseOffset = 0)
     {
         if (visitIntervalSteps < 1) throw new ArgumentOutOfRangeException(nameof(visitIntervalSteps));
         if (idleStepsBeforeEviction < 1) throw new ArgumentOutOfRangeException(nameof(idleStepsBeforeEviction));
@@ -46,6 +47,8 @@ public sealed class BlockCohortCache<T>
         this.keepWhileUsed = keepWhileUsed;
         this.visitIntervalSteps = visitIntervalSteps;
         this.idleStepsBeforeEviction = idleStepsBeforeEviction;
+        this.phaseOffset = phaseOffset % visitIntervalSteps;
+        if (this.phaseOffset < 0) this.phaseOffset += visitIntervalSteps;
         entriesByCohort = new List<Entry>[visitIntervalSteps];
         for (int cohort = 0; cohort < visitIntervalSteps; cohort++) entriesByCohort[cohort] = new List<Entry>();
     }
@@ -55,7 +58,7 @@ public sealed class BlockCohortCache<T>
     public void BeginStep()
     {
         stepIndex++;
-        List<Entry> visitedEntries = entriesByCohort[stepIndex % visitIntervalSteps];
+        List<Entry> visitedEntries = entriesByCohort[(stepIndex + phaseOffset) % visitIntervalSteps];
         int keptCount = 0;
         for (int listing = 0; listing < visitedEntries.Count; listing++)
         {
@@ -165,6 +168,15 @@ public sealed class BlockCohortCache<T>
     }
 
     private int CohortOf(int x, int y, int z) => (int)(BlockHash.Of(x, y, z) % (uint)visitIntervalSteps);
+}
+
+public static class SmokeCachePhases
+{
+    public const int Cells = 0;
+    public const int Fields = 1;
+    public const int Environment = 2;
+    public const int Temperature = 3;
+    public const int Wind = 4;
 }
 
 /// <summary>Spreads blocks evenly across cohorts, whatever their spacing.</summary>

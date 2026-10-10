@@ -25,7 +25,17 @@ public sealed class SphereParcelSnapshot
 
         public void Publish(IReadOnlyList<SmokeParcelReplica> sources)
         {
-            writable.Replace(sources);
+            BeginPublish(sources.Count);
+            for (int index = 0; index < sources.Count; index++) Append(sources[index]);
+            CommitPublish();
+        }
+
+        public void BeginPublish(int capacity = 0) => writable.Begin(capacity);
+
+        public void Append(in SmokeParcelReplica source) => writable.Append(source);
+
+        public void CommitPublish()
+        {
             lock (swapLock)
             {
                 (writable, pending) = (pending, writable);
@@ -49,14 +59,20 @@ public sealed class SphereParcelSnapshot
 
     private void Replace(IReadOnlyList<SmokeParcelReplica> sources)
     {
+        Begin(sources.Count);
+        for (int index = 0; index < sources.Count; index++) Append(sources[index]);
+    }
+
+    private void Begin(int capacity)
+    {
         parcels.Clear();
-        parcels.EnsureCapacity(sources.Count);
-        for (int index = 0; index < sources.Count; index++)
-        {
-            SmokeParcelReplica source = sources[index];
-            if (IsFinite(source)) parcels[source.Handle] = source;
-            else parcels.Remove(source.Handle);
-        }
+        parcels.EnsureCapacity(capacity);
+    }
+
+    private void Append(in SmokeParcelReplica source)
+    {
+        if (IsFinite(source)) parcels[source.Handle] = source;
+        else parcels.Remove(source.Handle);
     }
 
     private static bool IsFinite(in SmokeParcelReplica source) =>

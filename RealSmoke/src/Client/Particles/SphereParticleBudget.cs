@@ -7,6 +7,18 @@ public static class SphereParticleBudget
     public const string ParticleLevelSetting = "particleLevel";
     public const int FullParticleLevel = 100;
     public const int DefaultMaximumPoolSize = 60000;
+    // Short of the whole pool, so a spike in demand does not fill it.
+    public const double SharedPoolFraction = 0.9;
+
+    public static float ShareOfDemand(int poolLimit, double demandedAlive)
+    {
+        if (double.IsNaN(demandedAlive) || demandedAlive <= 0) return 1f;
+        if (poolLimit <= 0) return 0f;
+        return (float)Math.Min(1.0, poolLimit * SharedPoolFraction / demandedAlive);
+    }
+
+    public static bool HasQueueRoomFor(int queuedCount, int puffCount, int queueLimit) =>
+        (long)queuedCount + puffCount <= queueLimit;
 
     public static int PoolSizeFor(int particleLevelPercent, int maximumPoolSize)
     {

@@ -115,4 +115,25 @@ public class EmitterTickScheduleTest
             });
         }
     }
+
+    [Fact]
+    public void An_emitter_still_ticks_once_a_second_at_the_finer_slice()
+    {
+        EmitterTickSchedule schedule = new EmitterTickSchedule();
+        int runCount = 0;
+        float lastElapsedSeconds = 0;
+        schedule.Add(elapsed =>
+        {
+            runCount++;
+            lastElapsedSeconds = elapsed;
+        });
+
+        const int MeasuredSeconds = 3;
+        float sliceSeconds = EmitterTickSchedule.SliceMilliseconds / 1000f;
+        int slicesPerSecond = (int)(1f / sliceSeconds);
+        for (int slice = 0; slice < slicesPerSecond * MeasuredSeconds; slice++) schedule.Advance(sliceSeconds);
+
+        Assert.Equal(MeasuredSeconds, runCount);
+        Assert.Equal(1f, lastElapsedSeconds, 3);
+    }
 }
