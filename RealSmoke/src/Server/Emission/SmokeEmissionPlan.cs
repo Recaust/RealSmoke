@@ -4,7 +4,7 @@ namespace RealSmoke.Smoke.Simulation;
 
 public readonly struct SmokeEmissionPlan
 {
-    public const int SingleVentTransferLimit = SmokeParcelLimits.MaximumAmount / 4;
+    public const int CrowdedVentAmount = SmokeParcelLimits.MaximumAmount / 4;
     private readonly int eachVentAmount;
     private readonly int createdAmount;
 
@@ -32,7 +32,7 @@ public readonly struct SmokeEmissionPlan
 
     public static SmokeEmissionPlan Calculate(
         int offeredAmount,
-        int? nearbyParcelAmount,
+        int? nearbyAmount,
         bool isMultiVent,
         int eachVentAmount,
         int availableParcelSlots)
@@ -41,13 +41,13 @@ public readonly struct SmokeEmissionPlan
         if (eachVentAmount < SmokeUtils.MinimumVentAmount) throw new ArgumentOutOfRangeException(nameof(eachVentAmount));
         if (availableParcelSlots < 0) throw new ArgumentOutOfRangeException(nameof(availableParcelSlots));
 
-        if (!isMultiVent && nearbyParcelAmount > SingleVentTransferLimit)
+        if (nearbyAmount > CrowdedVentAmount)
         {
             return new SmokeEmissionPlan(offeredAmount, 0, eachVentAmount, 0, 0);
         }
 
-        int transferAmount = nearbyParcelAmount.HasValue
-            ? Math.Min(offeredAmount, Math.Max(0, SmokeParcelLimits.MaximumAmount - nearbyParcelAmount.Value))
+        int transferAmount = nearbyAmount.HasValue
+            ? Math.Min(offeredAmount, Math.Max(0, SmokeParcelLimits.MaximumAmount - nearbyAmount.Value))
             : 0;
         int remainingAmount = offeredAmount - transferAmount;
         int maximumCreatedParcels = isMultiVent ? availableParcelSlots : Math.Min(availableParcelSlots, 1);

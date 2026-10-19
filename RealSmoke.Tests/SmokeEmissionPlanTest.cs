@@ -24,10 +24,12 @@ public class SmokeEmissionPlanTest
         Assert.Equal(0, plan.RemainingAmount);
     }
 
-    [Fact]
-    public void Single_vent_rejects_transfer_above_quarter_cap()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_vent_is_blocked_while_more_than_a_quarter_parcel_of_smoke_is_around_it(bool isMultiVent)
     {
-        SmokeEmissionPlan plan = SmokeEmissionPlan.Calculate(10, 17, false, 64, 0);
+        SmokeEmissionPlan plan = SmokeEmissionPlan.Calculate(10, 17, isMultiVent, 8, 4);
 
         Assert.Equal(0, plan.AcceptedAmount);
         Assert.Equal(10, plan.RemainingAmount);

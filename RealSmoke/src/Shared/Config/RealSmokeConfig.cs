@@ -30,9 +30,6 @@ public class RealSmokeConfig
     [Range(0f, 10000f)]
     public float MaxBandwidthMegabitsPerSecond { get; set; } = 50f;
 
-    [Range(0f, 1f)]
-    public float BuoyancyToFlowConversion { get; set; } = 0.25f;
-
     public bool Asphyxiation { get; set; } = true;
 
     public bool DisableSmallEmitters { get; set; } = false;

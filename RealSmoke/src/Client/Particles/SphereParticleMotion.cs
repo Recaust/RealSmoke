@@ -112,12 +112,19 @@ public static class SphereParticleMotion
         return float.IsFinite(value) && value > 0f ? value : 0f;
     }
 
+    public static float FadeOutRemaining(float ageFraction)
+    {
+        if (!float.IsFinite(ageFraction)) return 0f;
+
+        return Math.Min((1f - Math.Clamp(ageFraction, 0f, 1f)) / FadeOutShare, 1f);
+    }
+
     private static float Envelope(float ageFraction)
     {
         if (!float.IsFinite(ageFraction)) return 0f;
 
         float age = Math.Clamp(ageFraction, 0f, 1f);
-        return Math.Min(Math.Min(age / FadeInShare, (1f - age) / FadeOutShare), 1f);
+        return Math.Min(age / FadeInShare, FadeOutRemaining(age));
     }
 
     private static float UsableRadius(float radius)

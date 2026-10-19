@@ -10,6 +10,10 @@ public static class SmokeMotion
     private const float WindImpulseScale = 0.5f;
     // A full neighboring parcel (64) pushes at about 0.25 blocks/s².
     private const double DensityPushPerAmount = 0.004;
+    private const float FullCellAmount = 1 / SmokeParcelLimits.VolumePerAmount;
+    // Smoke with no way out is damped to rest where the density push holds it, and wanders less.
+    private const double SettlingDampingPerSecond = 2;
+    private const double SettlingRandomShare = 0.2;
     private const float NeutralBuoyancy = 3f;
 
     public static void ApplyNonWindForces(
@@ -20,6 +24,7 @@ public static class SmokeMotion
         double randomX,
         double randomY,
         double randomZ,
+        bool isSettling,
         ref double velocityX,
         ref double velocityY,
         ref double velocityZ)
@@ -30,11 +35,20 @@ public static class SmokeMotion
         float safeDeltaTime = SafeDeltaTime(deltaTime);
         float buoyancy = SmokeThermodynamics.Buoyancy(amount, energy, environmentTemperature);
 
+        double randomShare = isSettling ? SettlingRandomShare : 1;
+
         y += buoyancy * BuoyancyAccelerationScale * safeDeltaTime;
-        x += RandomDisplacement(randomX, safeDeltaTime);
-        y += RandomDisplacement(randomY, safeDeltaTime);
-        z += RandomDisplacement(randomZ, safeDeltaTime);
+        x += RandomDisplacement(randomX, safeDeltaTime) * randomShare;
+        y += RandomDisplacement(randomY, safeDeltaTime) * randomShare;
+        z += RandomDisplacement(randomZ, safeDeltaTime) * randomShare;
         GasUtils.ApplyDrag(ref x, ref y, ref z, SmokeDragCoefficient, safeDeltaTime);
+        if (isSettling)
+        {
+            double keptShare = Math.Max(0, 1 - SettlingDampingPerSecond * safeDeltaTime);
+            x *= keptShare;
+            y *= keptShare;
+            z *= keptShare;
+        }
 
         velocityX = x;
         velocityY = y;
@@ -47,19 +61,21 @@ public static class SmokeMotion
     }
 
     // A wall pushes back as if it held as much smoke as the parcel's own cell, or the one-sided push
-    // from open neighbors drives smoke into walls and corners. Ceilings and floors are left to buoyancy
-    // and the ceiling layer, which already decide how far smoke sits from them.
+    // from open neighbors drives smoke into walls and corners. A ceiling or floor pushes back only with
+    // the smoke its ceiling layer cannot hold, since the layer never rests outside its own cell; below
+    // that, buoyancy and the layer decide how far smoke sits from it.
     public static void ApplyDensityPush(float deltaTime, ReadOnlySpan<float> neighborAmountsByFace, int openFaceBits,
         float ownCellAmount, ref double velocityX, ref double velocityY, ref double velocityZ)
     {
         float safeDeltaTime = SafeDeltaTime(deltaTime);
+        float overflowAmount = Math.Max(0, ownCellAmount - FullCellAmount);
         for (int face = 0; face < SmokeCellFaces.FaceCount && face < neighborAmountsByFace.Length; face++)
         {
             Vec3i towardNeighbor = BlockFacing.ALLFACES[face].Normali;
             bool isOpen = (openFaceBits & (1 << face)) != 0;
-            if (!isOpen && towardNeighbor.Y != 0) continue;
-
-            float pushingAmount = isOpen ? neighborAmountsByFace[face] : ownCellAmount;
+            float pushingAmount = isOpen ? neighborAmountsByFace[face]
+                : towardNeighbor.Y != 0 ? overflowAmount
+                : ownCellAmount;
             if (!float.IsFinite(pushingAmount)) continue;
 
             double push = -pushingAmount * DensityPushPerAmount * safeDeltaTime;

@@ -94,6 +94,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private readonly Stack<SphereParticle> recycledParticles = new Stack<SphereParticle>();
     private readonly BlockPos spawnSiteBlockPosition = new BlockPos(0);
     private readonly SphereSpawnSites spawnSites = new SphereSpawnSites();
+    private readonly SphereParticleCrowding crowding = new SphereParticleCrowding();
     private SphereParticle firstAlive;
     private SphereParticle lastAlive;
     private int quantityAlive;
@@ -385,6 +386,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         SphereParcelSnapshot simulationParcels = parcelSnapshots.Current;
         int floatCursor = 0, byteCursor = 0, flagCursor = 0;
         int written = 0;
+        crowding.Clear();
 
         SphereParticle particle = firstAlive;
         while (particle != null)
@@ -407,6 +409,10 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
             velocities[written * 3 + 1] = particle.prevPosDeltaY = (float)(particle.Position.Y - previousY);
             velocities[written * 3 + 2] = particle.prevPosDeltaZ = (float)(particle.Position.Z - previousZ);
             written++;
+            crowding.AddLive(particle.Position.X, particle.Position.Y, particle.Position.Z,
+                SphereParticleCrowding.CountedRadius(particle.StartRadius, particle.GrowthRate, particle.LifeLength),
+                SphereParticleMotion.AgeFraction(particle.SecondsAlive, particle.LifeLength),
+                particle.Following.OpacityMultiplier);
 
             particle.UpdateBuffers(buffer, bufferCameraPos, ref floatCursor, ref byteCursor, ref flagCursor);
             particle = (SphereParticle)particle.Next;
@@ -431,6 +437,10 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     {
         while (quantityAlive < livePoolLimit && pendingSpawns.TryDequeue(out SphereParticleSpawn request))
         {
+            float countedRadius = SphereParticleCrowding.CountedRadius(request.Radius, request.GrowthRate, request.LifeLength);
+            if (crowding.IsCrowded(request.PositionX, request.PositionY, request.PositionZ, countedRadius)) continue;
+            crowding.Add(request.PositionX, request.PositionY, request.PositionZ, countedRadius);
+
             SphereParticle particle = recycledParticles.Count > 0 ? recycledParticles.Pop() : new SphereParticle();
 
             particle.Reset(request.PositionX, request.PositionY, request.PositionZ,

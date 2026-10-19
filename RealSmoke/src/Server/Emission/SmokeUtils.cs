@@ -158,14 +158,12 @@ public static class SmokeUtils
         Vec3d checkPosition = ScratchCheckPosition.Set(
             targetPosition.X + BlockVoxels.BlockCenter, targetPosition.Y + BlockVoxels.BlockCenter,
             targetPosition.Z + BlockVoxels.BlockCenter);
-        int? nearbyAmount = null;
-        if (controller.TryFindNearestParcel(checkPosition, NearbyParcelRange, NearbyParcelRange,
-            SmokeParcelHandle.Invalid, out SmokeParcelHandle nearest)
-            && controller.TryGetParcelAmount(nearest, out float nearestAmount))
-        {
-            nearbyAmount = (int)nearestAmount;
-            if (!isMultiVent && nearestAmount > SmokeEmissionPlan.SingleVentTransferLimit) return false;
-        }
+        // Every parcel in the space counts, not just the nearest: smoke always moving about otherwise
+        // left gaps in a full room for a fire to keep filling.
+        int nearbySmokeAmount = controller.GetSmokeAmount(checkPosition, NearbyParcelRange, NearbyParcelRange);
+        if (nearbySmokeAmount > SmokeEmissionPlan.CrowdedVentAmount) return false;
+
+        int? nearbyAmount = nearbySmokeAmount > 0 ? nearbySmokeAmount : null;
 
         SmokeEmissionPlan plan = SmokeEmissionPlan.Calculate(
             releasableSmoke, nearbyAmount, isMultiVent, eachVentAmount, controller.CapacityLimit);

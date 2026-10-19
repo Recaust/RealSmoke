@@ -14,6 +14,7 @@ public static class SmokeParcelStep
         int maximumSmokeCount,
         int rainfallDistance,
         bool hasRecentInteraction,
+        bool isSettling,
         float dissipationRate,
         Func<double> nextRandom,
         SmokeParcelCommandBuffer commandBuffer)
@@ -29,6 +30,7 @@ public static class SmokeParcelStep
             maximumSmokeCount,
             rainfallDistance,
             hasRecentInteraction,
+            isSettling,
             dissipationRate,
             nextRandom);
 
@@ -81,9 +83,11 @@ public static class SmokeParcelStep
         Func<double> nextRandom,
         SmokeParcelCommandBuffer commandBuffer)
     {
+        // Crowded smoke does not spread, but its spread time is also what lets it merge, so it is
+        // held at settled rather than restarted; a restart every interval kept crowds from ever merging.
         if (hasRecentInteraction)
         {
-            store.SpreadTimes[denseIndex] = 0;
+            store.SpreadTimes[denseIndex] = Math.Min(store.SpreadTimes[denseIndex], SmokeParcelSpread.SettleSeconds);
             return;
         }
 
@@ -139,7 +143,8 @@ public static class SmokeParcelStep
         SmokeEnvironmentSample environment,
         double randomX,
         double randomY,
-        double randomZ)
+        double randomZ,
+        bool isSettling)
     {
         store.OutsideStates[denseIndex] = environment.IsOutside;
         if (environment.HasTemperature) store.EnvironmentTemperatures[denseIndex] = environment.Temperature;
@@ -153,6 +158,7 @@ public static class SmokeParcelStep
             randomX,
             randomY,
             randomZ,
+            isSettling,
             ref velocityX,
             ref velocityY,
             ref velocityZ);
@@ -161,9 +167,12 @@ public static class SmokeParcelStep
 
     public static void Complete(SmokeParcelStore store, int denseIndex, float deltaTime, SmokeEnvironmentSample environment)
     {
-        store.GetVelocity(denseIndex, out double velocityX, out double velocityY, out double velocityZ);
-        SmokeMotion.ApplyWind(deltaTime, environment.WindSpeedX, environment.WindSpeedZ, ref velocityX, ref velocityZ);
-        store.SetVelocity(denseIndex, velocityX, velocityY, velocityZ);
+        if (!SmokeWindShelter.IsImmune(store.WindImmuneSteps[denseIndex]))
+        {
+            store.GetVelocity(denseIndex, out double velocityX, out double velocityY, out double velocityZ);
+            SmokeMotion.ApplyWind(deltaTime, environment.WindSpeedX, environment.WindSpeedZ, ref velocityX, ref velocityZ);
+            store.SetVelocity(denseIndex, velocityX, velocityY, velocityZ);
+        }
 
         SmokeParcelLifecycle.Advance(store, denseIndex, deltaTime);
         SmokeParcelOperations.ApplyEnvironmentalHeatOrCold(store, denseIndex, deltaTime);

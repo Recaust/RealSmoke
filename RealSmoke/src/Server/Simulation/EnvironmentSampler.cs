@@ -39,14 +39,17 @@ public readonly struct SmokeEnvironmentSample
         double windSpeedX,
         double windSpeedZ)
     {
-        bool canReceiveWind = distanceToRainfall < WindExposureDistance;
+        double windExposure = WindExposure(distanceToRainfall);
         return new SmokeEnvironmentSample(
             climateTemperature,
-            canReceiveWind ? windSpeedX : 0,
-            canReceiveWind ? windSpeedZ : 0,
+            windSpeedX * windExposure,
+            windSpeedZ * windExposure,
             distanceToRainfall < OutsideDistance,
             dissipationRainfallDistance);
     }
+
+    private static double WindExposure(int distanceToRainfall) =>
+        1 - Math.Clamp(distanceToRainfall, 0, WindExposureDistance) / (double)WindExposureDistance;
 }
 
 public sealed class EnvironmentSampler

@@ -8,7 +8,8 @@ public static class SmokeParcelInteraction
     {
         return state.Amount < maximumMergeAmount
             && SmokeParcelSpread.HasSettled(state.TimeSinceSpread)
-            && !state.IsOutside;
+            && !state.IsOutside
+            && !state.IsSemiporous;
     }
 
     // Free smoke keeps parcels at half size so it stays fine enough to spread; smoke with nowhere to

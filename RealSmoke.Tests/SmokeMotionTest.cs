@@ -11,6 +11,7 @@ public class SmokeMotionTest
     private const float DeltaTime = 0.1f;
     private const double CenterdRandom = 0.5;
     private const int AllFacesOpen = (1 << 6) - 1;
+    private const float OverfullCellAmount = 20 * SmokeParcelLimits.MaximumAmount;
 
     [Fact]
     public void Warmer_smoke_gains_upward_velocity_without_world_access()
@@ -178,15 +179,76 @@ public class SmokeMotionTest
     }
 
     [Fact]
-    public void A_ceiling_or_floor_never_pushes_smoke_vertically()
+    public void A_ceiling_does_not_push_down_smoke_its_cell_has_room_for()
     {
-        int ceilingAndFloorClosed = AllFacesOpen & ~(1 << BlockFacing.indexUP) & ~(1 << BlockFacing.indexDOWN);
+        int ceilingClosed = AllFacesOpen & ~(1 << BlockFacing.indexUP);
         float[] neighborAmounts = new float[6];
         neighborAmounts[BlockFacing.indexUP] = 40;
 
-        (_, double y, _) = ApplyDensityPush(neighborAmounts, ceilingAndFloorClosed, ownCellAmount: 40);
+        (_, double y, _) = ApplyDensityPush(neighborAmounts, ceilingClosed, ownCellAmount: 40);
 
         Assert.Equal(0, y, Tolerance);
+    }
+
+    [Fact]
+    public void A_cell_too_full_for_its_ceiling_layer_spills_smoke_downward()
+    {
+        int ceilingClosed = AllFacesOpen & ~(1 << BlockFacing.indexUP);
+
+        (_, double y, _) = ApplyDensityPush(new float[6], ceilingClosed, ownCellAmount: OverfullCellAmount);
+
+        Assert.True(y < 0);
+    }
+
+    [Fact]
+    public void An_overfull_cell_between_ceiling_and_floor_is_not_pushed_vertically()
+    {
+        int ceilingAndFloorClosed = AllFacesOpen & ~(1 << BlockFacing.indexUP) & ~(1 << BlockFacing.indexDOWN);
+
+        (_, double y, _) = ApplyDensityPush(new float[6], ceilingAndFloorClosed, ownCellAmount: OverfullCellAmount);
+
+        Assert.Equal(0, y, Tolerance);
+    }
+
+    [Fact]
+    public void An_infinite_own_cell_amount_under_a_ceiling_never_produces_non_finite_motion()
+    {
+        int ceilingClosed = AllFacesOpen & ~(1 << BlockFacing.indexUP);
+
+        (double x, double y, double z) = ApplyDensityPush(new float[6], ceilingClosed,
+            ownCellAmount: float.PositiveInfinity);
+
+        Assert.True(double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z));
+    }
+
+    [Fact]
+    public void A_settling_parcel_slows_down_faster_than_a_free_one()
+    {
+        (double freeX, _, _) = ApplyForces(10, 0, 0, 0, 0, (1, 0, 0));
+        (double settlingX, _, _) = ApplyForces(10, 0, 0, 0, 0, (1, 0, 0), isSettling: true);
+
+        Assert.True(settlingX < freeX);
+    }
+
+    [Fact]
+    public void A_settling_parcel_wanders_less_than_a_free_one()
+    {
+        (double freeX, _, _) = ApplyForces(10, 0, 0, 0, 0, (0, 0, 0), random: 1);
+        (double settlingX, _, _) = ApplyForces(10, 0, 0, 0, 0, (0, 0, 0), random: 1, isSettling: true);
+
+        Assert.True(settlingX > 0);
+        Assert.True(settlingX < freeX);
+    }
+
+    [Fact]
+    public void Settling_never_reverses_a_parcels_motion_over_a_long_step()
+    {
+        double x = 1, y = 0, z = 0;
+
+        SmokeMotion.ApplyNonWindForces(100, 0, 10, SmokeThermodynamics.Energy(0, 10),
+            CenterdRandom, CenterdRandom, CenterdRandom, isSettling: true, ref x, ref y, ref z);
+
+        Assert.True(x >= 0);
     }
 
     [Fact]
@@ -216,12 +278,13 @@ public class SmokeMotionTest
     }
 
     private static (double X, double Y, double Z) ApplyForces(float amount, float temperature,
-        float environmentTemperature, double windX, double windZ, (double X, double Y, double Z) velocity)
+        float environmentTemperature, double windX, double windZ, (double X, double Y, double Z) velocity,
+        double random = CenterdRandom, bool isSettling = false)
     {
         (double x, double y, double z) = velocity;
         SmokeMotion.ApplyNonWindForces(
             DeltaTime, environmentTemperature, amount, SmokeThermodynamics.Energy(temperature, amount),
-            CenterdRandom, CenterdRandom, CenterdRandom, ref x, ref y, ref z);
+            random, CenterdRandom, CenterdRandom, isSettling, ref x, ref y, ref z);
         SmokeMotion.ApplyWind(DeltaTime, windX, windZ, ref x, ref z);
         return (x, y, z);
     }

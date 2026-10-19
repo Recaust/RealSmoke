@@ -17,6 +17,7 @@ public class SmokeParcelDissipationTest
             maximumSmokeCount: 100,
             rainfallDistance: 0,
             hasRecentInteraction: false,
+            isSettling: false,
             dissipationRate: 1,
             nextRandom: () => 1);
 
@@ -37,6 +38,7 @@ public class SmokeParcelDissipationTest
             maximumSmokeCount: 100,
             rainfallDistance: 0,
             hasRecentInteraction: false,
+            isSettling: false,
             dissipationRate: 1,
             nextRandom: () => 1);
 
@@ -49,20 +51,32 @@ public class SmokeParcelDissipationTest
     public void Non_finite_velocity_is_treated_as_still_air_rather_than_poisoning_the_decision()
     {
         SmokeParcelDissipationDecision decision = SmokeParcelDissipation.Decide(
-            10, double.NaN, double.PositiveInfinity, 0, 100, 0, 100, 0, false, 1, () => 1);
+            10, double.NaN, double.PositiveInfinity, 0, 100, 0, 100, 0, false, false, 1, () => 1);
 
         Assert.False(decision.ShouldDeactivate);
         Assert.Equal(0, decision.AmountToRemove);
     }
 
     [Fact]
+    public void Settling_smoke_at_rest_still_dissipates_where_free_smoke_at_rest_lingers()
+    {
+        SmokeParcelDissipationDecision settling = SmokeParcelDissipation.Decide(
+            10, 0, 0, 0, 100, 0, 100, 0, false, true, 1, () => 1);
+        SmokeParcelDissipationDecision free = SmokeParcelDissipation.Decide(
+            10, 0, 0, 0, 100, 0, 100, 0, false, false, 1, () => 1);
+
+        Assert.True(settling.AmountToRemove > 0);
+        Assert.Equal(0, free.AmountToRemove);
+    }
+
+    [Fact]
     public void The_component_overload_allocates_no_garbage()
     {
         System.Func<double> nextRandom = () => 1;
-        SmokeParcelDissipation.Decide(10, 1, 0, 0, 1, 200, 100, 0, false, 1, nextRandom);
+        SmokeParcelDissipation.Decide(10, 1, 0, 0, 1, 200, 100, 0, false, false, 1, nextRandom);
 
         long allocatedBefore = System.GC.GetAllocatedBytesForCurrentThread();
-        SmokeParcelDissipation.Decide(10, 1, 0, 0, 1, 200, 100, 0, false, 1, nextRandom);
+        SmokeParcelDissipation.Decide(10, 1, 0, 0, 1, 200, 100, 0, false, false, 1, nextRandom);
         long allocated = System.GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
         Assert.Equal(0, allocated);

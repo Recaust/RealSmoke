@@ -1,0 +1,8 @@
+[
+  {
+    "file": "game:blocktypes/clay/oven.json",
+    "op": "add",
+    "path": "/sidesolid/down",
+    "value": true
+  }
+]

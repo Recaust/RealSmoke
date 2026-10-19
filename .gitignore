@@ -8,6 +8,4 @@ RealSmoke.Tests/obj
 Directory.Build.props
 .idea
 vs_1_22_decompiled
-bench/results/*
-!bench/results/.gitkeep
 .editorconfig

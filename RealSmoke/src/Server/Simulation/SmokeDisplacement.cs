@@ -31,7 +31,8 @@ public static class SmokeDisplacement
         public const int Z = 2;
     }
 
-    /// <returns>whether a closed face stopped any part of the travel</returns>
+    /// <returns>whether the parcel is being steered out from under something: sideways along its flow,
+    /// or across its block to a column clear of the lip above it</returns>
     public static bool Advance(
         SmokeParcelStore store,
         int denseIndex,
@@ -73,8 +74,13 @@ public static class SmokeDisplacement
         PushOutOfCollisionBoxes(ref x, ref y, ref z, startField, fieldAt);
         store.SetPosition(denseIndex, x, y, z);
         store.CollisionStates[denseIndex] = collided;
-        return collided;
+        return IsEscaping(buoyancySign, flow.Face, detour);
     }
+
+    private static bool IsEscaping(int buoyancySign, int flowFace, (double X, double Y, double Z) detour) =>
+        buoyancySign != 0
+        && flowFace != SmokeEscapeSearch.NoFlow
+        && (flowFace != SmokeCellFaces.AlongBuoyancy(buoyancySign) || detour != default);
 
     public static bool IsTravelBlocked(double x, double y, double z, double travelX, double travelY, double travelZ,
         Func<int, int, int, SmokeBlockField> fieldAt)

@@ -24,6 +24,9 @@ public static class SmokeParcelDissipation
     private const double InteractionRetentionChance = 0.7;
     private const double MotionOffset = 0.05;
     private const double DissipationDecisionThreshold = 0.25;
+    // Settling smoke is damped nearly still, which alone would stop it dissipating; it dissipates as
+    // if still milling about at roughly the speed trapped smoke had before it was damped.
+    private const double SettlingMixingSpeed = 0.3;
 
     public static SmokeParcelDissipationDecision Decide(
         float amount,
@@ -35,6 +38,7 @@ public static class SmokeParcelDissipation
         int maximumSmokeCount,
         int rainfallDistance,
         bool hasRecentInteraction,
+        bool isSettling,
         float dissipationRate,
         Func<double> nextRandom)
     {
@@ -60,6 +64,7 @@ public static class SmokeParcelDissipation
             double velocityLength = velocityIsFinite
                 ? Math.Sqrt(velocityX * velocityX + velocityY * velocityY + velocityZ * velocityZ)
                 : 0;
+            if (isSettling) velocityLength = Math.Max(velocityLength, SettlingMixingSpeed);
             double decisionValue = (velocityLength - MotionOffset) * NextRandom(nextRandom)
                 * Math.Max(timeSinceDissipation, 0) * Math.Max(dissipationRate, 0);
             if (decisionValue < DissipationDecisionThreshold)

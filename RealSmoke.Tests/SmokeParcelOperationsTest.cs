@@ -161,6 +161,20 @@ public class SmokeParcelOperationsTest
         Assert.Equal(12, result.HighestBlockHeightReached);
     }
 
+    [Theory]
+    [InlineData(12, 0)]
+    [InlineData(0, 12)]
+    public void A_merged_parcel_stays_out_of_the_wind_while_either_half_would_have(byte targetImmuneSteps,
+        byte incomingImmuneSteps)
+    {
+        SmokeParcelState target = CreateState(amount: 10, energy: 100) with { WindImmuneSteps = targetImmuneSteps };
+        SmokeParcelState incoming = CreateState(amount: 10, energy: 100) with { WindImmuneSteps = incomingImmuneSteps };
+
+        Assert.True(SmokeParcelOperations.TryMerge(target, incoming, out SmokeParcelState result));
+
+        Assert.Equal(12, result.WindImmuneSteps);
+    }
+
     [Fact]
     public void Merge_rejects_an_over_capacity_or_invalid_parcel_without_changing_the_target()
     {

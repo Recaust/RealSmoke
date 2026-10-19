@@ -178,7 +178,8 @@ public static class SmokeParcelOperations
             MoistureContent = mergedContent.Moisture,
             UnburntContent = mergedContent.Unburnt,
             SourceBlockHeight = Math.Min(target.SourceBlockHeight, incoming.SourceBlockHeight),
-            HighestBlockHeightReached = Math.Max(target.HighestBlockHeightReached, incoming.HighestBlockHeightReached)
+            HighestBlockHeightReached = Math.Max(target.HighestBlockHeightReached, incoming.HighestBlockHeightReached),
+            WindImmuneSteps = Math.Max(target.WindImmuneSteps, incoming.WindImmuneSteps)
         };
         return true;
     }

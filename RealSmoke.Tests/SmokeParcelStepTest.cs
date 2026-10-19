@@ -1,4 +1,5 @@
 using System;
+using RealSmoke.Smoke;
 using RealSmoke.Smoke.Simulation;
 using Vintagestory.API.MathTools;
 
@@ -6,6 +7,40 @@ namespace RealSmoke.Tests;
 
 public class SmokeParcelStepTest
 {
+    [Fact]
+    public void Complete_leaves_a_wind_immune_parcel_out_of_the_wind()
+    {
+        SmokeParcelState state = new SmokeParcelState(
+            new FastVec3d(0, 5, 0), new FastVec3d(-0.25, 0, 0), new FastVec3d(), 10,
+            (100 + 273.15f) * 10 * 1.5f, 1, 0, 0, 1, 0, 0, true, false, 0) { WindImmuneSteps = 1 };
+        SmokeEnvironmentSample environment = new SmokeEnvironmentSample(0, 0.2, 0, true);
+
+        SmokeParcelState completed = SingleParcelStore.Run(
+            state, (store, denseIndex) => SmokeParcelStep.Complete(store, denseIndex, 1, environment));
+
+        Assert.Equal(-0.25, completed.Velocity.X, 0.0001);
+    }
+
+    [Fact]
+    public void A_parcel_split_off_by_spreading_inherits_its_sources_wind_immunity()
+    {
+        SmokeParcelStore store = new SmokeParcelStore(8);
+        store.TryCreate(
+            new SmokeParcelState(new FastVec3d(1, 2, 3), new FastVec3d(), new FastVec3d(1, 2, 3), 30, 600, 0, 0, 0, 0, 0, 0, true, false, timeSinceSpread: 4)
+            {
+                WindImmuneSteps = 12
+            },
+            out _);
+        SmokeParcelCommandBuffer commandBuffer = new SmokeParcelCommandBuffer();
+
+        SmokeParcelStep.ApplySpread(store, 0, false, () => 1, commandBuffer);
+        System.Collections.Generic.List<SmokeParcelHandle> created = new System.Collections.Generic.List<SmokeParcelHandle>();
+        commandBuffer.Drain(store, created);
+
+        Assert.NotEmpty(created);
+        Assert.True(store.TryGet(created[0], out SmokeParcelState createdState));
+        Assert.Equal(12, createdState.WindImmuneSteps);
+    }
     [Fact]
     public void Prepare_stamps_environment_and_applies_non_wind_forces()
     {
@@ -15,7 +50,7 @@ public class SmokeParcelStepTest
         SmokeEnvironmentSample environment = new SmokeEnvironmentSample(0, 2, 0, true);
 
         SmokeParcelState prepared = SingleParcelStore.Run(state,
-            (store, denseIndex) => SmokeParcelStep.Prepare(store, denseIndex, 0.1f, environment, 0.5, 0.5, 0.5));
+            (store, denseIndex) => SmokeParcelStep.Prepare(store, denseIndex, 0.1f, environment, 0.5, 0.5, 0.5, isSettling: false));
 
         Assert.Equal(0, prepared.EnvironmentTemperature);
         Assert.True(prepared.IsOutside);
@@ -47,11 +82,11 @@ public class SmokeParcelStepTest
         store.TryCreate(new SmokeParcelState(new FastVec3d(1, 2, 3), new FastVec3d(-0.1, 0.2, 0.3), new FastVec3d(1, 2, 3), 10, 5000, 0.4f, 0, 0, 0, 0, 0, false, false), out _);
         SmokeEnvironmentSample environment = new SmokeEnvironmentSample(5, 2, -4, true);
         int denseIndex = 0;
-        SmokeParcelStep.Prepare(store, denseIndex, 0.1f, environment, 0.5, 0.5, 0.5);
+        SmokeParcelStep.Prepare(store, denseIndex, 0.1f, environment, 0.5, 0.5, 0.5, isSettling: false);
         SmokeParcelStep.Complete(store, denseIndex, 0.1f, environment);
 
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        SmokeParcelStep.Prepare(store, denseIndex, 0.1f, environment, 0.5, 0.5, 0.5);
+        SmokeParcelStep.Prepare(store, denseIndex, 0.1f, environment, 0.5, 0.5, 0.5, isSettling: false);
         SmokeParcelStep.Complete(store, denseIndex, 0.1f, environment);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
@@ -85,7 +120,7 @@ public class SmokeParcelStepTest
     {
         for (int denseIndex = 0; denseIndex < store.Count; denseIndex++)
         {
-            SmokeParcelStep.Prepare(store, denseIndex, 0.1f, environment, 0.5, 0.5, 0.5);
+            SmokeParcelStep.Prepare(store, denseIndex, 0.1f, environment, 0.5, 0.5, 0.5, isSettling: false);
             SmokeParcelStep.Complete(store, denseIndex, 0.1f, environment);
         }
     }
@@ -97,7 +132,7 @@ public class SmokeParcelStepTest
         store.TryCreate(new SmokeParcelState(new FastVec3d(), new FastVec3d(), new FastVec3d(), 2, 100, 0, 0, 0, 0, 0, 0, false, false), out SmokeParcelHandle handle);
         SmokeParcelCommandBuffer commandBuffer = new SmokeParcelCommandBuffer();
 
-        bool removed = SmokeParcelStep.ApplyDissipation(store, 0, 0, 100, 0, false, 1, () => 1, commandBuffer);
+        bool removed = SmokeParcelStep.ApplyDissipation(store, 0, 0, 100, 0, false, false, 1, () => 1, commandBuffer);
 
         Assert.True(removed);
         Assert.Equal(1, commandBuffer.PendingRemovalCount);
@@ -113,7 +148,7 @@ public class SmokeParcelStepTest
         store.TryCreate(new SmokeParcelState(new FastVec3d(), new FastVec3d(1, 0, 0), new FastVec3d(), 10, 600, 0, 0, 0, 0, 0, 0, false, false, timeSinceDissipation: 1), out SmokeParcelHandle handle);
         SmokeParcelCommandBuffer commandBuffer = new SmokeParcelCommandBuffer();
 
-        bool removed = SmokeParcelStep.ApplyDissipation(store, 0, 200, 100, 0, false, 1, () => 1, commandBuffer);
+        bool removed = SmokeParcelStep.ApplyDissipation(store, 0, 200, 100, 0, false, false, 1, () => 1, commandBuffer);
 
         Assert.False(removed);
         Assert.Equal(0, commandBuffer.PendingRemovalCount);
@@ -129,7 +164,7 @@ public class SmokeParcelStepTest
         store.TryCreate(new SmokeParcelState(new FastVec3d(), new FastVec3d(1, 0, 0), new FastVec3d(), 3, 100, 0, 0, 0, 0, 0, 0, false, false, timeSinceDissipation: 1), out SmokeParcelHandle handle);
         SmokeParcelCommandBuffer commandBuffer = new SmokeParcelCommandBuffer();
 
-        bool removed = SmokeParcelStep.ApplyDissipation(store, 0, 110, 100, 0, false, 1, () => 1, commandBuffer);
+        bool removed = SmokeParcelStep.ApplyDissipation(store, 0, 110, 100, 0, false, false, 1, () => 1, commandBuffer);
 
         Assert.True(removed);
         Assert.Equal(1, commandBuffer.PendingRemovalCount);
@@ -142,10 +177,10 @@ public class SmokeParcelStepTest
         store.TryCreate(new SmokeParcelState(new FastVec3d(), new FastVec3d(), new FastVec3d(), 10, 600, 0, 0, 0, 0, 0, 0, false, false), out _);
         SmokeParcelCommandBuffer commandBuffer = new SmokeParcelCommandBuffer();
         Func<double> nextRandom = () => 1;
-        SmokeParcelStep.ApplyDissipation(store, 0, 0, 100, 0, false, 1, nextRandom, commandBuffer);
+        SmokeParcelStep.ApplyDissipation(store, 0, 0, 100, 0, false, false, 1, nextRandom, commandBuffer);
 
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        SmokeParcelStep.ApplyDissipation(store, 0, 0, 100, 0, false, 1, nextRandom, commandBuffer);
+        SmokeParcelStep.ApplyDissipation(store, 0, 0, 100, 0, false, false, 1, nextRandom, commandBuffer);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
         Assert.Equal(0, allocated);
@@ -234,7 +269,7 @@ public class SmokeParcelStepTest
     }
 
     [Fact]
-    public void ApplySpread_does_not_split_a_recently_interacting_parcel_and_restarts_its_spread_timer()
+    public void ApplySpread_does_not_split_a_recently_interacting_parcel()
     {
         SmokeParcelStore store = new SmokeParcelStore(2);
         store.TryCreate(
@@ -247,7 +282,37 @@ public class SmokeParcelStepTest
         Assert.Equal(0, commandBuffer.PendingCreationCount);
         Assert.True(store.TryGet(source, out SmokeParcelState unchanged));
         Assert.Equal(30, unchanged.Amount);
-        Assert.Equal(0, unchanged.TimeSinceSpread);
+    }
+
+    [Fact]
+    public void A_parcel_kept_among_others_still_becomes_able_to_merge()
+    {
+        const float SlowIntervalSeconds = 0.5f;
+        SmokeParcelState crowded = new SmokeParcelState(
+            new FastVec3d(), new FastVec3d(), new FastVec3d(), 20, 4500, 0, 0, 0, 0, 0, 0, false, false);
+
+        crowded = SingleParcelStore.Run(crowded, (store, denseIndex) =>
+        {
+            for (float elapsed = 0; elapsed <= 2 * SmokeParcelSpread.SettleSeconds; elapsed += SlowIntervalSeconds)
+            {
+                SmokeParcelLifecycle.Advance(store, denseIndex, SlowIntervalSeconds);
+                SmokeParcelStep.ApplySpread(store, denseIndex, true, () => 1, new SmokeParcelCommandBuffer());
+            }
+        });
+
+        Assert.True(SmokeParcelInteraction.CanMerge(crowded, SmokeParcelLimits.MaximumAmount));
+    }
+
+    [Fact]
+    public void A_parcel_released_from_a_crowd_spreads_no_faster_than_one_just_settled()
+    {
+        SmokeParcelState longCrowded = new SmokeParcelState(
+            new FastVec3d(), new FastVec3d(), new FastVec3d(), 30, 600, 0, 0, 0, 0, 0, 0, true, false, timeSinceSpread: 100);
+
+        SmokeParcelState released = SingleParcelStore.Run(longCrowded,
+            (store, denseIndex) => SmokeParcelStep.ApplySpread(store, denseIndex, true, () => 1, new SmokeParcelCommandBuffer()));
+
+        Assert.True(released.TimeSinceSpread <= SmokeParcelSpread.SettleSeconds);
     }
 
     [Fact]
@@ -259,7 +324,7 @@ public class SmokeParcelStepTest
             out SmokeParcelHandle handle);
         SmokeEnvironmentSample missingClimate = new SmokeEnvironmentSample(float.NaN, 0, 0, true);
 
-        SmokeParcelStep.Prepare(store, 0, 0.1f, missingClimate, 0.5, 0.5, 0.5);
+        SmokeParcelStep.Prepare(store, 0, 0.1f, missingClimate, 0.5, 0.5, 0.5, isSettling: false);
 
         Assert.Equal(25, store.EnvironmentTemperatures[0]);
         Assert.True(store.TryGet(handle, out SmokeParcelState state));

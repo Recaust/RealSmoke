@@ -46,6 +46,17 @@ public class SmokeParcelInteractionTest
         Assert.False(SmokeParcelInteraction.CanMerge(state, maximumMergeAmount: 32));
     }
 
+    [Fact]
+    public void Can_merge_rejects_a_parcel_in_a_semiporous_block_so_spreading_there_is_not_undone()
+    {
+        SmokeParcelState state = CreateMergeCandidate(amount: 20, timeSinceSpread: 5, isOutside: false) with
+        {
+            IsSemiporous = true
+        };
+
+        Assert.False(SmokeParcelInteraction.CanMerge(state, maximumMergeAmount: 32));
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]

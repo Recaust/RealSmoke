@@ -253,6 +253,52 @@ public class SmokeParcelStoreBoundaryTest
         Assert.Equal(7, AnchoredAtStep(store, target));
     }
 
+    [Fact]
+    public void A_created_parcel_is_pinned_where_it_starts_and_keeps_the_wind_immunity_its_state_carries()
+    {
+        SmokeParcelStore store = new SmokeParcelStore(1);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(1, 2, 3)) { WindImmuneSteps = 12 }, out SmokeParcelHandle handle);
+
+        store.TryGet(handle, out SmokeParcelState state);
+
+        Assert.Equal(0, store.StepsSincePinned[0]);
+        Assert.Equal(12, state.WindImmuneSteps);
+    }
+
+    [Fact]
+    public void Staying_put_counts_steps_at_the_pin_and_drifting_a_fraction_of_a_block_repins_without_reanchoring()
+    {
+        SmokeParcelStore store = new SmokeParcelStore(1);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(1, 2, 3)), out SmokeParcelHandle handle);
+        store.UpdateAnchor(0, 7);
+
+        store.SetPosition(0, 1.05, 2, 3);
+        store.UpdateAnchor(0, 8);
+        Assert.Equal(2, store.StepsSincePinned[0]);
+
+        store.SetPosition(0, 1.6, 2, 3);
+        store.UpdateAnchor(0, 9);
+        Assert.Equal(0, store.StepsSincePinned[0]);
+        Assert.Equal(7, AnchoredAtStep(store, handle));
+    }
+
+    [Fact]
+    public void Removing_another_parcel_keeps_the_moved_parcels_pin_and_immunity()
+    {
+        SmokeParcelStore store = new SmokeParcelStore(2);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(0, 0, 0)), out SmokeParcelHandle removed);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(5, 5, 5)) { WindImmuneSteps = 12 }, out SmokeParcelHandle moved);
+        store.UpdateAnchor(1, 7);
+
+        store.Remove(removed);
+        store.SetPosition(0, 5.05, 5, 5);
+        store.UpdateAnchor(0, 8);
+
+        Assert.Equal(2, store.StepsSincePinned[0]);
+        Assert.True(store.TryGet(moved, out SmokeParcelState state));
+        Assert.Equal(12, state.WindImmuneSteps);
+    }
+
     private static long AnchoredAtStep(SmokeParcelStore store, SmokeParcelHandle handle)
     {
         Assert.True(store.TryGet(handle, out SmokeParcelState state));

@@ -54,6 +54,7 @@ public readonly struct SmokeParcelState
     public float TimeSinceDissipation { get; init; }
     public float TimeSinceSpread { get; init; }
     public long AnchoredAtStep { get; init; }
+    public byte WindImmuneSteps { get; init; }
 
     public SmokeParcelState(FastVec3d position)
         : this(position, default, default, 0, 0, 0, 0, 0, 0, 0, 0, false, false)
@@ -135,6 +136,11 @@ public sealed class SmokeParcelStore
     private double[] anchorsX;
     private double[] anchorsY;
     private double[] anchorsZ;
+    private short[] pinsX;
+    private short[] pinsY;
+    private short[] pinsZ;
+    private byte[] stepsSincePinned;
+    private byte[] windImmuneSteps;
     private int[] slotToDense;
     private int[] denseToSlot;
     private uint[] generations;
@@ -176,6 +182,11 @@ public sealed class SmokeParcelStore
         anchorsX = new double[capacity];
         anchorsY = new double[capacity];
         anchorsZ = new double[capacity];
+        pinsX = new short[capacity];
+        pinsY = new short[capacity];
+        pinsZ = new short[capacity];
+        stepsSincePinned = new byte[capacity];
+        windImmuneSteps = new byte[capacity];
         slotToDense = new int[capacity];
         denseToSlot = new int[capacity];
         generations = new uint[capacity];
@@ -227,6 +238,11 @@ public sealed class SmokeParcelStore
         Array.Resize(ref anchorsX, capacity);
         Array.Resize(ref anchorsY, capacity);
         Array.Resize(ref anchorsZ, capacity);
+        Array.Resize(ref pinsX, capacity);
+        Array.Resize(ref pinsY, capacity);
+        Array.Resize(ref pinsZ, capacity);
+        Array.Resize(ref stepsSincePinned, capacity);
+        Array.Resize(ref windImmuneSteps, capacity);
         Array.Resize(ref slotToDense, capacity);
         Array.Resize(ref denseToSlot, capacity);
         Array.Resize(ref generations, capacity);
@@ -278,6 +294,9 @@ public sealed class SmokeParcelStore
     internal bool[] CollisionStates => collisionStates;
     internal float[] DissipationTimes => dissipationTimes;
     internal float[] SpreadTimes => spreadTimes;
+    internal long[] AnchoredAtSteps => anchoredAtSteps;
+    internal byte[] StepsSincePinned => stepsSincePinned;
+    internal byte[] WindImmuneSteps => windImmuneSteps;
 
     /// <summary>
     /// At the capacity limit, the smallest parcels are evicted to make room: a full store must
@@ -301,6 +320,7 @@ public sealed class SmokeParcelStore
         denseToSlot[denseIndex] = slotId;
         WriteDense(denseIndex, state);
         Anchor(denseIndex, SmokeParcelStagnation.Unanchored);
+        Pin(denseIndex);
         handle = new SmokeParcelHandle((uint)slotId, generations[slotId]);
         return true;
     }
@@ -439,6 +459,19 @@ public sealed class SmokeParcelStore
         {
             Anchor(denseIndex, currentStep);
         }
+
+        bool hasLeftPin = SmokeParcelStagnation.HasLeftPin(pinsX[denseIndex], pinsY[denseIndex], pinsZ[denseIndex],
+            positionsX[denseIndex], positionsY[denseIndex], positionsZ[denseIndex]);
+        if (hasLeftPin) Pin(denseIndex);
+        else stepsSincePinned[denseIndex] = SmokeParcelStagnation.CountPinnedStep(stepsSincePinned[denseIndex]);
+    }
+
+    private void Pin(int denseIndex)
+    {
+        stepsSincePinned[denseIndex] = 0;
+        pinsX[denseIndex] = SmokeParcelStagnation.PinCoordinate(positionsX[denseIndex]);
+        pinsY[denseIndex] = SmokeParcelStagnation.PinCoordinate(positionsY[denseIndex]);
+        pinsZ[denseIndex] = SmokeParcelStagnation.PinCoordinate(positionsZ[denseIndex]);
     }
 
     private void Anchor(int denseIndex, long anchoredAtStep)
@@ -532,7 +565,8 @@ public sealed class SmokeParcelStore
             dissipationTimes[denseIndex],
             spreadTimes[denseIndex])
         {
-            AnchoredAtStep = anchoredAtSteps[denseIndex]
+            AnchoredAtStep = anchoredAtSteps[denseIndex],
+            WindImmuneSteps = windImmuneSteps[denseIndex]
         };
     }
 
@@ -556,6 +590,7 @@ public sealed class SmokeParcelStore
         dissipationTimes[denseIndex] = state.TimeSinceDissipation;
         spreadTimes[denseIndex] = state.TimeSinceSpread;
         anchoredAtSteps[denseIndex] = state.AnchoredAtStep;
+        windImmuneSteps[denseIndex] = state.WindImmuneSteps;
     }
 
     private void CopyDense(int sourceDenseIndex, int destinationDenseIndex)
@@ -587,6 +622,11 @@ public sealed class SmokeParcelStore
         anchorsX[destinationDenseIndex] = anchorsX[sourceDenseIndex];
         anchorsY[destinationDenseIndex] = anchorsY[sourceDenseIndex];
         anchorsZ[destinationDenseIndex] = anchorsZ[sourceDenseIndex];
+        pinsX[destinationDenseIndex] = pinsX[sourceDenseIndex];
+        pinsY[destinationDenseIndex] = pinsY[sourceDenseIndex];
+        pinsZ[destinationDenseIndex] = pinsZ[sourceDenseIndex];
+        stepsSincePinned[destinationDenseIndex] = stepsSincePinned[sourceDenseIndex];
+        windImmuneSteps[destinationDenseIndex] = windImmuneSteps[sourceDenseIndex];
     }
 
     private static void WriteVector(double[] xComponents, double[] yComponents, double[] zComponents, int denseIndex, FastVec3d value)

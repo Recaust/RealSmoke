@@ -137,6 +137,16 @@ public class SmokeDisplacementTest
                     FieldAt(start.X, start.Y, start.Z), FieldAt, restingDepth, flowConversion));
         }
 
+        public bool IsEscaping(SmokeParcelState state, int flowFace)
+        {
+            (int X, int Y, int Z) start = Cell(state);
+            bool isEscaping = false;
+            SingleParcelStore.Run(state, (store, denseIndex) =>
+                isEscaping = SmokeDisplacement.Advance(store, denseIndex, DeltaTime, Rising,
+                    SmokeFlow.AlongFace(flowFace), FieldAt(start.X, start.Y, start.Z), FieldAt, Clearance, FullConversion));
+            return isEscaping;
+        }
+
         private FakeWorld Set(int x, int y, int z, SmokeCell cell)
         {
             cells[(x, y, z)] = cell;
@@ -754,6 +764,28 @@ public class SmokeDisplacementTest
         FakeWorld world = new FakeWorld().Solid(0, 0, 0);
 
         Assert.False(SmokeDisplacement.IsTravelBlocked(0.2, 0.5, 0.5, 0.5, 0, 0, world.FieldAt));
+    }
+
+    [Fact]
+    public void Smoke_turned_along_a_ceiling_toward_its_way_out_is_escaping()
+    {
+        Assert.True(new FakeWorld().Solid(0, 1, 0).IsEscaping(Parcel((0.5, 1 - Clearance, 0.5), (0, 2, 0)),
+            BlockFacing.indexEAST));
+    }
+
+    [Fact]
+    public void Smoke_crossing_its_block_to_get_around_a_lip_is_escaping()
+    {
+        FakeWorld world = Shaft().Partial(0, 1, 0, WestLipAtItsBase);
+
+        Assert.True(world.IsEscaping(Parcel((0.25, 1 - Clearance, 0.5), (0, 1, 0)), BlockFacing.indexUP));
+    }
+
+    [Fact]
+    public void Smoke_rising_freely_or_with_nowhere_to_go_is_not_escaping()
+    {
+        Assert.False(new FakeWorld().IsEscaping(Parcel((0.5, 0.5, 0.5), (0, 2, 0)), BlockFacing.indexUP));
+        Assert.False(new FakeWorld().Solid(0, 1, 0).IsEscaping(Parcel((0.5, 1 - Clearance, 0.5), (0, 2, 0)), NoFlow));
     }
 
     [Fact]
