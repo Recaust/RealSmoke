@@ -11,5 +11,4 @@ public class RealSmokeClientConfig
     public int ClientSmokeThickness { get; set; } = 5;
 
     public bool SquareSmokeParticles { get; set; }
-
 }

@@ -35,7 +35,6 @@ public struct SphereParticleSpawn
     public float PersistentDepth;
     public float SteamDepth;
     public float SteamEvaporationSeconds;
-    public float TarShare;
     public float Buoyancy;
     public float Bounciness;
     public float LifeLength;
@@ -43,6 +42,11 @@ public struct SphereParticleSpawn
     public byte ColorGreen;
     public byte ColorBlue;
     public byte ColorAlpha;
+    public byte HighlightRed;
+    public byte HighlightGreen;
+    public byte HighlightBlue;
+    public byte HighlightShare;
+    public byte ContentLayer;
     public int VertexFlags;
 }
 
@@ -453,13 +457,17 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
             particle.PersistentDepth = request.PersistentDepth;
             particle.SteamDepth = request.SteamDepth;
             particle.SteamEvaporationSeconds = request.SteamEvaporationSeconds;
-            particle.TarShare = request.TarShare;
             particle.Buoyancy = request.Buoyancy;
             particle.Bounciness = request.Bounciness;
             particle.ColorRed = request.ColorRed;
             particle.ColorGreen = request.ColorGreen;
             particle.ColorBlue = request.ColorBlue;
             particle.ColorAlpha = request.ColorAlpha;
+            particle.HighlightRed = request.HighlightRed;
+            particle.HighlightGreen = request.HighlightGreen;
+            particle.HighlightBlue = request.HighlightBlue;
+            particle.HighlightShare = request.HighlightShare;
+            particle.ContentLayer = request.ContentLayer;
             particle.NoiseSeed = SphereParticleMotion.NoiseSeedFor(ordinal);
             particle.VertexFlags = request.VertexFlags;
 

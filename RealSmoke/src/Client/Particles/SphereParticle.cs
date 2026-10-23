@@ -7,11 +7,11 @@ namespace RealSmoke;
 
 public class SphereParticle : ParticleBase
 {
-    public const int FloatsPerInstance = 10;
+    public const int FloatsPerInstance = 11;
     public const int BytesPerInstance = 12;
 
-    public static readonly int[] FloatInterleaveSizes = [3, 3, 4];
-    public static readonly int[] FloatInterleaveOffsets = [0, 12, 24];
+    public static readonly int[] FloatInterleaveSizes = [3, 4, 4];
+    public static readonly int[] FloatInterleaveOffsets = [0, 12, 28];
     public static readonly int[] ByteInterleaveSizes = [4, 4, 4];
     public static readonly int[] ByteInterleaveOffsets = [0, 4, 8];
 
@@ -28,14 +28,15 @@ public class SphereParticle : ParticleBase
     public float PersistentDepth;
     public float SteamDepth;
     public float SteamEvaporationSeconds;
-    public float TarShare;
     public byte HighlightRed;
     public byte HighlightGreen;
     public byte HighlightBlue;
     public byte HighlightShare;
     public float Buoyancy;
     public float NoiseSeed;
+    public byte ContentLayer;
     public int OcclusionMask;
+    public bool IsDrawn;
     public SphereParticleFollowing Following;
 
     private readonly BlockPos maskedBlock = new BlockPos(0);
@@ -55,14 +56,15 @@ public class SphereParticle : ParticleBase
         PersistentDepth = 0;
         SteamDepth = 0;
         SteamEvaporationSeconds = 0;
-        TarShare = 0;
         HighlightRed = HighlightGreen = HighlightBlue = HighlightShare = 0;
         LifeLength = lifeLength;
         SecondsAlive = 0;
         SpinAngle = 0;
         SpinAxis.Set(UprightAxis);
         NoiseSeed = 0;
+        ContentLayer = 0;
         OcclusionMask = 0;
+        IsDrawn = false;
         Following = default;
         hasMaskedBlock = false;
         hasOcclusionMask = false;
@@ -99,7 +101,9 @@ public class SphereParticle : ParticleBase
         float ageFraction = SphereParticleMotion.AgeFraction(SecondsAlive, LifeLength);
         Radius = SphereParticleMotion.RadiusAt(StartRadius, GrowthRate, SecondsAlive);
         float depth = SphereParticleMotion.OpticalDepth(PersistentDepth, RemainingSteamDepth(), StartRadius, Radius);
-        ColorAlpha = (byte)(SphereParticleMotion.OpacityAt(depth, ageFraction) * Following.OpacityMultiplier);
+        float opacity = SphereParticleMotion.OpacityAt(depth, ageFraction) * Following.OpacityMultiplier;
+        IsDrawn = SphereParticleMotion.ShouldDraw(IsDrawn, opacity);
+        ColorAlpha = SphereParticleMotion.DrawnAlpha(IsDrawn, opacity);
 
         if (!Following.IsAttached) Velocity.Y += Buoyancy * dt;
 
@@ -135,12 +139,14 @@ public class SphereParticle : ParticleBase
         instanceFloats[posPosition++] = (float)(Position.Y - prevPosDeltaY * interpolationBack - cameraPos.Y);
         instanceFloats[posPosition++] = (float)(Position.Z - prevPosDeltaZ * interpolationBack - cameraPos.Z);
 
-        // A sphere scales uniformly, so one of the three scale channels carries the whole size and
-        // the other two carry what would otherwise need floats of their own: the noise seed, and the
-        // mask of solid neighbors the fragment shader clips the puff against.
+        // A sphere scales uniformly, so one of the four scale channels carries the whole size and
+        // the others carry what would otherwise need floats of their own: the noise seed, the mask
+        // of solid neighbors the fragment shader clips the puff against, and the smoke content
+        // whose noise layer shapes it.
         instanceFloats[posPosition++] = SphereParticleMotion.RenderDiameter(Radius);
         instanceFloats[posPosition++] = NoiseSeed;
         instanceFloats[posPosition++] = SphereParticleOcclusion.EncodeMask(OcclusionMask);
+        instanceFloats[posPosition++] = ContentLayer;
 
         WriteSpinAxis(instanceFloats, ref posPosition);
         instanceFloats[posPosition++] = SpinAngle;
@@ -185,7 +191,6 @@ public class SphereParticle : ParticleBase
     private void SlowTick(ParticlePhysics physicsSim)
     {
         tickCount = 0;
-        UpdateHighlight();
 
         int blockX = (int)Math.Floor(Position.X);
         int blockY = (int)Math.Floor(Position.Y);
@@ -278,20 +283,6 @@ public class SphereParticle : ParticleBase
         }
 
         OcclusionMask = mask;
-    }
-
-    // The body color is the soot; the highlight is the pale tar and steam the shader lays into the
-    // puff's wisps. Steam evaporates far faster than soot, so the highlight shrinks and turns from
-    // white towards tar, slowly enough to follow on the slow tick rather than every tick.
-    private void UpdateHighlight()
-    {
-        float remainingSteamDepth = RemainingSteamDepth();
-        float steamShareOfPale = SphereParticleMotion.SteamShareOfPale(PersistentDepth, TarShare, remainingSteamDepth);
-        HighlightRed = SphereParticleMotion.MixChannel(SphereSmokeParticles.TarRed, SphereSmokeParticles.SteamChannel, steamShareOfPale);
-        HighlightGreen = SphereParticleMotion.MixChannel(SphereSmokeParticles.TarGreen, SphereSmokeParticles.SteamChannel, steamShareOfPale);
-        HighlightBlue = SphereParticleMotion.MixChannel(SphereSmokeParticles.TarBlue, SphereSmokeParticles.SteamChannel, steamShareOfPale);
-        HighlightShare = (byte)(SphereParticleMotion.PaleShare(PersistentDepth, TarShare, remainingSteamDepth) * SphereParticleMotion.FullByte
-                                + SphereParticleMotion.RoundingOffset);
     }
 
     private float RemainingSteamDepth()

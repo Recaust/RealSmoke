@@ -3,11 +3,30 @@ using System.Threading.Tasks;
 
 namespace RealSmoke;
 
+public enum SmokeNoiseLayer : byte
+{
+    Soot = 0,
+    Tar = 1,
+    Steam = 2
+}
+
 // The gradient noise particlessphere.fsh shapes every puff with, baked once into a tiling texture so
-// that a pixel pays one filtered read per octave instead of hashing eight lattice corners.
+// that a pixel pays one filtered read per octave instead of hashing eight lattice corners. Each
+// smoke content reads its own channel of the same texel.
 public static class SmokeNoiseVolume
 {
     public const int CellsPerSide = 16;
+
+    public static readonly int LayerCount = Enum.GetValues<SmokeNoiseLayer>().Length;
+
+    // Integer salts added to the wrapped lattice before it is hashed. Wrapping first keeps every
+    // layer periodic at the same period; the salts give each layer its own gradient field.
+    private static readonly int[,] LayerHashSalts =
+    {
+        { 0, 0, 0 },
+        { 89, 157, 43 },
+        { 181, 67, 211 }
+    };
 
     // Enough samples per noise cell that linear filtering between them reads as the smooth field.
     public const int TexelsPerCell = 8;
@@ -38,7 +57,7 @@ public static class SmokeNoiseVolume
         }
 
         int side = cellsPerSide * texelsPerCell;
-        float[] texels = new float[side * side * side];
+        float[] texels = new float[side * side * side * LayerCount];
 
         Parallel.For(0, side, z =>
         {
@@ -50,7 +69,11 @@ public static class SmokeNoiseVolume
 
                 for (int x = 0; x < side; x++)
                 {
-                    texels[x + side * (y + side * z)] = Sample((x + TexelCenter) / texelsPerCell, cellY, cellZ, cellsPerSide);
+                    float cellX = (x + TexelCenter) / texelsPerCell;
+                    int texel = (x + side * (y + side * z)) * LayerCount;
+
+                    for (int layer = 0; layer < LayerCount; layer++)
+                        texels[texel + layer] = SampleLayer(cellX, cellY, cellZ, cellsPerSide, layer);
                 }
             }
         });
@@ -58,8 +81,12 @@ public static class SmokeNoiseVolume
         return texels;
     }
 
-    public static float Sample(float x, float y, float z, int periodInCells)
+    public static float Sample(float x, float y, float z, int periodInCells) =>
+        SampleLayer(x, y, z, periodInCells, (int)SmokeNoiseLayer.Soot);
+
+    public static float SampleLayer(float x, float y, float z, int periodInCells, int layer)
     {
+        int wrappedLayer = ((layer % LayerCount) + LayerCount) % LayerCount;
         int cellX = (int)MathF.Floor(x);
         int cellY = (int)MathF.Floor(y);
         int cellZ = (int)MathF.Floor(z);
@@ -69,20 +96,20 @@ public static class SmokeNoiseVolume
         float withinZ = z - cellZ;
 
         float along00 = Lerp(
-            CornerContribution(cellX, cellY, cellZ, withinX, withinY, withinZ, periodInCells),
-            CornerContribution(cellX, cellY, cellZ + 1, withinX, withinY, withinZ - 1f, periodInCells),
+            CornerContribution(cellX, cellY, cellZ, withinX, withinY, withinZ, periodInCells, wrappedLayer),
+            CornerContribution(cellX, cellY, cellZ + 1, withinX, withinY, withinZ - 1f, periodInCells, wrappedLayer),
             SmoothBlend(withinZ));
         float along10 = Lerp(
-            CornerContribution(cellX + 1, cellY, cellZ, withinX - 1f, withinY, withinZ, periodInCells),
-            CornerContribution(cellX + 1, cellY, cellZ + 1, withinX - 1f, withinY, withinZ - 1f, periodInCells),
+            CornerContribution(cellX + 1, cellY, cellZ, withinX - 1f, withinY, withinZ, periodInCells, wrappedLayer),
+            CornerContribution(cellX + 1, cellY, cellZ + 1, withinX - 1f, withinY, withinZ - 1f, periodInCells, wrappedLayer),
             SmoothBlend(withinZ));
         float along01 = Lerp(
-            CornerContribution(cellX, cellY + 1, cellZ, withinX, withinY - 1f, withinZ, periodInCells),
-            CornerContribution(cellX, cellY + 1, cellZ + 1, withinX, withinY - 1f, withinZ - 1f, periodInCells),
+            CornerContribution(cellX, cellY + 1, cellZ, withinX, withinY - 1f, withinZ, periodInCells, wrappedLayer),
+            CornerContribution(cellX, cellY + 1, cellZ + 1, withinX, withinY - 1f, withinZ - 1f, periodInCells, wrappedLayer),
             SmoothBlend(withinZ));
         float along11 = Lerp(
-            CornerContribution(cellX + 1, cellY + 1, cellZ, withinX - 1f, withinY - 1f, withinZ, periodInCells),
-            CornerContribution(cellX + 1, cellY + 1, cellZ + 1, withinX - 1f, withinY - 1f, withinZ - 1f, periodInCells),
+            CornerContribution(cellX + 1, cellY + 1, cellZ, withinX - 1f, withinY - 1f, withinZ, periodInCells, wrappedLayer),
+            CornerContribution(cellX + 1, cellY + 1, cellZ + 1, withinX - 1f, withinY - 1f, withinZ - 1f, periodInCells, wrappedLayer),
             SmoothBlend(withinZ));
 
         float nearX = Lerp(along00, along01, SmoothBlend(withinY));
@@ -92,10 +119,13 @@ public static class SmokeNoiseVolume
     }
 
     private static float CornerContribution(
-        int latticeX, int latticeY, int latticeZ, float fromX, float fromY, float fromZ, int periodInCells)
+        int latticeX, int latticeY, int latticeZ, float fromX, float fromY, float fromZ,
+        int periodInCells, int layer)
     {
-        int hash = Permute(Permute(Permute(Wrap(latticeX, periodInCells)) + Wrap(latticeY, periodInCells))
-                           + Wrap(latticeZ, periodInCells));
+        int hash = Permute(
+            Permute(Permute(Wrap(latticeX, periodInCells) + LayerHashSalts[layer, 0])
+                    + Wrap(latticeY, periodInCells) + LayerHashSalts[layer, 1])
+            + Wrap(latticeZ, periodInCells) + LayerHashSalts[layer, 2]);
 
         return GradientComponent(hash) * fromX
                + GradientComponent(hash * SecondGradientSpread) * fromY

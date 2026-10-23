@@ -11,9 +11,10 @@ public static class SmokeMotion
     // A full neighboring parcel (64) pushes at about 0.25 blocks/s².
     private const double DensityPushPerAmount = 0.004;
     private const float FullCellAmount = 1 / SmokeParcelLimits.VolumePerAmount;
-    // Smoke with no way out is damped to rest where the density push holds it, and wanders less.
+    // Smoke with no way out is damped toward rest where the density push holds it.
     private const double SettlingDampingPerSecond = 2;
-    private const double SettlingRandomShare = 0.2;
+    // Random impulses reach ±0.1 per axis at a 100 ms step, so smoke keeps milling instead of freezing.
+    private const double RandomWalkScale = 2;
     private const float NeutralBuoyancy = 3f;
 
     public static void ApplyNonWindForces(
@@ -35,12 +36,10 @@ public static class SmokeMotion
         float safeDeltaTime = SafeDeltaTime(deltaTime);
         float buoyancy = SmokeThermodynamics.Buoyancy(amount, energy, environmentTemperature);
 
-        double randomShare = isSettling ? SettlingRandomShare : 1;
-
         y += buoyancy * BuoyancyAccelerationScale * safeDeltaTime;
-        x += RandomDisplacement(randomX, safeDeltaTime) * randomShare;
-        y += RandomDisplacement(randomY, safeDeltaTime) * randomShare;
-        z += RandomDisplacement(randomZ, safeDeltaTime) * randomShare;
+        x += RandomDisplacement(randomX, safeDeltaTime);
+        y += RandomDisplacement(randomY, safeDeltaTime);
+        z += RandomDisplacement(randomZ, safeDeltaTime);
         GasUtils.ApplyDrag(ref x, ref y, ref z, SmokeDragCoefficient, safeDeltaTime);
         if (isSettling)
         {
@@ -99,7 +98,7 @@ public static class SmokeMotion
 
     private static double RandomDisplacement(double randomValue, float deltaTime)
     {
-        return double.IsFinite(randomValue) ? (randomValue - 0.5) * deltaTime : 0;
+        return double.IsFinite(randomValue) ? (randomValue - 0.5) * deltaTime * RandomWalkScale : 0;
     }
 
     private static double FiniteComponent(double value)

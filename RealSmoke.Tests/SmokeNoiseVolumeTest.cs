@@ -66,12 +66,69 @@ public class SmokeNoiseVolumeTest
     }
 
     [Fact]
+    public void Every_layer_repeats_after_one_period_so_the_texture_tiles()
+    {
+        Random random = new Random(2);
+
+        foreach (SmokeNoiseLayer layer in Enum.GetValues<SmokeNoiseLayer>())
+        {
+            for (int trial = 0; trial < 100; trial++)
+            {
+                float x = (float)random.NextDouble() * Period;
+                float y = (float)random.NextDouble() * Period;
+                float z = (float)random.NextDouble() * Period;
+                float here = SmokeNoiseVolume.SampleLayer(x, y, z, Period, (int)layer);
+
+                Assert.InRange(SmokeNoiseVolume.SampleLayer(x + Period, y, z, Period, (int)layer),
+                    here - SeamTolerance, here + SeamTolerance);
+                Assert.InRange(SmokeNoiseVolume.SampleLayer(x, y + Period, z, Period, (int)layer),
+                    here - SeamTolerance, here + SeamTolerance);
+                Assert.InRange(SmokeNoiseVolume.SampleLayer(x, y, z + Period, Period, (int)layer),
+                    here - SeamTolerance, here + SeamTolerance);
+            }
+        }
+    }
+
+    [Fact]
+    public void Every_content_layer_bakes_a_different_field()
+    {
+        float[] texels = SmokeNoiseVolume.Bake(Period, TexelsPerCell);
+        int layerCount = Enum.GetValues<SmokeNoiseLayer>().Length;
+        int texelCount = texels.Length / layerCount;
+        int differingTexels = 0;
+
+        for (int texel = 0; texel < texelCount; texel++)
+        {
+            float first = texels[texel * layerCount];
+
+            for (int layer = 1; layer < layerCount; layer++)
+            {
+                if (texels[texel * layerCount + layer] == first) continue;
+                differingTexels++;
+                break;
+            }
+        }
+
+        Assert.True(differingTexels > texelCount / 2,
+            $"only {differingTexels} of {texelCount} texels differ between the content layers");
+    }
+
+    [Fact]
+    public void The_default_sample_reads_the_layer_the_immersion_pass_samples()
+    {
+        Assert.Equal(
+            SmokeNoiseVolume.SampleLayer(0.3f, 0.4f, 0.5f, Period, (int)SmokeNoiseLayer.Soot),
+            SmokeNoiseVolume.Sample(0.3f, 0.4f, 0.5f, Period), 5);
+    }
+
+    [Fact]
     public void Every_texel_holds_a_finite_value_the_filter_can_interpolate()
     {
         float[] texels = SmokeNoiseVolume.Bake(Period, TexelsPerCell);
 
         int side = Period * TexelsPerCell;
-        Assert.Equal(side * side * side, texels.Length);
+        int layerCount = Enum.GetValues<SmokeNoiseLayer>().Length;
+        Assert.Equal(side * side * side * layerCount, texels.Length);
         Assert.All(texels, texel => Assert.True(float.IsFinite(texel)));
     }
 
@@ -79,15 +136,21 @@ public class SmokeNoiseVolumeTest
     [InlineData(0, 0, 0)]
     [InlineData(5, 2, 9)]
     [InlineData(11, 11, 11)]
-    public void A_texel_holds_the_field_at_its_center_in_the_order_OpenGL_reads_a_3D_texture(int x, int y, int z)
+    public void A_texel_holds_every_layer_at_its_center_in_the_order_OpenGL_reads_a_3D_texture(int x, int y, int z)
     {
         float[] texels = SmokeNoiseVolume.Bake(Period, TexelsPerCell);
         int side = Period * TexelsPerCell;
+        int layerCount = Enum.GetValues<SmokeNoiseLayer>().Length;
+        int texel = (x + side * (y + side * z)) * layerCount;
 
-        float expected = SmokeNoiseVolume.Sample(
-            (x + 0.5f) / TexelsPerCell, (y + 0.5f) / TexelsPerCell, (z + 0.5f) / TexelsPerCell, Period);
+        foreach (SmokeNoiseLayer layer in Enum.GetValues<SmokeNoiseLayer>())
+        {
+            float expected = SmokeNoiseVolume.SampleLayer(
+                (x + 0.5f) / TexelsPerCell, (y + 0.5f) / TexelsPerCell, (z + 0.5f) / TexelsPerCell,
+                Period, (int)layer);
 
-        Assert.Equal(expected, texels[x + side * (y + side * z)], 5);
+            Assert.Equal(expected, texels[texel + (int)layer], 5);
+        }
     }
 
     [Theory]

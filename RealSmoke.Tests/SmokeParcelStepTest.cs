@@ -132,7 +132,7 @@ public class SmokeParcelStepTest
         store.TryCreate(new SmokeParcelState(new FastVec3d(), new FastVec3d(), new FastVec3d(), 2, 100, 0, 0, 0, 0, 0, 0, false, false), out SmokeParcelHandle handle);
         SmokeParcelCommandBuffer commandBuffer = new SmokeParcelCommandBuffer();
 
-        bool removed = SmokeParcelStep.ApplyDissipation(store, 0, 0, 100, 0, false, false, 1, () => 1, commandBuffer);
+        bool removed = SmokeParcelStep.ApplyDissipation(store, 0, 0, 100, 0, false, 1, () => 1, commandBuffer);
 
         Assert.True(removed);
         Assert.Equal(1, commandBuffer.PendingRemovalCount);
@@ -148,7 +148,7 @@ public class SmokeParcelStepTest
         store.TryCreate(new SmokeParcelState(new FastVec3d(), new FastVec3d(1, 0, 0), new FastVec3d(), 10, 600, 0, 0, 0, 0, 0, 0, false, false, timeSinceDissipation: 1), out SmokeParcelHandle handle);
         SmokeParcelCommandBuffer commandBuffer = new SmokeParcelCommandBuffer();
 
-        bool removed = SmokeParcelStep.ApplyDissipation(store, 0, 200, 100, 0, false, false, 1, () => 1, commandBuffer);
+        bool removed = SmokeParcelStep.ApplyDissipation(store, 0, 200, 100, 0, false, 1, () => 1, commandBuffer);
 
         Assert.False(removed);
         Assert.Equal(0, commandBuffer.PendingRemovalCount);
@@ -164,7 +164,7 @@ public class SmokeParcelStepTest
         store.TryCreate(new SmokeParcelState(new FastVec3d(), new FastVec3d(1, 0, 0), new FastVec3d(), 3, 100, 0, 0, 0, 0, 0, 0, false, false, timeSinceDissipation: 1), out SmokeParcelHandle handle);
         SmokeParcelCommandBuffer commandBuffer = new SmokeParcelCommandBuffer();
 
-        bool removed = SmokeParcelStep.ApplyDissipation(store, 0, 110, 100, 0, false, false, 1, () => 1, commandBuffer);
+        bool removed = SmokeParcelStep.ApplyDissipation(store, 0, 110, 100, 0, false, 1, () => 1, commandBuffer);
 
         Assert.True(removed);
         Assert.Equal(1, commandBuffer.PendingRemovalCount);
@@ -177,10 +177,10 @@ public class SmokeParcelStepTest
         store.TryCreate(new SmokeParcelState(new FastVec3d(), new FastVec3d(), new FastVec3d(), 10, 600, 0, 0, 0, 0, 0, 0, false, false), out _);
         SmokeParcelCommandBuffer commandBuffer = new SmokeParcelCommandBuffer();
         Func<double> nextRandom = () => 1;
-        SmokeParcelStep.ApplyDissipation(store, 0, 0, 100, 0, false, false, 1, nextRandom, commandBuffer);
+        SmokeParcelStep.ApplyDissipation(store, 0, 0, 100, 0, false, 1, nextRandom, commandBuffer);
 
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        SmokeParcelStep.ApplyDissipation(store, 0, 0, 100, 0, false, false, 1, nextRandom, commandBuffer);
+        SmokeParcelStep.ApplyDissipation(store, 0, 0, 100, 0, false, 1, nextRandom, commandBuffer);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
         Assert.Equal(0, allocated);

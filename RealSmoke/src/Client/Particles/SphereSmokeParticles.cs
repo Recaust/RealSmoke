@@ -29,6 +29,7 @@ public struct SpherePuffPlan
     public float VelocityY;
     public float VelocityZ;
     public float TarShare;
+    public byte ContentLayer;
 }
 
 public static class SphereSmokeParticles
@@ -40,8 +41,10 @@ public static class SphereSmokeParticles
     public const byte SootChannel = 75;
     public const byte TarRed = 162;
     public const byte TarGreen = 164;
-    public const byte TarBlue = 170;
+    public const byte TarBlue = 180;
     public const byte SteamChannel = 215;
+    public const float MinimumContentTint = 0.6f;
+    public const float MaximumContentTint = 1.33f;
 
     private const float SpawnIntervalSeconds = 0.8f;
     private const float BaseDriftSpread = 0.3f;
@@ -53,7 +56,7 @@ public static class SphereSmokeParticles
     private const float RadiusVarianceShare = 0.25f;
     private const float LifeVarianceShare = 0.25f;
 
-    private const float SteamVisibleBelow = 100f;
+    private const float SteamVisibleBelow = 200f;
     private const float SteamFullyCondensedAt = 60f;
     private const float SmallestAbsoluteTemperature = 1f;
     private const float TarExtinctionShare = 0.6f;
@@ -75,7 +78,7 @@ public static class SphereSmokeParticles
     private const float SemiporousBuoyancyShare = 0.1f;
 
     private const float InvisibleDepth = 0.02f;
-    private const float ShortestPuffSeconds = 1f;
+    private const float ShortestPuffSeconds = 4f;
     private const int LifeSearchSteps = 12;
 
     private const float IndoorDriftCap = 0.4f;
@@ -125,7 +128,9 @@ public static class SphereSmokeParticles
         int count = SphereCountFor(appearance, startRadius);
         float persistentDepth = DepthPerSphere(appearance.PersistentMatter, count, startRadius);
         float steamDepth = DepthPerSphere(appearance.SteamMatter, count, startRadius);
-        float growthRate = (StillAirGrowth + GrowthPerBlockRisen * Math.Abs(velocityY)) * confinement;
+        float growthRate = GrowthRateFor(velocityY, replica.IsOutside);
+        growthRate = GrowthForMinimumLife(persistentDepth, steamDepth, startRadius, growthRate,
+            appearance.SteamEvaporationSeconds);
 
         return new SpherePuffPlan
         {
@@ -141,8 +146,30 @@ public static class SphereSmokeParticles
             VelocityX = velocityX,
             VelocityY = velocityY,
             VelocityZ = velocityZ,
-            TarShare = appearance.TarShare
+            TarShare = appearance.TarShare,
+            ContentLayer = (byte)DominantNoiseLayer(
+                appearance.PersistentMatter * (1f - appearance.TarShare),
+                appearance.PersistentMatter * appearance.TarShare,
+                appearance.SteamMatter)
         };
+    }
+
+    public static SmokeNoiseLayer DominantNoiseLayer(float sootMatter, float tarMatter, float steamMatter)
+    {
+        float soot = SphereParticleMotion.NonNegativeFinite(sootMatter);
+        float tar = SphereParticleMotion.NonNegativeFinite(tarMatter);
+        float steam = SphereParticleMotion.NonNegativeFinite(steamMatter);
+
+        if (steam > soot && steam > tar) return SmokeNoiseLayer.Steam;
+        if (tar > soot) return SmokeNoiseLayer.Tar;
+        return SmokeNoiseLayer.Soot;
+    }
+
+    public static float GrowthRateFor(float velocityY, bool outside)
+    {
+        float usableVelocity = float.IsFinite(velocityY) ? velocityY : 0f;
+        float confinement = outside ? 1f : IndoorGrowthShare;
+        return (StillAirGrowth + GrowthPerBlockRisen * Math.Abs(usableVelocity)) * confinement;
     }
 
     public static SmokeParcelAppearance Appear(in SmokeParcelReplica replica)
@@ -177,6 +204,19 @@ public static class SphereSmokeParticles
             SphereParticleMotion.SmallestVisibleRadius, SphereParticleMotion.MaximumRadius);
         float lifeLength = Math.Clamp(plan.LifeLength * (1f - LifeVarianceShare * (float)random.NextDouble()),
             ShortestPuffSeconds, MaximumPuffSeconds);
+        float persistentDepth = SphereParticleMotion.ConservedDepth(
+            plan.PersistentDepth, plan.StartRadius, radius);
+        float steamDepth = SphereParticleMotion.ConservedDepth(plan.SteamDepth, plan.StartRadius, radius);
+        float steamShareOfPale = SphereParticleMotion.SteamShareOfPale(
+            persistentDepth, plan.TarShare, steamDepth);
+        float paleShare = SphereParticleMotion.PaleShare(persistentDepth, plan.TarShare, steamDepth);
+        byte soot = TintedChannel(SootChannel, ContentTint(random.NextDouble()));
+        float tarTint = ContentTint(random.NextDouble());
+        byte tarRed = TintedChannel(TarRed, tarTint);
+        byte tarGreen = TintedChannel(TarGreen, tarTint);
+        byte tarBlue = TintedChannel(TarBlue, tarTint);
+        byte steam = TintedChannel(SteamChannel, ContentTint(random.NextDouble()));
+
         return new SphereParticleSpawn
         {
             VelocityX = plan.VelocityX + (float)(random.NextDouble() - 0.5) * driftSpread,
@@ -188,17 +228,35 @@ public static class SphereSmokeParticles
             RollMultiplier = Vary(RollMultiplier, RollMultiplierVariance, random.NextDouble()),
             Radius = radius,
             GrowthRate = plan.GrowthRate,
-            PersistentDepth = SphereParticleMotion.ConservedDepth(plan.PersistentDepth, plan.StartRadius, radius),
-            SteamDepth = SphereParticleMotion.ConservedDepth(plan.SteamDepth, plan.StartRadius, radius),
+            PersistentDepth = persistentDepth,
+            SteamDepth = steamDepth,
             SteamEvaporationSeconds = plan.SteamEvaporationSeconds,
             Buoyancy = plan.Buoyancy,
             Bounciness = Bounciness,
             LifeLength = lifeLength,
-            TarShare = plan.TarShare,
-            ColorRed = SootChannel,
-            ColorGreen = SootChannel,
-            ColorBlue = SootChannel
+            ContentLayer = plan.ContentLayer,
+            ColorRed = soot,
+            ColorGreen = soot,
+            ColorBlue = soot,
+            HighlightRed = SphereParticleMotion.MixChannel(tarRed, steam, steamShareOfPale),
+            HighlightGreen = SphereParticleMotion.MixChannel(tarGreen, steam, steamShareOfPale),
+            HighlightBlue = SphereParticleMotion.MixChannel(tarBlue, steam, steamShareOfPale),
+            HighlightShare = (byte)(paleShare * SphereParticleMotion.FullByte
+                + SphereParticleMotion.RoundingOffset)
         };
+    }
+
+    public static float ContentTint(double roll)
+    {
+        double share = double.IsNaN(roll) ? 0.5 : Math.Clamp(roll, 0.0, 1.0);
+        return MinimumContentTint + (MaximumContentTint - MinimumContentTint) * (float)share;
+    }
+
+    public static byte TintedChannel(byte channel, float tint)
+    {
+        float usableTint = float.IsFinite(tint) ? Math.Max(tint, 0f) : 1f;
+        return (byte)Math.Clamp(channel * usableTint + SphereParticleMotion.RoundingOffset,
+            0f, SphereParticleMotion.FullByte);
     }
 
     // Dividing the matter by count times cross-section is what keeps the depth along a line of sight
@@ -228,6 +286,35 @@ public static class SphereSmokeParticles
         }
 
         return Math.Max(invisibleFrom, ShortestPuffSeconds);
+    }
+
+    public static float GrowthForMinimumLife(float persistentDepth, float steamDepth, float startRadius,
+        float growthRate, float steamEvaporationSeconds)
+    {
+        if (!(growthRate > 0f) || !float.IsFinite(growthRate)) return 0f;
+        if (!(startRadius > 0f) || !float.IsFinite(startRadius)) return 0f;
+        if (!float.IsFinite(persistentDepth) || !float.IsFinite(steamDepth)
+            || !float.IsFinite(steamEvaporationSeconds)) return 0f;
+
+        if (DepthAfter(ShortestPuffSeconds, persistentDepth, steamDepth, startRadius, growthRate,
+                steamEvaporationSeconds) >= InvisibleDepth) return growthRate;
+
+        if (DepthAfter(ShortestPuffSeconds, persistentDepth, steamDepth, startRadius, 0f,
+                steamEvaporationSeconds) < InvisibleDepth) return 0f;
+
+        float visibleGrowth = 0f;
+        float invisibleGrowth = growthRate;
+        for (int step = 0; step < LifeSearchSteps; step++)
+        {
+            float middle = (visibleGrowth + invisibleGrowth) / 2f;
+            if (DepthAfter(ShortestPuffSeconds, persistentDepth, steamDepth, startRadius, middle,
+                    steamEvaporationSeconds) >= InvisibleDepth)
+                visibleGrowth = middle;
+            else
+                invisibleGrowth = middle;
+        }
+
+        return visibleGrowth;
     }
 
     private static float DepthAfter(float seconds, float persistentDepth, float steamDepth, float startRadius,

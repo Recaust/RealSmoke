@@ -7,6 +7,7 @@ in vec4 rgbaFog;
 in float fogAmount;
 in float glowLevel;
 in float noiseSeed;
+flat in float contentLayer;
 in vec3 puffSurface;
 in vec3 puffRay;
 in vec3 puffPointInWorld;
@@ -41,11 +42,18 @@ const int FurthestTrackedCell = 1;
 
 const vec3 SeedFieldSpacing = vec3(37.0, 71.0, 113.0);
 const vec3 SeedFieldOffset = vec3(0.0, 19.0, 43.0);
-const float ShapeFrequency = 0.51;
+// The puff surface spans two units, so a shape frequency of 2.2 puts several noise cells across
+// it. At the old 0.51 the whole puff sampled less than one cell and could only shade as one
+// smooth blob, whichever layer it read.
+const float ShapeFrequency = 2.2;
+// Baked per-content tuning: x = soot, y = tar, z = steam.
+const vec3 ContentStructureScale = vec3(0.2, 0.5, 0.75);
+const vec3 ContentContrast = vec3(0.05, 0.2, 0.15);
+const vec3 ContentNoiseSpeed = vec3(10.0, 1.0, 1.0);
 const vec2 WarpFrequencies = vec2(1.13, 0.91);
 const vec2 WarpSeedShares = vec2(0.17, 0.31);
 const vec3 SecondWarpOffset = vec3(19.7, 41.3, 7.1);
-const float MediumFrequency = 0.54;
+const float MediumFrequency = 1.8;
 const vec3 MediumOffset = vec3(17.1, 31.7, 11.3);
 const vec3 MediumDrift = vec3(0.12, -0.20, 0.07);
 const float InteriorRippleLightStrength = 0.54;
@@ -85,18 +93,28 @@ const float FullyTransparentAtDegrees = 60.0;
 #include oit.fsh
 
 
-// SmokeNoiseVolume bakes the field once into a tiling texture, so a read here costs one filtered
-// fetch instead of hashing eight lattice corners. Level 0 is named explicitly because the callers
-// run after a discard, where the derivatives an implicit level needs are undefined.
-float smokeGradientNoise(vec3 position)
+// SmokeNoiseVolume bakes one field per smoke content into the texture's channels, so a read here
+// costs one filtered fetch instead of hashing eight lattice corners. Level 0 is named explicitly
+// because the callers run after a discard, where the derivatives an implicit level needs are
+// undefined.
+float smokeGradientNoise(vec3 position, vec3 layerWeights)
 {
-	return textureLod(smokeNoiseVolume, position / noiseVolumePeriod, 0.0).r;
+	return dot(textureLod(smokeNoiseVolume, position / noiseVolumePeriod, 0.0).rgb, layerWeights);
 }
 
 
-float noise01(vec3 position)
+float noise01(vec3 position, vec3 layerWeights)
 {
-	return 0.5 + 0.5 * smokeGradientNoise(position);
+	return 0.5 + 0.5 * smokeGradientNoise(position, layerWeights);
+}
+
+
+// Mirrors SmokeNoiseLayer: red is soot, green tar and blue steam.
+vec3 contentLayerWeights()
+{
+	if (contentLayer < 0.5) return vec3(1.0, 0.0, 0.0);
+	if (contentLayer < 1.5) return vec3(0.0, 1.0, 0.0);
+	return vec3(0.0, 0.0, 1.0);
 }
 
 
@@ -172,12 +190,12 @@ float softEdgeAgainstTerrain()
 }
 
 
-vec3 warpedSmokePosition(vec3 position, vec3 seedOffset)
+vec3 warpedSmokePosition(vec3 position, vec3 seedOffset, vec3 layerWeights)
 {
 	float warpA = smokeGradientNoise(position * WarpFrequencies.x
-		+ seedOffset * WarpSeedShares.x);
+		+ seedOffset * WarpSeedShares.x, layerWeights);
 	float warpB = smokeGradientNoise(position * WarpFrequencies.y
-		+ seedOffset * WarpSeedShares.y + SecondWarpOffset);
+		+ seedOffset * WarpSeedShares.y + SecondWarpOffset, layerWeights);
 	return position + vec3(warpA, warpB, warpA - warpB);
 }
 
@@ -312,10 +330,16 @@ void drawPuffSurface()
 
 	vec3 projectedPosition = surface - ray * dot(surface, ray);
 	float radialDistance = length(projectedPosition);
-	vec3 seedOffset = noiseSeed * SeedFieldSpacing + SeedFieldOffset;
-	vec3 densityPosition = warpedSmokePosition(surface * ShapeFrequency, seedOffset) + seedOffset;
-	float broadDensity = noise01(densityPosition);
-	float mediumDensity = noise01(densityPosition * MediumFrequency + MediumOffset + noiseTime * MediumDrift);
+	vec3 layerWeights = contentLayerWeights();
+	float structureScale = dot(ContentStructureScale, layerWeights);
+	float contrast = dot(ContentContrast, layerWeights);
+	float noiseSpeed = dot(ContentNoiseSpeed, layerWeights);
+	vec3 seedOffset = (noiseSeed * SeedFieldSpacing + SeedFieldOffset) * structureScale;
+	vec3 densityPosition = warpedSmokePosition(surface * (ShapeFrequency * structureScale), seedOffset,
+		layerWeights) + seedOffset;
+	float broadDensity = 0.5 + (noise01(densityPosition, layerWeights) - 0.5) * contrast;
+	float mediumDensity = 0.5 + (noise01(densityPosition * MediumFrequency
+		+ (MediumOffset + noiseTime * MediumDrift * noiseSpeed) * structureScale, layerWeights) - 0.5) * contrast;
 	float density = smoothstep(DensityFrom, DensityTo, mediumDensity);
 
 	// Only broad noise displaces the boundary to avoid pointed notches.
@@ -340,7 +364,8 @@ void drawPuffSurface()
 	float pale = highlightColor.a;
 
 	// ponytail: one offset samples broad billows, not light transport; full self-shadowing needs a different budget.
-	float densityAbove = noise01(densityPosition + worldUpInPuff * LightSampleDistance);
+	float densityAbove = 0.5 + (noise01(densityPosition
+		+ worldUpInPuff * (LightSampleDistance * structureScale), layerWeights) - 0.5) * contrast;
 	float lighting = clamp(AmbientBillowLight + (broadDensity - densityAbove) * DensityLightStrength
 		+ (mediumDensity - broadDensity) * InteriorRippleLightStrength
 		- density * mix(SootDensityShade, PaleDensityShade, pale), MinimumBillowLight, MaximumBillowLight);

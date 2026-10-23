@@ -7,7 +7,7 @@ layout (location = 2) in vec4 baseColor;			// Per vertex
 
 layout (location = 3) in int renderFlags;			// Per instance
 layout (location = 4) in vec3 particlePosition;		// Per instance
-layout (location = 5) in vec3 scaleAndSeed;			// Per instance: x = diameter, y = noise seed, z = solid neighbor mask
+layout (location = 5) in vec4 scaleSeedAndContent;	// Per instance: x = diameter, y = noise seed, z = solid neighbor mask, w = content layer
 layout (location = 6) in vec4 spinAxisAndAngle;		// Per instance: xyz = tumble axis, w = tumble angle
 layout (location = 7) in vec4 rgbaLightIn;			// Per instance
 layout (location = 8) in vec4 rgbaBlockIn;			// Per instance
@@ -32,6 +32,7 @@ flat out vec4 highlightColor;
 out vec4 rgbaFog;
 out float fogAmount;
 out float noiseSeed;
+flat out float contentLayer;
 out vec3 puffSurface;
 out vec3 puffRay;
 out vec3 puffPointInWorld;
@@ -94,7 +95,7 @@ mat3 tumbleBasis(vec3 axis, float angle)
 void drawPuffSurface(int puffFlags, vec3 camera)
 {
 	mat3 tumble = tumbleBasis(spinAxisAndAngle.xyz, spinAxisAndAngle.w);
-	vec4 worldPos = vec4(tumble * (vertexPosition * scaleAndSeed.x) + particlePosition, 1.0);
+	vec4 worldPos = vec4(tumble * (vertexPosition * scaleSeedAndContent.x) + particlePosition, 1.0);
 
 	worldPos = applyVertexWarping(puffFlags, worldPos);
 	worldPos = applyGlobalWarping(worldPos);
@@ -133,16 +134,17 @@ void drawNothing()
 
 void main()
 {
-	noiseSeed = scaleAndSeed.y;
+	noiseSeed = scaleSeedAndContent.y;
+	contentLayer = scaleSeedAndContent.w;
 
 	int puffFlags = renderFlags & ~FlagBitsSmokeMustNotRead;
 
 	// Every vertex of an instance shares the center and the radius, so how the puff is drawn is
 	// settled once for the whole instance rather than interpolated across it.
-	float puffRadius = max(scaleAndSeed.x * 0.5, SmallestDivisibleRadius);
+	float puffRadius = max(scaleSeedAndContent.x * 0.5, SmallestDivisibleRadius);
 	puffCenterAndRadiusInView = vec4((modelViewMatrix * vec4(particlePosition, 1.0)).xyz, puffRadius);
 
-	occlusionMask = int(scaleAndSeed.z);
+	occlusionMask = int(scaleSeedAndContent.z);
 	puffCellOrigin = floor(particlePosition + renderOriginInBlock);
 
 	vec3 camera = cameraPosition();

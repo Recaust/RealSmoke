@@ -255,10 +255,40 @@ public class SphereInstanceBufferTest
         particle.UpdateBuffers(buffer, new Vec3d(), ref floatCursor, ref byteCursor, ref flagCursor);
 
         float[] written = buffer.CustomFloats.Values;
-        Assert.Equal(0f, written[6], 0.0001f);
-        Assert.Equal(1f, written[7], 0.0001f);
-        Assert.Equal(0f, written[8], 0.0001f);
-        Assert.Equal(1.25f, written[9], 0.0001f);
+        Assert.Equal(0f, written[7], 0.0001f);
+        Assert.Equal(1f, written[8], 0.0001f);
+        Assert.Equal(0f, written[9], 0.0001f);
+        Assert.Equal(1.25f, written[10], 0.0001f);
+    }
+
+    [Fact]
+    public void The_noise_layer_rides_beside_the_scale_and_seed()
+    {
+        SphereParticle particle = NewParticle();
+        particle.ContentLayer = 2;
+        MeshData buffer = SphereParticleMesh.CreateInstanceBuffer(PoolSize);
+        int floatCursor = 0, byteCursor = 0, flagCursor = 0;
+
+        particle.UpdateBuffers(buffer, new Vec3d(), ref floatCursor, ref byteCursor, ref flagCursor);
+
+        Assert.Equal(2f, buffer.CustomFloats.Values[6], 0.0001f);
+    }
+
+    [Fact]
+    public void The_instance_float_layout_covers_every_byte_of_an_instance_without_a_gap()
+    {
+        int offset = 0;
+        int components = 0;
+
+        for (int part = 0; part < SphereParticle.FloatInterleaveSizes.Length; part++)
+        {
+            Assert.Equal(offset, SphereParticle.FloatInterleaveOffsets[part]);
+            offset += SphereParticle.FloatInterleaveSizes[part] * sizeof(float);
+            components += SphereParticle.FloatInterleaveSizes[part];
+        }
+
+        Assert.Equal(SphereParticle.FloatsPerInstance, components);
+        Assert.Equal(SphereParticle.FloatsPerInstance * sizeof(float), offset);
     }
 
     [Fact]

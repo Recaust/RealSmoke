@@ -8,6 +8,9 @@ public static class SphereParticleMotion
     public const float MaximumOpacity = FullByte;
     public const float MaximumRadius = 2f;
     public const float SmallestVisibleRadius = 0.02f;
+    public const byte TurnOnAlpha = 6;
+    public const byte TurnOffAlpha = 3;
+    public const byte MinimumDrawnAlpha = TurnOnAlpha;
 
     // Cuboidd's push-out refuses to act on a box already overlapping a block, so a puff whose box
     // ever reaches into terrain passes through it unimpeded for the rest of its life. This stands in
@@ -44,6 +47,21 @@ public static class SphereParticleMotion
             : 1f - 1f / (1f + depth + depth * depth / 2f);
 
         return Math.Clamp(MaximumOpacity * saturation * Envelope(ageFraction), 0f, MaximumOpacity);
+    }
+
+    // A puff appears at the turn-on alpha and stays drawn until it falls below the lower threshold.
+    // The band, rather than a single cutoff, keeps alpha hovering at the edge from toggling on and off.
+    public static bool ShouldDraw(bool wasDrawn, float opacity)
+    {
+        if (!float.IsFinite(opacity)) return false;
+        return wasDrawn ? opacity >= TurnOffAlpha : opacity >= TurnOnAlpha;
+    }
+
+    public static byte DrawnAlpha(bool drawn, float opacity)
+    {
+        if (!drawn) return 0;
+        float usable = float.IsFinite(opacity) ? opacity : 0f;
+        return (byte)Math.Clamp(Math.Max(usable, (float)MinimumDrawnAlpha), MinimumDrawnAlpha, MaximumOpacity);
     }
 
     public static float RadiusAt(float startRadius, float growthRate, float secondsAlive)

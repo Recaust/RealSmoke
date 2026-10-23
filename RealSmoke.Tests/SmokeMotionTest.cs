@@ -231,12 +231,12 @@ public class SmokeMotionTest
     }
 
     [Fact]
-    public void A_settling_parcel_wanders_less_than_a_free_one()
+    public void A_settling_parcel_shares_the_random_walk_and_is_damped()
     {
         (double freeX, _, _) = ApplyForces(10, 0, 0, 0, 0, (0, 0, 0), random: 1);
         (double settlingX, _, _) = ApplyForces(10, 0, 0, 0, 0, (0, 0, 0), random: 1, isSettling: true);
 
-        Assert.True(settlingX > 0);
+        Assert.True(settlingX > 0.5 * freeX);
         Assert.True(settlingX < freeX);
     }
 

@@ -14,23 +14,17 @@ public static class SmokeParcelStep
         int maximumSmokeCount,
         int rainfallDistance,
         bool hasRecentInteraction,
-        bool isSettling,
         float dissipationRate,
         Func<double> nextRandom,
         SmokeParcelCommandBuffer commandBuffer)
     {
-        store.GetVelocity(denseIndex, out double velocityX, out double velocityY, out double velocityZ);
         SmokeParcelDissipationDecision decision = SmokeParcelDissipation.Decide(
             store.Amounts[denseIndex],
-            velocityX,
-            velocityY,
-            velocityZ,
             store.DissipationTimes[denseIndex],
             smokeCount,
             maximumSmokeCount,
             rainfallDistance,
             hasRecentInteraction,
-            isSettling,
             dissipationRate,
             nextRandom);
 

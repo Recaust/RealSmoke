@@ -89,7 +89,6 @@ public sealed class SmokeParcelSimulator : IDisposable
             store.CapacityLimit,
             environment.RainfallDistance,
             hasRecentInteraction,
-            isSettling,
             RealSmokeConfig.Instance.DissipationRate,
             nextRandom,
             commandBuffer);

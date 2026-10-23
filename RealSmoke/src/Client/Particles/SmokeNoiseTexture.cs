@@ -22,9 +22,12 @@ public sealed class SmokeNoiseTexture : IDisposable
 
         textureId = GL.GenTexture();
         int previousTexture = GL.GetInteger(GetPName.TextureBinding3D);
+        int previousAlignment = GL.GetInteger(GetPName.UnpackAlignment);
         GL.BindTexture(TextureTarget.Texture3D, textureId);
-        GL.TexImage3D(TextureTarget.Texture3D, 0, PixelInternalFormat.R16f, side, side, side, 0,
-            PixelFormat.Red, PixelType.Float, texels);
+        GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
+        GL.TexImage3D(TextureTarget.Texture3D, 0, PixelInternalFormat.Rgb16f, side, side, side, 0,
+            PixelFormat.Rgb, PixelType.Float, texels);
+        GL.PixelStore(PixelStoreParameter.UnpackAlignment, previousAlignment);
 
         // No mipmaps: the shader reads level 0 explicitly, because it discards before its noise
         // reads and derivatives are undefined past a discard.
