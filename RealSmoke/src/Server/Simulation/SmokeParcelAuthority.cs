@@ -11,8 +11,8 @@ public sealed class SmokeParcelAuthority
     private readonly SmokeSpatialIndex spatialIndex = new SmokeSpatialIndex();
     private readonly List<SmokeParcelHandle> queryResults = new List<SmokeParcelHandle>();
     private readonly SmokeParcelCommandBuffer commandBuffer = new SmokeParcelCommandBuffer();
-    private readonly HashSet<SmokeParcelHandle>[] interactedParcelsByCohort =
-        new HashSet<SmokeParcelHandle>[SmokeSlowWorkSchedule.CohortCount];
+    private readonly HashSet<SmokeParcelHandle>[] interactedParcelsBySlice =
+        new HashSet<SmokeParcelHandle>[SmokeSlowWorkSchedule.SliceCount];
     private readonly Action<SmokeParcelHandle, SmokeParcelHandle> interactionVisitor;
     private readonly SmokeSpatialIndex createdSinceRebuild = new SmokeSpatialIndex();
     private readonly List<SmokeParcelHandle> createdQueryResults = new List<SmokeParcelHandle>();
@@ -29,9 +29,9 @@ public sealed class SmokeParcelAuthority
     {
         store = new SmokeParcelStore(capacity);
         commands = new SmokeParcelCommands(store);
-        for (int cohort = 0; cohort < interactedParcelsByCohort.Length; cohort++)
+        for (int slice = 0; slice < interactedParcelsBySlice.Length; slice++)
         {
-            interactedParcelsByCohort[cohort] = new HashSet<SmokeParcelHandle>();
+            interactedParcelsBySlice[slice] = new HashSet<SmokeParcelHandle>();
         }
 
         interactionVisitor = Interact;
@@ -82,7 +82,7 @@ public sealed class SmokeParcelAuthority
         }
 
         relocatedSinceRebuild.Clear();
-        foreach (HashSet<SmokeParcelHandle> interacted in interactedParcelsByCohort) interacted.Clear();
+        foreach (HashSet<SmokeParcelHandle> interacted in interactedParcelsBySlice) interacted.Clear();
         maintenancePending = true;
         FlushMaintenance();
         return removedCount;
@@ -223,7 +223,7 @@ public sealed class SmokeParcelAuthority
     {
         interactingSimulator = simulator ?? throw new ArgumentNullException(nameof(simulator));
         interactingStepIndex = physicsStepIndex;
-        interactedThisStep = interactedParcelsByCohort[physicsStepIndex % SmokeSlowWorkSchedule.CohortCount];
+        interactedThisStep = interactedParcelsBySlice[physicsStepIndex % SmokeSlowWorkSchedule.SliceCount];
         interactedThisStep.Clear();
         spatialIndex.ForEachNearbyPairDueAt(store, 1, physicsStepIndex, interactionVisitor);
         maintenancePending = true;
@@ -249,7 +249,7 @@ public sealed class SmokeParcelAuthority
 
     private bool WasRecentlyInteracted(SmokeParcelHandle parcel)
     {
-        foreach (HashSet<SmokeParcelHandle> interacted in interactedParcelsByCohort)
+        foreach (HashSet<SmokeParcelHandle> interacted in interactedParcelsBySlice)
         {
             if (interacted.Contains(parcel)) return true;
         }

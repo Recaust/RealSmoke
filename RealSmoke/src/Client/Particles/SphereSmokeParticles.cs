@@ -15,7 +15,7 @@ public struct SmokeParcelAppearance
     public float TarShare;
 }
 
-public struct SpherePuffPlan
+public struct SphereParticlePlan
 {
     public int Count;
     public float StartRadius;
@@ -37,7 +37,7 @@ public static class SphereSmokeParticles
     public const int MaximumSpheresPerTick = 24;
     public const float MaximumSpeed = 0.9f;
     public const float InitialSpawnElapsed = 0.75f;
-    public const float MaximumPuffSeconds = 8f;
+    public const float MaximumParticleSeconds = 8f;
     public const byte SootChannel = 75;
     public const byte TarRed = 162;
     public const byte TarGreen = 164;
@@ -48,7 +48,7 @@ public static class SphereSmokeParticles
 
     private const float SpawnIntervalSeconds = 0.8f;
     private const float BaseDriftSpread = 0.3f;
-    private const float DriftSpreadPerPuff = 0.06f;
+    private const float DriftSpreadPerParticle = 0.06f;
     private const float RollReferenceTilt = 0.5f;
     private const float RollMultiplier = 0.5f;
     private const float RollMultiplierVariance = 0.1f;
@@ -69,16 +69,16 @@ public static class SphereSmokeParticles
 
     private const float PlumeSpreadPerBlock = 0.12f;
     private const float SourceRadius = 0.2f;
-    private const float PuffFillShare = 1f;
+    private const float ParticleFillShare = 1f;
     private const float MassExtinction = 0.14f;
-    private const float FaintestPuffDepth = 0.3f;
+    private const float FaintestParticleDepth = 0.3f;
     private const float GrowthPerBlockRisen = 0.25f;
     private const float StillAirGrowth = 0.1f;
     private const float IndoorGrowthShare = 0.7f;
     private const float SemiporousBuoyancyShare = 0.1f;
 
     private const float InvisibleDepth = 0.02f;
-    private const float ShortestPuffSeconds = 4f;
+    private const float ShortestParticleSeconds = 4f;
     private const int LifeSearchSteps = 12;
 
     private const float IndoorDriftCap = 0.4f;
@@ -108,13 +108,13 @@ public static class SphereSmokeParticles
     public static float MeanLifeLength(float plannedLife)
     {
         float meanVarianceShare = LifeVarianceShare / 2f;
-        float mean = float.IsFinite(plannedLife) ? plannedLife * (1f - meanVarianceShare) : MaximumPuffSeconds;
-        return Math.Clamp(mean, ShortestPuffSeconds, MaximumPuffSeconds);
+        float mean = float.IsFinite(plannedLife) ? plannedLife * (1f - meanVarianceShare) : MaximumParticleSeconds;
+        return Math.Clamp(mean, ShortestParticleSeconds, MaximumParticleSeconds);
     }
 
     public static bool ShouldSpawnEmbers(bool isSemiporous) => !isSemiporous;
 
-    public static SpherePuffPlan PlanSpheres(in SmokeParcelReplica replica)
+    public static SphereParticlePlan PlanSpheres(in SmokeParcelReplica replica)
     {
         SmokeParcelAppearance appearance = Appear(replica);
         float buoyancy = replica.IsSemiporous ? appearance.Buoyancy * SemiporousBuoyancyShare : appearance.Buoyancy;
@@ -132,7 +132,7 @@ public static class SphereSmokeParticles
         growthRate = GrowthForMinimumLife(persistentDepth, steamDepth, startRadius, growthRate,
             appearance.SteamEvaporationSeconds);
 
-        return new SpherePuffPlan
+        return new SphereParticlePlan
         {
             Count = count,
             StartRadius = startRadius,
@@ -197,13 +197,13 @@ public static class SphereSmokeParticles
         };
     }
 
-    public static SphereParticleSpawn CreateSpawn(in SpherePuffPlan plan, Random random)
+    public static SphereParticleSpawn CreateSpawn(in SphereParticlePlan plan, Random random)
     {
-        float driftSpread = BaseDriftSpread + DriftSpreadPerPuff * Math.Clamp(plan.Count, 1, MaximumSpheresPerTick);
+        float driftSpread = BaseDriftSpread + DriftSpreadPerParticle * Math.Clamp(plan.Count, 1, MaximumSpheresPerTick);
         float radius = Math.Clamp(Vary(plan.StartRadius, plan.StartRadius * RadiusVarianceShare, random.NextDouble()),
             SphereParticleMotion.SmallestVisibleRadius, SphereParticleMotion.MaximumRadius);
         float lifeLength = Math.Clamp(plan.LifeLength * (1f - LifeVarianceShare * (float)random.NextDouble()),
-            ShortestPuffSeconds, MaximumPuffSeconds);
+            ShortestParticleSeconds, MaximumParticleSeconds);
         float persistentDepth = SphereParticleMotion.ConservedDepth(
             plan.PersistentDepth, plan.StartRadius, radius);
         float steamDepth = SphereParticleMotion.ConservedDepth(plan.SteamDepth, plan.StartRadius, radius);
@@ -260,23 +260,23 @@ public static class SphereSmokeParticles
     }
 
     // Dividing the matter by count times cross-section is what keeps the depth along a line of sight
-    // independent of how many puffs share it out.
+    // independent of how many particles share it out.
     public static float DepthPerSphere(float matter, int count, float radius)
     {
         if (count <= 0 || !(radius > 0f) || !float.IsFinite(radius)) return 0f;
         return MassExtinction * SphereParticleMotion.NonNegativeFinite(matter) / (count * radius * radius);
     }
 
-    // The depth only ever falls, as the puff spreads and its steam evaporates, so the moment it passes
-    // out of sight can be bisected once per parcel instead of checked on every tick of every puff.
+    // The depth only ever falls, as the particle spreads and its steam evaporates, so the moment it passes
+    // out of sight can be bisected once per parcel instead of checked on every tick of every particle.
     public static float LifeFromVisibility(float persistentDepth, float steamDepth, float startRadius,
         float growthRate, float steamEvaporationSeconds)
     {
-        if (DepthAfter(MaximumPuffSeconds, persistentDepth, steamDepth, startRadius, growthRate,
-                steamEvaporationSeconds) >= InvisibleDepth) return MaximumPuffSeconds;
+        if (DepthAfter(MaximumParticleSeconds, persistentDepth, steamDepth, startRadius, growthRate,
+                steamEvaporationSeconds) >= InvisibleDepth) return MaximumParticleSeconds;
 
         float visibleUntil = 0f;
-        float invisibleFrom = MaximumPuffSeconds;
+        float invisibleFrom = MaximumParticleSeconds;
         for (int step = 0; step < LifeSearchSteps; step++)
         {
             float middle = (visibleUntil + invisibleFrom) / 2f;
@@ -285,7 +285,7 @@ public static class SphereSmokeParticles
             else invisibleFrom = middle;
         }
 
-        return Math.Max(invisibleFrom, ShortestPuffSeconds);
+        return Math.Max(invisibleFrom, ShortestParticleSeconds);
     }
 
     public static float GrowthForMinimumLife(float persistentDepth, float steamDepth, float startRadius,
@@ -296,10 +296,10 @@ public static class SphereSmokeParticles
         if (!float.IsFinite(persistentDepth) || !float.IsFinite(steamDepth)
             || !float.IsFinite(steamEvaporationSeconds)) return 0f;
 
-        if (DepthAfter(ShortestPuffSeconds, persistentDepth, steamDepth, startRadius, growthRate,
+        if (DepthAfter(ShortestParticleSeconds, persistentDepth, steamDepth, startRadius, growthRate,
                 steamEvaporationSeconds) >= InvisibleDepth) return growthRate;
 
-        if (DepthAfter(ShortestPuffSeconds, persistentDepth, steamDepth, startRadius, 0f,
+        if (DepthAfter(ShortestParticleSeconds, persistentDepth, steamDepth, startRadius, 0f,
                 steamEvaporationSeconds) < InvisibleDepth) return 0f;
 
         float visibleGrowth = 0f;
@@ -307,7 +307,7 @@ public static class SphereSmokeParticles
         for (int step = 0; step < LifeSearchSteps; step++)
         {
             float middle = (visibleGrowth + invisibleGrowth) / 2f;
-            if (DepthAfter(ShortestPuffSeconds, persistentDepth, steamDepth, startRadius, middle,
+            if (DepthAfter(ShortestParticleSeconds, persistentDepth, steamDepth, startRadius, middle,
                     steamEvaporationSeconds) >= InvisibleDepth)
                 visibleGrowth = middle;
             else
@@ -333,25 +333,25 @@ public static class SphereSmokeParticles
             SphereParticleMotion.SmallestVisibleRadius, SphereParticleMotion.MaximumRadius);
     }
 
-    // Smoke too thin to fill a plume-wide puff visibly is drawn as one smaller wisp carrying the
+    // Smoke too thin to fill a plume-wide particle visibly is drawn as one smaller wisp carrying the
     // same matter, which is how a thin plume looks, rather than as nothing.
     private static float WispRadius(in SmokeParcelAppearance appearance, float plumeRadius)
     {
         float plumeDepth = DepthPerSphere(appearance.PersistentMatter + appearance.SteamMatter, 1, plumeRadius);
-        if (!(plumeDepth < FaintestPuffDepth)) return plumeRadius;
+        if (!(plumeDepth < FaintestParticleDepth)) return plumeRadius;
 
-        return Math.Clamp(plumeRadius * MathF.Sqrt(plumeDepth / FaintestPuffDepth),
+        return Math.Clamp(plumeRadius * MathF.Sqrt(plumeDepth / FaintestParticleDepth),
             SphereParticleMotion.SmallestVisibleRadius, plumeRadius);
     }
 
     // Count follows from volume and size, then drops wherever that would share the matter out so
-    // thinly that each puff is too faint to earn its place in the pool.
+    // thinly that each particle is too faint to earn its place in the pool.
     private static int SphereCountFor(in SmokeParcelAppearance appearance, float startRadius)
     {
         float matter = appearance.PersistentMatter + appearance.SteamMatter;
         float sphereVolume = 4f / 3f * MathF.PI * startRadius * startRadius * startRadius;
-        float byVolume = MathF.Round(PuffFillShare * appearance.Volume / sphereVolume);
-        float byVisibility = MathF.Floor(DepthPerSphere(matter, 1, startRadius) / FaintestPuffDepth);
+        float byVolume = MathF.Round(ParticleFillShare * appearance.Volume / sphereVolume);
+        float byVisibility = MathF.Floor(DepthPerSphere(matter, 1, startRadius) / FaintestParticleDepth);
         float wanted = Math.Min(byVolume, byVisibility);
 
         return float.IsFinite(wanted) ? (int)Math.Clamp(wanted, 1f, MaximumSpheresPerTick) : 1;
@@ -421,7 +421,7 @@ public static class SphereSmokeParticles
     }
 
     // The parcel's own velocity already carries its buoyancy, so adding the rise on top would count it
-    // twice and pin every vent to the cap; the puff takes whichever is further along the rise.
+    // twice and pin every vent to the cap; the particle takes whichever is further along the rise.
     private static float StrongerAlongBuoyancy(float drift, float rise)
     {
         if (rise == 0f) return drift;

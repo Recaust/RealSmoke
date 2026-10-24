@@ -4,7 +4,7 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke;
 
-// Draws the puffs SphereParticleImmersion faded out near the eye as one full-screen pass after the
+// Draws the particles SphereParticleImmersion faded out near the eye as one full-screen pass after the
 // transparent layers are merged. Each would otherwise cover most of the screen with blended writes,
 // and a plume stacks dozens of them; here each pixel sums the chord its ray cuts through every one.
 public sealed class SmokeImmersionRenderer : IRenderer
@@ -19,7 +19,7 @@ public sealed class SmokeImmersionRenderer : IRenderer
     private const float NoiseScale = 0.35f;
 
     private readonly ICoreClientAPI capi;
-    private readonly SphereParticleImmersion.FadedPuffs fadedPuffs;
+    private readonly SphereParticleImmersion.FadedParticles fadedParticles;
     private readonly SmokeNoiseTexture noiseTexture;
     private readonly MeshRef screenQuad;
     private readonly Vec3f noiseOrigin = new Vec3f();
@@ -30,11 +30,11 @@ public sealed class SmokeImmersionRenderer : IRenderer
     private IShaderProgram shader;
     private SmokeShaderTextures shaderTextures;
 
-    public SmokeImmersionRenderer(ICoreClientAPI capi, SphereParticleImmersion.FadedPuffs fadedPuffs,
+    public SmokeImmersionRenderer(ICoreClientAPI capi, SphereParticleImmersion.FadedParticles fadedParticles,
         SmokeNoiseTexture noiseTexture)
     {
         this.capi = capi;
-        this.fadedPuffs = fadedPuffs;
+        this.fadedParticles = fadedParticles;
         this.noiseTexture = noiseTexture;
         screenQuad = capi.Render.UploadMesh(ScreenQuad());
 
@@ -56,7 +56,7 @@ public sealed class SmokeImmersionRenderer : IRenderer
     public void OnRenderFrame(float dt, EnumRenderStage stage)
     {
         Vec3d eye = capi.World.Player?.Entity?.CameraPos;
-        if (shader == null || eye == null || fadedPuffs.Count == 0) return;
+        if (shader == null || eye == null || fadedParticles.Count == 0) return;
 
         FrameBufferRef primary = capi.Render.FrameBuffers[(int)EnumFrameBuffer.Primary];
 
@@ -93,8 +93,8 @@ public sealed class SmokeImmersionRenderer : IRenderer
         screenQuad?.Dispose();
     }
 
-    // Positions in the shader are measured from the player, as the puffs' are, so the view matrix
-    // is the one centerd on the player rather than on the world.
+    // Positions in the shader are measured from the player, as the particles' are, so the view matrix
+    // is the one centered on the player rather than on the world.
     private void BindView(Vec3d eye)
     {
         Mat4f.Invert(inverseProjection, capi.Render.CurrentProjectionMatrix);
@@ -117,9 +117,9 @@ public sealed class SmokeImmersionRenderer : IRenderer
         shader.Uniform("lightAtEye", SmokeImmersionFog.LightAtEye(capi.Ambient.BlendedAmbientColor,
             capi.World.BlockAccessor.GetLightRGBs(eyeBlock), lightAtEye));
 
-        shader.Uniform("fadedPuffCount", fadedPuffs.Count);
-        shader.Uniforms4("fadedSpheres", fadedPuffs.Count, fadedPuffs.Spheres);
-        shader.Uniforms4("fadedTints", fadedPuffs.Count, fadedPuffs.Tints);
+        shader.Uniform("fadedParticleCount", fadedParticles.Count);
+        shader.Uniforms4("fadedSpheres", fadedParticles.Count, fadedParticles.Spheres);
+        shader.Uniforms4("fadedTints", fadedParticles.Count, fadedParticles.Tints);
     }
 
     private static MeshData ScreenQuad()

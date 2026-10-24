@@ -5,19 +5,19 @@ using System.Runtime.InteropServices;
 namespace RealSmoke.Smoke.Simulation;
 
 /// <summary>
-/// Keeps a per-block value while it is read. Blocks are split into cohorts by a coordinate hash and
-/// one cohort is visited per step, so the upkeep is spread evenly instead of landing in one spike. A
+/// Keeps a per-block value while it is read. Blocks are split into slices by a coordinate hash and
+/// one slice is visited per step, so the upkeep is spread evenly instead of landing in one spike. A
 /// visit evicts a value left unread for its idle steps, and asks the owner's <c>keepWhileUsed</c>
 /// whether any value it keeps is still true, so an idle value is checked as often as one in use.
 /// </summary>
-public sealed class BlockCohortCache<T>
+public sealed class BlockSliceCache<T>
 {
     private const int VisitIntervalMilliseconds = 1000;
     private const int IdleLifetimeMilliseconds = 5000;
     internal const int VisitIntervalSteps = VisitIntervalMilliseconds / SmokeController.PhysicsStepMilliseconds;
     internal const int IdleStepsBeforeEviction = IdleLifetimeMilliseconds / SmokeController.PhysicsStepMilliseconds;
 
-    // A removed entry stays listed in its cohort until the next visit returns it to the pool, so a
+    // A removed entry stays listed in its slice until the next visit returns it to the pool, so a
     // block added again meanwhile is listed a second time under an entry of its own.
     private sealed class Entry
     {
@@ -29,7 +29,7 @@ public sealed class BlockCohortCache<T>
     }
 
     private readonly Dictionary<long, Entry> entriesByBlock = new Dictionary<long, Entry>();
-    private readonly List<Entry>[] entriesByCohort;
+    private readonly List<Entry>[] entriesBySlice;
     private readonly Stack<Entry> freeEntries = new Stack<Entry>();
     private readonly List<long> leavingBlocks = new List<long>();
     private readonly Func<int, int, int, T, bool> keepWhileUsed;
@@ -38,7 +38,7 @@ public sealed class BlockCohortCache<T>
     private readonly int phaseOffset;
     private long stepIndex = -1;
 
-    public BlockCohortCache(Func<int, int, int, T, bool> keepWhileUsed = null, int visitIntervalSteps = VisitIntervalSteps,
+    public BlockSliceCache(Func<int, int, int, T, bool> keepWhileUsed = null, int visitIntervalSteps = VisitIntervalSteps,
         int idleStepsBeforeEviction = IdleStepsBeforeEviction, int phaseOffset = 0)
     {
         if (visitIntervalSteps < 1) throw new ArgumentOutOfRangeException(nameof(visitIntervalSteps));
@@ -49,8 +49,8 @@ public sealed class BlockCohortCache<T>
         this.idleStepsBeforeEviction = idleStepsBeforeEviction;
         this.phaseOffset = phaseOffset % visitIntervalSteps;
         if (this.phaseOffset < 0) this.phaseOffset += visitIntervalSteps;
-        entriesByCohort = new List<Entry>[visitIntervalSteps];
-        for (int cohort = 0; cohort < visitIntervalSteps; cohort++) entriesByCohort[cohort] = new List<Entry>();
+        entriesBySlice = new List<Entry>[visitIntervalSteps];
+        for (int slice = 0; slice < visitIntervalSteps; slice++) entriesBySlice[slice] = new List<Entry>();
     }
 
     public int Count => entriesByBlock.Count;
@@ -58,7 +58,7 @@ public sealed class BlockCohortCache<T>
     public void BeginStep()
     {
         stepIndex++;
-        List<Entry> visitedEntries = entriesByCohort[(stepIndex + phaseOffset) % visitIntervalSteps];
+        List<Entry> visitedEntries = entriesBySlice[(stepIndex + phaseOffset) % visitIntervalSteps];
         int keptCount = 0;
         for (int listing = 0; listing < visitedEntries.Count; listing++)
         {
@@ -103,7 +103,7 @@ public sealed class BlockCohortCache<T>
         if (exists) return;
 
         entry = Rent(block, x, y, z, value);
-        entriesByCohort[CohortOf(x, y, z)].Add(entry);
+        entriesBySlice[SliceOf(x, y, z)].Add(entry);
     }
 
     public void Remove(int x, int y, int z)
@@ -167,7 +167,7 @@ public sealed class BlockCohortCache<T>
         }
     }
 
-    private int CohortOf(int x, int y, int z) => (int)(BlockHash.Of(x, y, z) % (uint)visitIntervalSteps);
+    private int SliceOf(int x, int y, int z) => (int)(BlockHash.Of(x, y, z) % (uint)visitIntervalSteps);
 }
 
 public static class SmokeCachePhases
@@ -179,7 +179,7 @@ public static class SmokeCachePhases
     public const int Wind = 4;
 }
 
-/// <summary>Spreads blocks evenly across cohorts, whatever their spacing.</summary>
+/// <summary>Spreads blocks evenly across slices, whatever their spacing.</summary>
 public static class BlockHash
 {
     private const int PrimeX = 73856093;

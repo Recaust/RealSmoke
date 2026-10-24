@@ -38,7 +38,7 @@ public class SmokeBlockFieldsTest
             CellReads = 0;
             cellsRead.Clear();
         }
-        public FakeWorld(int changeLifetimeSteps = BlockCohortCache<SmokeBlockField>.VisitIntervalSteps) =>
+        public FakeWorld(int changeLifetimeSteps = BlockSliceCache<SmokeBlockField>.VisitIntervalSteps) =>
             Changes = new SmokeBlockChanges(changeLifetimeSteps);
 
         public SmokeBlockChanges Changes { get; }
@@ -253,8 +253,8 @@ public class SmokeBlockFieldsTest
         SmokeBlockFields fields = new FakeWorld().CreateFields();
         SmokeBlockField first = fields.FieldAt(0, 0, 0);
 
-        int evictionDeadlineSteps = BlockCohortCache<SmokeBlockField>.IdleStepsBeforeEviction
-            + BlockCohortCache<SmokeBlockField>.VisitIntervalSteps;
+        int evictionDeadlineSteps = BlockSliceCache<SmokeBlockField>.IdleStepsBeforeEviction
+            + BlockSliceCache<SmokeBlockField>.VisitIntervalSteps;
         for (int step = 0; step < evictionDeadlineSteps; step++) fields.BeginStep();
 
         Assert.NotSame(first, fields.FieldAt(0, 0, 0));
@@ -263,8 +263,8 @@ public class SmokeBlockFieldsTest
     [Fact]
     public void A_record_checked_against_long_remembered_changes_is_still_dropped_once_idle()
     {
-        const int longChangeLifetimeSteps = 3 * BlockCohortCache<SmokeBlockField>.VisitIntervalSteps;
-        const int evictionDeadlineSteps = BlockCohortCache<SmokeBlockField>.IdleStepsBeforeEviction + longChangeLifetimeSteps;
+        const int longChangeLifetimeSteps = 3 * BlockSliceCache<SmokeBlockField>.VisitIntervalSteps;
+        const int evictionDeadlineSteps = BlockSliceCache<SmokeBlockField>.IdleStepsBeforeEviction + longChangeLifetimeSteps;
         SmokeBlockFields fields = new FakeWorld(longChangeLifetimeSteps).CreateFields();
         SmokeBlockField first = fields.FieldAt(0, 0, 0);
 
@@ -395,7 +395,7 @@ public class SmokeBlockFieldsTest
 
     private static void StepThroughLifetimesWhileUsing(FakeWorld world, SmokeBlockFields fields, int lifetimes)
     {
-        for (int step = 0; step < lifetimes * BlockCohortCache<SmokeBlockField>.VisitIntervalSteps; step++)
+        for (int step = 0; step < lifetimes * BlockSliceCache<SmokeBlockField>.VisitIntervalSteps; step++)
         {
             world.Changes.BeginStep();
             fields.BeginStep();

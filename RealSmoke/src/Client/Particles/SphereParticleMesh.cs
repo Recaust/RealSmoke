@@ -14,12 +14,12 @@ public static class SphereParticleMesh
 
     private static readonly float GoldenRatio = (1f + MathF.Sqrt(5f)) / 2f;
 
-    public static MeshData BuildPuff(int subdivisions)
+    public static MeshData BuildParticle(int subdivisions)
     {
         if (subdivisions < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(subdivisions), subdivisions,
-                "a puff cannot be coarser than the icosahedron it is subdivided from");
+                "a particle cannot be coarser than the icosahedron it is subdivided from");
         }
 
         List<Vec3f> directions = IcosahedronDirections();
@@ -35,20 +35,20 @@ public static class SphereParticleMesh
 
     private static MeshData Assemble(List<Vec3f> directions, List<int> triangles)
     {
-        MeshData puff = new MeshData(directions.Count, triangles.Count,
+        MeshData particle = new MeshData(directions.Count, triangles.Count,
             withNormals: false, withUv: true, withRgba: true, withFlags: false);
 
         foreach (Vec3f direction in directions)
         {
-            puff.AddVertex(
+            particle.AddVertex(
                 direction.X * UnitRadius, direction.Y * UnitRadius, direction.Z * UnitRadius,
                 Azimuth(direction), Inclination(direction),
                 WhiteVertexColor);
         }
 
-        foreach (int corner in triangles) puff.AddIndex(corner);
+        foreach (int corner in triangles) particle.AddIndex(corner);
 
-        return puff;
+        return particle;
     }
 
     private static float Azimuth(Vec3f direction)

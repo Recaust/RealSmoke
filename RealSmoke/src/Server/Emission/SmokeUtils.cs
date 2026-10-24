@@ -19,19 +19,19 @@ public static class SmokeUtils
     private const int SingleVentBacklogTicks = 6;
     private const int MultiVentBacklogTicks = 24;
     // Smoldering fuel gives off mostly water; a flaming fire is sootiest; a fierce one burns clean.
-    private const float WettestMoisture = 0.8f;
+    private const float MaximumMoisture = 0.8f;
     private const float FuelDriedTemperature = 700;
     private const float SootOnsetTemperature = 250;
-    private const float SootiestTemperature = 800;
-    private const float SootiestCarbon = 0.9f;
+    private const float MaximumCarbonTemperature = 800;
+    private const float MaximumCarbon = 0.9f;
     private const float CleanBurnTemperature = 1400;
     private const float CleanBurnCarbon = 0.25f;
-    private const float FullestCombustion = 0.8f;
+    private const float MaximumCombustion = 0.8f;
     private const double MultiVentScatter = 0.9;
     private const double VentHeightBelowTarget = 0.35;
-    // A fresh puff is up to half a block across, and the client shrinks one that does not fit beside
+    // A fresh particle is up to half a block across, and the client shrinks one that does not fit beside
     // the block it spawns against and never lets it grow, so smoke leaving the top of a tall source
-    // starts far enough above it for every puff to spawn whole.
+    // starts far enough above it for every particle to spawn whole.
     private const double VentClearanceAboveSource = 0.25;
     private const double VentHorizontalSpeed = 0.5;
     private const double VentVerticalSpeed = 0.35;
@@ -46,12 +46,12 @@ public static class SmokeUtils
 
     public static SmokeContent ContentAtTemperature(int smokeTemperature)
     {
-        float moisture = WettestMoisture * (1 - Progress(smokeTemperature, 0, FuelDriedTemperature));
-        float carbon = smokeTemperature <= SootiestTemperature
-            ? SootiestCarbon * Progress(smokeTemperature, SootOnsetTemperature, SootiestTemperature)
-            : GameMath.Lerp(SootiestCarbon, CleanBurnCarbon,
-                Progress(smokeTemperature, SootiestTemperature, CleanBurnTemperature));
-        float combustion = FullestCombustion * Progress(smokeTemperature, SootiestTemperature, CleanBurnTemperature);
+        float moisture = MaximumMoisture * (1 - Progress(smokeTemperature, 0, FuelDriedTemperature));
+        float carbon = smokeTemperature <= MaximumCarbonTemperature
+            ? MaximumCarbon * Progress(smokeTemperature, SootOnsetTemperature, MaximumCarbonTemperature)
+            : GameMath.Lerp(MaximumCarbon, CleanBurnCarbon,
+                Progress(smokeTemperature, MaximumCarbonTemperature, CleanBurnTemperature));
+        float combustion = MaximumCombustion * Progress(smokeTemperature, MaximumCarbonTemperature, CleanBurnTemperature);
         return new SmokeContent(carbon, moisture, CalculateUnburntContent(carbon, moisture) * (1 - combustion));
     }
 
@@ -158,8 +158,8 @@ public static class SmokeUtils
         Vec3d checkPosition = ScratchCheckPosition.Set(
             targetPosition.X + BlockVoxels.BlockCenter, targetPosition.Y + BlockVoxels.BlockCenter,
             targetPosition.Z + BlockVoxels.BlockCenter);
-        // Every parcel in the space counts, not just the nearest: smoke always moving about otherwise
-        // left gaps in a full room for a fire to keep filling.
+        // Every parcel in the space counts, not just the nearest, or smoke moving about would leave gaps
+        // in a full room for a fire to keep filling.
         int nearbySmokeAmount = controller.GetSmokeAmount(checkPosition, NearbyParcelRange, NearbyParcelRange);
         if (nearbySmokeAmount > SmokeEmissionPlan.CrowdedVentAmount) return false;
 

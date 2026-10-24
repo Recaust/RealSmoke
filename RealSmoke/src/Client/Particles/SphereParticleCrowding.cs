@@ -2,12 +2,12 @@ using System;
 
 namespace RealSmoke;
 
-// Past a few layers a stack of puffs is already opaque, so each further puff adds overdraw and
+// Past a few layers a stack of particles is already opaque, so each further particle adds overdraw and
 // simulation cost but no visible density; a spawn is refused once its neighborhood is that deep.
 public sealed class SphereParticleCrowding
 {
     public const float MaximumStackedLayers = 14f;
-    // Below this a puff still costs a whole particle to simulate however little volume it fills.
+    // Below this a particle still costs a whole particle to simulate however little volume it fills.
     public const float SmallestCountedRadius = 0.5f;
 
     private const int NeighborhoodReach = 1;
@@ -17,55 +17,54 @@ public sealed class SphereParticleCrowding
     private const int CellTableSize = 1 << CellTableBits;
     private const int CellKeyBits = 21;
     private const long CellKeyMask = (1L << CellKeyBits) - 1;
-    // splitmix64's finalizer; a plain prime-XOR hash folded regular puff lattices onto a few slots.
+    // splitmix64's finalizer, which spreads regular particle lattices evenly across the table.
     private const ulong MixMultiplierA = 0xBF58476D1CE4E5B9UL;
     private const ulong MixMultiplierB = 0x94D049BB133111EBUL;
 
-    // ponytail: cells that share a slot add together, which only ever refuses a spawn early;
-    // enlarge the table if crowding shows up where no smoke is dense.
-    private readonly float[] puffVolumeByCell = new float[CellTableSize];
+    // Cells that share a slot add together, which can only ever refuse a spawn early.
+    private readonly float[] particleVolumeByCell = new float[CellTableSize];
     // Each slot is listed once, when it first fills, so the list can never outgrow the table.
     private readonly int[] filledSlots = new int[CellTableSize];
     private int filledSlotCount;
 
     public void Clear()
     {
-        for (int filled = 0; filled < filledSlotCount; filled++) puffVolumeByCell[filledSlots[filled]] = 0f;
+        for (int filled = 0; filled < filledSlotCount; filled++) particleVolumeByCell[filledSlots[filled]] = 0f;
         filledSlotCount = 0;
     }
 
     public void Add(double x, double y, double z, float radius, float presence = 1f)
     {
-        if (!IsUsable(x, y, z, radius) || !(presence > 0f)) return;
+        if (!IsValid(x, y, z, radius) || !(presence > 0f)) return;
 
         int slot = CellSlot(Cell(x), Cell(y), Cell(z));
-        if (puffVolumeByCell[slot] == 0f) filledSlots[filledSlotCount++] = slot;
-        puffVolumeByCell[slot] += CountedVolume(radius) * Math.Min(presence, 1f);
+        if (particleVolumeByCell[slot] == 0f) filledSlots[filledSlotCount++] = slot;
+        particleVolumeByCell[slot] += CountedVolume(radius) * Math.Min(presence, 1f);
     }
 
-    // Counted at its growing size, a room's cloud fell under the limit only as a whole generation
-    // died, so the next was born together; a fixed size and a fade-out discount keep turnover steady.
+    // Counted at its growing size, a room's cloud would fall under the limit only as a whole generation
+    // died, so the next would be born together; a fixed size and a fade-out discount keep turnover steady.
     public void AddLive(double x, double y, double z, float countedRadius, float ageFraction, float opacityMultiplier) =>
         Add(x, y, z, countedRadius,
             SphereParticleMotion.FadeOutRemaining(ageFraction) * SphereParticleMotion.UnitShare(opacityMultiplier));
 
     public bool IsCrowded(double x, double y, double z, float countedRadius)
     {
-        if (!IsUsable(x, y, z, countedRadius)) return true;
+        if (!IsValid(x, y, z, countedRadius)) return true;
 
         int cellX = Cell(x), cellY = Cell(y), cellZ = Cell(z);
-        float neighborhoodPuffVolume = CountedVolume(countedRadius);
+        float neighborhoodParticleVolume = CountedVolume(countedRadius);
         for (int offsetX = -NeighborhoodReach; offsetX <= NeighborhoodReach; offsetX++)
         for (int offsetY = -NeighborhoodReach; offsetY <= NeighborhoodReach; offsetY++)
         for (int offsetZ = -NeighborhoodReach; offsetZ <= NeighborhoodReach; offsetZ++)
         {
-            neighborhoodPuffVolume += puffVolumeByCell[CellSlot(cellX + offsetX, cellY + offsetY, cellZ + offsetZ)];
+            neighborhoodParticleVolume += particleVolumeByCell[CellSlot(cellX + offsetX, cellY + offsetY, cellZ + offsetZ)];
         }
 
-        return neighborhoodPuffVolume > MaximumStackedLayers * NeighborhoodVolume;
+        return neighborhoodParticleVolume > MaximumStackedLayers * NeighborhoodVolume;
     }
 
-    // Mean volume over the life, since final size counts a puff growing 0.5 to 2 about three times over.
+    // Mean volume over the life, since final size counts a particle growing 0.5 to 2 about three times over.
     public static float CountedRadius(float startRadius, float growthRate, float lifeSeconds)
     {
         double start = SphereParticleMotion.RadiusAt(startRadius, 0f, 0f);
@@ -82,7 +81,7 @@ public sealed class SphereParticleCrowding
         return (float)Math.Clamp(Math.Cbrt(meanCubedRadius), start, full);
     }
 
-    private static bool IsUsable(double x, double y, double z, float radius) =>
+    private static bool IsValid(double x, double y, double z, float radius) =>
         double.IsFinite(x) && double.IsFinite(y) && double.IsFinite(z) && float.IsFinite(radius) && radius >= 0f;
 
     private static float CountedVolume(float radius)

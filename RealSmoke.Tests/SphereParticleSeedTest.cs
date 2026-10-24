@@ -28,22 +28,22 @@ public class SphereParticleSeedTest
     }
 
     [Fact]
-    public void A_puff_worth_of_spheres_spreads_across_the_field_rather_than_clustering_in_one_corner()
+    public void A_particle_worth_of_spheres_spreads_across_the_field_rather_than_clustering_in_one_corner()
     {
-        const int puffSize = 16;
-        const float evenSpacing = 1f / puffSize;
+        const int particleSize = 16;
+        const float evenSpacing = 1f / particleSize;
 
         List<float> seeds = new List<float>();
-        for (long ordinal = 0; ordinal < puffSize; ordinal++) seeds.Add(SphereParticleMotion.NoiseSeedFor(ordinal));
+        for (long ordinal = 0; ordinal < particleSize; ordinal++) seeds.Add(SphereParticleMotion.NoiseSeedFor(ordinal));
         seeds.Sort();
 
         for (int seed = 1; seed < seeds.Count; seed++)
         {
             float gap = seeds[seed] - seeds[seed - 1];
 
-            Assert.True(gap > 0, "two spheres in one puff landed on the same slice of the noise field");
+            Assert.True(gap > 0, "two spheres in one particle landed on the same slice of the noise field");
             Assert.True(gap < 2 * evenSpacing,
-                $"a gap of {gap} leaves a stretch of the noise field no sphere in the puff ever reaches");
+                $"a gap of {gap} leaves a stretch of the noise field no sphere in the particle ever reaches");
         }
     }
 }

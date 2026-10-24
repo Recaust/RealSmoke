@@ -10,8 +10,8 @@ namespace RealSmoke;
 
 public sealed class SmokeParcelReplicationService
 {
-    public const int CadenceMilliseconds = 200;
-    public const float IntervalSeconds = CadenceMilliseconds / 1000f;
+    public const int IntervalMilliseconds = 200;
+    public const float IntervalSeconds = IntervalMilliseconds / 1000f;
     private const int MaximumSelectionCandidatesPerSlice = 1024;
     private const int MaximumPartsPerSlice = 2;
 
@@ -56,7 +56,7 @@ public sealed class SmokeParcelReplicationService
         this.serverApi = serverApi;
         this.smokeController = smokeController;
         this.channel = channel;
-        serverApi.Event.RegisterGameTickListener(OnDebugTick, CadenceMilliseconds);
+        serverApi.Event.RegisterGameTickListener(OnDebugTick, IntervalMilliseconds);
         serverApi.Event.PlayerDisconnect += player =>
         {
             sessionsByPlayer.Remove(player.PlayerUID);

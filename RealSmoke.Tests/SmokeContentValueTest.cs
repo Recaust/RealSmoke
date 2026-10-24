@@ -11,7 +11,7 @@ public class SmokeContentValueTest
     {
         SmokeContent current = new SmokeContent(1, 0, 0);
 
-        SmokeContent mixed = current.Mix(new SmokeContent(0, 1, 1), arrivedAmount: 10, resultingAmount: 40);
+        SmokeContent mixed = current.Merge(new SmokeContent(0, 1, 1), arrivedAmount: 10, resultingAmount: 40);
 
         Assert.Equal(0.75f, mixed.Carbon, Tolerance);
         Assert.Equal(0.25f, mixed.Moisture, Tolerance);
@@ -23,7 +23,7 @@ public class SmokeContentValueTest
     {
         SmokeContent current = new SmokeContent(float.NaN, float.PositiveInfinity, -1);
 
-        SmokeContent mixed = current.Mix(new SmokeContent(float.NaN, 2, -2), arrivedAmount: 0, resultingAmount: 0);
+        SmokeContent mixed = current.Merge(new SmokeContent(float.NaN, 2, -2), arrivedAmount: 0, resultingAmount: 0);
 
         Assert.Equal(0, mixed.Carbon);
         Assert.Equal(1, mixed.Moisture);

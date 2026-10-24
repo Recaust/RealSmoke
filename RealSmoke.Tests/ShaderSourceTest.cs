@@ -76,13 +76,13 @@ public class ShaderSourceTest
     }
 
     [Fact]
-    public void The_immersion_pass_has_room_for_every_faded_puff_the_client_gathers()
+    public void The_immersion_pass_has_room_for_every_faded_particle_the_client_gathers()
     {
         string source = File.ReadAllText(Path.Combine(RepositoryRoot(), ShaderDirectory, "smokeimmersion.fsh"));
-        Match capacity = Regex.Match(source, @"\bconst\s+int\s+MaxFadedPuffs\s*=\s*(\d+)\s*;");
+        Match capacity = Regex.Match(source, @"\bconst\s+int\s+MaxFadedParticles\s*=\s*(\d+)\s*;");
 
-        Assert.True(capacity.Success, "smokeimmersion.fsh no longer declares MaxFadedPuffs");
-        Assert.Equal(SphereParticleImmersion.FadedPuffCapacity, int.Parse(capacity.Groups[1].Value));
+        Assert.True(capacity.Success, "smokeimmersion.fsh no longer declares MaxFadedParticles");
+        Assert.Equal(SphereParticleImmersion.FadedParticleCapacity, int.Parse(capacity.Groups[1].Value));
     }
 
     private static string Tail(string source, int excessBytes)

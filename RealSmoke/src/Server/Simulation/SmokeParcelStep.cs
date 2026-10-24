@@ -78,7 +78,7 @@ public static class SmokeParcelStep
         SmokeParcelCommandBuffer commandBuffer)
     {
         // Crowded smoke does not spread, but its spread time is also what lets it merge, so it is
-        // held at settled rather than restarted; a restart every interval kept crowds from ever merging.
+        // held at settled rather than restarted.
         if (hasRecentInteraction)
         {
             store.SpreadTimes[denseIndex] = Math.Min(store.SpreadTimes[denseIndex], SmokeParcelSpread.SettleSeconds);
@@ -161,7 +161,7 @@ public static class SmokeParcelStep
 
     public static void Complete(SmokeParcelStore store, int denseIndex, float deltaTime, SmokeEnvironmentSample environment)
     {
-        if (!SmokeWindShelter.IsImmune(store.WindImmuneSteps[denseIndex]))
+        if (!SmokeWindShelter.IsSheltered(store.WindShelteredSteps[denseIndex]))
         {
             store.GetVelocity(denseIndex, out double velocityX, out double velocityY, out double velocityZ);
             SmokeMotion.ApplyWind(deltaTime, environment.WindSpeedX, environment.WindSpeedZ, ref velocityX, ref velocityZ);

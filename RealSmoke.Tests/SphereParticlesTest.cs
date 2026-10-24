@@ -12,49 +12,49 @@ public class SphereParticleMeshTest
     private const int Subdivisions = 1;
 
     [Fact]
-    public void Every_vertex_sits_the_same_distance_from_the_center_so_the_puff_is_a_sphere()
+    public void Every_vertex_sits_the_same_distance_from_the_center_so_the_particle_is_a_sphere()
     {
-        MeshData puff = SphereParticleMesh.BuildPuff(Subdivisions);
+        MeshData particle = SphereParticleMesh.BuildParticle(Subdivisions);
 
-        float firstDistance = DistanceFromOrigin(puff, 0);
-        Assert.True(firstDistance > 0, "a puff of no radius would never be seen");
+        float firstDistance = DistanceFromOrigin(particle, 0);
+        Assert.True(firstDistance > 0, "a particle of no radius would never be seen");
 
-        for (int vertex = 1; vertex < puff.VerticesCount; vertex++)
+        for (int vertex = 1; vertex < particle.VerticesCount; vertex++)
         {
-            Assert.Equal(firstDistance, DistanceFromOrigin(puff, vertex), Tolerance);
+            Assert.Equal(firstDistance, DistanceFromOrigin(particle, vertex), Tolerance);
         }
     }
 
     [Fact]
-    public void The_puff_has_depth_rather_than_lying_in_one_plane()
+    public void The_particle_has_depth_rather_than_lying_in_one_plane()
     {
-        MeshData puff = SphereParticleMesh.BuildPuff(Subdivisions);
+        MeshData particle = SphereParticleMesh.BuildParticle(Subdivisions);
 
         foreach (int axis in new[] { 0, 1, 2 })
         {
             float lowest = float.MaxValue;
             float highest = float.MinValue;
 
-            for (int vertex = 0; vertex < puff.VerticesCount; vertex++)
+            for (int vertex = 0; vertex < particle.VerticesCount; vertex++)
             {
-                float coordinate = puff.xyz[vertex * 3 + axis];
+                float coordinate = particle.xyz[vertex * 3 + axis];
                 lowest = MathF.Min(lowest, coordinate);
                 highest = MathF.Max(highest, coordinate);
             }
 
             Assert.True(highest - lowest > 0,
-                $"every vertex shares one value on axis {axis}, which makes the puff flat");
+                $"every vertex shares one value on axis {axis}, which makes the particle flat");
         }
     }
 
     [Fact]
-    public void Every_triangle_faces_away_from_the_center_so_the_puff_is_not_inside_out()
+    public void Every_triangle_faces_away_from_the_center_so_the_particle_is_not_inside_out()
     {
-        MeshData puff = SphereParticleMesh.BuildPuff(Subdivisions);
+        MeshData particle = SphereParticleMesh.BuildParticle(Subdivisions);
 
-        for (int triangle = 0; triangle < puff.IndicesCount / 3; triangle++)
+        for (int triangle = 0; triangle < particle.IndicesCount / 3; triangle++)
         {
-            Assert.True(OutwardFacing(puff, triangle) > 0,
+            Assert.True(OutwardFacing(particle, triangle) > 0,
                 $"triangle {triangle} winds inward, so back-face culling would open a hole");
         }
     }
@@ -62,15 +62,15 @@ public class SphereParticleMeshTest
     [Fact]
     public void The_surface_is_closed_so_no_line_of_sight_reaches_the_inside()
     {
-        MeshData puff = SphereParticleMesh.BuildPuff(Subdivisions);
+        MeshData particle = SphereParticleMesh.BuildParticle(Subdivisions);
         Dictionary<(int, int), int> edgeUses = new Dictionary<(int, int), int>();
 
-        for (int index = 0; index < puff.IndicesCount; index += 3)
+        for (int index = 0; index < particle.IndicesCount; index += 3)
         {
             for (int corner = 0; corner < 3; corner++)
             {
-                int from = puff.Indices[index + corner];
-                int to = puff.Indices[index + (corner + 1) % 3];
+                int from = particle.Indices[index + corner];
+                int to = particle.Indices[index + (corner + 1) % 3];
                 (int, int) edge = from < to ? (from, to) : (to, from);
 
                 edgeUses.TryGetValue(edge, out int uses);
@@ -88,11 +88,11 @@ public class SphereParticleMeshTest
     [Fact]
     public void No_triangle_is_degenerate_enough_to_disappear()
     {
-        MeshData puff = SphereParticleMesh.BuildPuff(Subdivisions);
+        MeshData particle = SphereParticleMesh.BuildParticle(Subdivisions);
 
-        for (int triangle = 0; triangle < puff.IndicesCount / 3; triangle++)
+        for (int triangle = 0; triangle < particle.IndicesCount / 3; triangle++)
         {
-            Assert.True(TriangleArea(puff, triangle) > Tolerance,
+            Assert.True(TriangleArea(particle, triangle) > Tolerance,
                 $"triangle {triangle} has no area to shade");
         }
     }
@@ -100,19 +100,19 @@ public class SphereParticleMeshTest
     [Fact]
     public void Every_index_addresses_a_vertex_that_exists()
     {
-        MeshData puff = SphereParticleMesh.BuildPuff(Subdivisions);
+        MeshData particle = SphereParticleMesh.BuildParticle(Subdivisions);
 
-        for (int index = 0; index < puff.IndicesCount; index++)
+        for (int index = 0; index < particle.IndicesCount; index++)
         {
-            Assert.InRange(puff.Indices[index], 0, puff.VerticesCount - 1);
+            Assert.InRange(particle.Indices[index], 0, particle.VerticesCount - 1);
         }
     }
 
     [Fact]
-    public void Subdividing_further_buys_a_rounder_puff_without_leaving_the_sphere()
+    public void Subdividing_further_buys_a_rounder_particle_without_leaving_the_sphere()
     {
-        MeshData coarse = SphereParticleMesh.BuildPuff(Subdivisions);
-        MeshData fine = SphereParticleMesh.BuildPuff(Subdivisions + 1);
+        MeshData coarse = SphereParticleMesh.BuildParticle(Subdivisions);
+        MeshData fine = SphereParticleMesh.BuildParticle(Subdivisions + 1);
 
         Assert.True(fine.IndicesCount > coarse.IndicesCount);
 
@@ -126,52 +126,52 @@ public class SphereParticleMeshTest
     [Fact]
     public void Texture_coordinates_stay_inside_the_unit_square_the_sampler_assumes()
     {
-        MeshData puff = SphereParticleMesh.BuildPuff(Subdivisions);
+        MeshData particle = SphereParticleMesh.BuildParticle(Subdivisions);
 
-        for (int coordinate = 0; coordinate < puff.UvCount; coordinate++)
+        for (int coordinate = 0; coordinate < particle.UvCount; coordinate++)
         {
-            Assert.InRange(puff.Uv[coordinate], 0f, 1f);
+            Assert.InRange(particle.Uv[coordinate], 0f, 1f);
         }
     }
 
     [Fact]
     public void A_subdivision_count_below_a_bare_icosahedron_is_refused_rather_than_built()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => SphereParticleMesh.BuildPuff(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SphereParticleMesh.BuildParticle(-1));
     }
 
-    private static float DistanceFromOrigin(MeshData puff, int vertex)
+    private static float DistanceFromOrigin(MeshData particle, int vertex)
     {
-        float x = puff.xyz[vertex * 3];
-        float y = puff.xyz[vertex * 3 + 1];
-        float z = puff.xyz[vertex * 3 + 2];
+        float x = particle.xyz[vertex * 3];
+        float y = particle.xyz[vertex * 3 + 1];
+        float z = particle.xyz[vertex * 3 + 2];
         return MathF.Sqrt(x * x + y * y + z * z);
     }
 
-    private static Vec3f Corner(MeshData puff, int triangle, int corner)
+    private static Vec3f Corner(MeshData particle, int triangle, int corner)
     {
-        int vertex = puff.Indices[triangle * 3 + corner];
-        return new Vec3f(puff.xyz[vertex * 3], puff.xyz[vertex * 3 + 1], puff.xyz[vertex * 3 + 2]);
+        int vertex = particle.Indices[triangle * 3 + corner];
+        return new Vec3f(particle.xyz[vertex * 3], particle.xyz[vertex * 3 + 1], particle.xyz[vertex * 3 + 2]);
     }
 
-    private static Vec3f FaceNormal(MeshData puff, int triangle)
+    private static Vec3f FaceNormal(MeshData particle, int triangle)
     {
-        Vec3f first = Corner(puff, triangle, 0);
-        Vec3f second = Corner(puff, triangle, 1);
-        Vec3f third = Corner(puff, triangle, 2);
+        Vec3f first = Corner(particle, triangle, 0);
+        Vec3f second = Corner(particle, triangle, 1);
+        Vec3f third = Corner(particle, triangle, 2);
 
         return (second - first).Cross(third - first);
     }
 
-    private static float OutwardFacing(MeshData puff, int triangle)
+    private static float OutwardFacing(MeshData particle, int triangle)
     {
-        Vec3f centroid = (Corner(puff, triangle, 0) + Corner(puff, triangle, 1) + Corner(puff, triangle, 2)) / 3f;
-        return FaceNormal(puff, triangle).Dot(centroid);
+        Vec3f centroid = (Corner(particle, triangle, 0) + Corner(particle, triangle, 1) + Corner(particle, triangle, 2)) / 3f;
+        return FaceNormal(particle, triangle).Dot(centroid);
     }
 
-    private static float TriangleArea(MeshData puff, int triangle)
+    private static float TriangleArea(MeshData particle, int triangle)
     {
-        return FaceNormal(puff, triangle).Length() / 2f;
+        return FaceNormal(particle, triangle).Length() / 2f;
     }
 }
 
@@ -377,7 +377,7 @@ public class SphereInstanceBufferTest
     }
 
     [Fact]
-    public void The_solid_neighbors_a_puff_is_clipped_against_reach_the_shader_intact()
+    public void The_solid_neighbors_a_particle_is_clipped_against_reach_the_shader_intact()
     {
         SphereParticle particle = NewParticle();
         particle.OcclusionMask = SphereParticleOcclusion.WithSolid(0, 0, 1, 0);
@@ -392,7 +392,7 @@ public class SphereInstanceBufferTest
     }
 
     [Fact]
-    public void A_puff_with_nothing_solid_around_it_is_never_clipped()
+    public void A_particle_with_nothing_solid_around_it_is_never_clipped()
     {
         SphereParticle particle = NewParticle();
         MeshData buffer = SphereParticleMesh.CreateInstanceBuffer(PoolSize);
@@ -404,14 +404,14 @@ public class SphereInstanceBufferTest
     }
 
     [Fact]
-    public void A_puff_keeps_its_spawn_axis_when_it_stops_to_retire()
+    public void A_particle_keeps_its_spawn_axis_when_it_starts_fading_out()
     {
         SphereParticle particle = NewParticle();
         particle.SpinAxis.Set(0.2f, 1f, 0.1f);
         particle.RollMultiplier = 1f;
         particle.Following = new SphereParticleFollowing(new SphereParticleSpawn { HasSource = true });
         SphereParticleFollowStep step = new SphereParticleFollowStep(
-            Math.Min(0.01f, SphereParticleFollowing.RetirementSeconds / 4));
+            Math.Min(0.01f, SphereParticleFollowing.FadeOutSeconds / 4));
         double sourceJump = 2 * (Math.Max(particle.Radius, SphereParticleFollowing.MinimumSlackBlocks)
             + SphereParticleFollowing.MaximumExcessSeparationBlocks);
         particle.Following.Advance(new SphereParcelSnapshot(new[]
@@ -419,7 +419,7 @@ public class SphereInstanceBufferTest
             new RealSmoke.Smoke.Simulation.SmokeParcelReplica(sourceJump, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, false)
         }), 0, particle.Position, particle.Radius, step, particle.Velocity);
 
-        Assert.True(particle.Following.IsRetiring);
+        Assert.True(particle.Following.IsFadingOut);
         particle.TickNow(step.Seconds, step.Seconds, null, null);
 
         Assert.True(particle.Alive);
@@ -444,7 +444,7 @@ public class SphereParticleBudgetTest
     private const int Batch = 10;
 
     [Fact]
-    public void A_batch_that_exactly_fills_the_queue_fits_and_one_more_puff_does_not()
+    public void A_batch_that_exactly_fills_the_queue_fits_and_one_more_particle_does_not()
     {
         Assert.True(SphereParticleBudget.HasQueueRoomFor(QueueLimit - Batch, Batch, QueueLimit));
         Assert.False(SphereParticleBudget.HasQueueRoomFor(QueueLimit - Batch + 1, Batch, QueueLimit));
@@ -529,7 +529,7 @@ public class SphereParticleBudgetTest
 public class SphereParticleMotionTest
 {
     [Fact]
-    public void Faster_travel_rolls_farther_and_a_stationary_puff_still_turns()
+    public void Faster_travel_rolls_farther_and_a_stationary_particle_still_turns()
     {
         float still = SphereParticleMotion.AdvanceRoll(0f, 0f, 1f, 1f, 0.1f);
         float slow = SphereParticleMotion.AdvanceRoll(0f, 0.01f, 1f, 1f, 0.1f);
@@ -539,7 +539,7 @@ public class SphereParticleMotionTest
     }
 
     [Fact]
-    public void Tiny_fast_puffs_reach_a_roll_limit_that_is_independent_of_tick_size()
+    public void Tiny_fast_particles_reach_a_roll_limit_that_is_independent_of_tick_size()
     {
         float capped = SphereParticleMotion.AdvanceRoll(0f, 1f, 0.02f, 1f, 0.1f);
         float faster = SphereParticleMotion.AdvanceRoll(0f, 2f, 0.01f, 2f, 0.1f);
@@ -597,14 +597,14 @@ public class SphereParticleMotionTest
     }
 
     // The engine builds a particle's collision box as the position widened by the size it is given,
-    // so a box sized from the growing radius rises into whatever is overhead as the puff swells.
-    // Nothing pushes an already overlapping box back out, so a puff that grew into terrain would
+    // so a box sized from the growing radius rises into whatever is overhead as the particle swells.
+    // Nothing pushes an already overlapping box back out, so a particle that grew into terrain would
     // pass through it freely for the rest of its life.
     [Fact]
-    public void The_collision_proxy_does_not_swell_with_the_puff_that_carries_it()
+    public void The_collision_proxy_does_not_swell_with_the_particle_that_carries_it()
     {
         Assert.True(SphereParticleMotion.CollisionSize < SphereParticleMotion.SmallestVisibleRadius * 2f,
-            "a proxy wider than the smallest puff is no longer standing in for its center");
+            "a proxy wider than the smallest particle is no longer standing in for its center");
     }
 
     [Fact]
@@ -615,7 +615,7 @@ public class SphereParticleMotionTest
     }
 
     [Fact]
-    public void The_drawn_diameter_grows_with_the_radius_so_a_bigger_puff_looks_bigger()
+    public void The_drawn_diameter_grows_with_the_radius_so_a_bigger_particle_looks_bigger()
     {
         Assert.True(SphereParticleMotion.RenderDiameter(1f) > SphereParticleMotion.RenderDiameter(0.5f));
         Assert.Equal(1f, SphereParticleMotion.RenderDiameter(0.5f), 0.0001f);

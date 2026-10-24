@@ -77,8 +77,8 @@ public sealed class SmokeParcelSimulator : IDisposable
             isSettling);
         bool isEscaping = Move(store, denseIndex, field, deltaTime, spatialIndex);
         store.UpdateAnchor(denseIndex, physicsStepIndex);
-        store.WindImmuneSteps[denseIndex] = SmokeWindShelter.NextImmuneSteps(
-            store.WindImmuneSteps[denseIndex], store.StepsSincePinned[denseIndex], isEscaping, SmokeController.StepSeconds);
+        store.WindShelteredSteps[denseIndex] = SmokeWindShelter.NextShelteredSteps(
+            store.WindShelteredSteps[denseIndex], store.StepsSincePinned[denseIndex], isEscaping, SmokeController.StepSeconds);
         SmokeParcelStep.Complete(store, denseIndex, deltaTime, environment);
         if (!slowWorkDue) return;
 

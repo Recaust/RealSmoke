@@ -18,7 +18,7 @@ public readonly struct SmokeContent
         Unburnt = ClampContent(unburnt);
     }
 
-    public SmokeContent Mix(SmokeContent arriving, int arrivedAmount, int resultingAmount)
+    public SmokeContent Merge(SmokeContent arriving, int arrivedAmount, int resultingAmount)
     {
         if (arrivedAmount <= 0 || resultingAmount <= 0 || arrivedAmount > resultingAmount)
         {

@@ -254,15 +254,15 @@ public class SmokeParcelStoreBoundaryTest
     }
 
     [Fact]
-    public void A_created_parcel_is_pinned_where_it_starts_and_keeps_the_wind_immunity_its_state_carries()
+    public void A_created_parcel_is_pinned_where_it_starts_and_keeps_the_wind_shelter_its_state_carries()
     {
         SmokeParcelStore store = new SmokeParcelStore(1);
-        store.TryCreate(new SmokeParcelState(new FastVec3d(1, 2, 3)) { WindImmuneSteps = 12 }, out SmokeParcelHandle handle);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(1, 2, 3)) { WindShelteredSteps = 12 }, out SmokeParcelHandle handle);
 
         store.TryGet(handle, out SmokeParcelState state);
 
         Assert.Equal(0, store.StepsSincePinned[0]);
-        Assert.Equal(12, state.WindImmuneSteps);
+        Assert.Equal(12, state.WindShelteredSteps);
     }
 
     [Fact]
@@ -283,11 +283,11 @@ public class SmokeParcelStoreBoundaryTest
     }
 
     [Fact]
-    public void Removing_another_parcel_keeps_the_moved_parcels_pin_and_immunity()
+    public void Removing_another_parcel_keeps_the_moved_parcels_pin_and_shelter()
     {
         SmokeParcelStore store = new SmokeParcelStore(2);
         store.TryCreate(new SmokeParcelState(new FastVec3d(0, 0, 0)), out SmokeParcelHandle removed);
-        store.TryCreate(new SmokeParcelState(new FastVec3d(5, 5, 5)) { WindImmuneSteps = 12 }, out SmokeParcelHandle moved);
+        store.TryCreate(new SmokeParcelState(new FastVec3d(5, 5, 5)) { WindShelteredSteps = 12 }, out SmokeParcelHandle moved);
         store.UpdateAnchor(1, 7);
 
         store.Remove(removed);
@@ -296,7 +296,7 @@ public class SmokeParcelStoreBoundaryTest
 
         Assert.Equal(2, store.StepsSincePinned[0]);
         Assert.True(store.TryGet(moved, out SmokeParcelState state));
-        Assert.Equal(12, state.WindImmuneSteps);
+        Assert.Equal(12, state.WindShelteredSteps);
     }
 
     private static long AnchoredAtStep(SmokeParcelStore store, SmokeParcelHandle handle)

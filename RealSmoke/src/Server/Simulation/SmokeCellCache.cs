@@ -13,20 +13,20 @@ namespace RealSmoke.Smoke.Simulation;
 /// </summary>
 public sealed class SmokeCellCache
 {
-    // ponytail: covers vanilla doors and gates (2 wide, 4 tall); larger multiblocks need part offsets.
+    // Reaches across vanilla doors and gates, the largest of which are 2 wide and 4 tall.
     private const int MultiblockHorizontalReach = 1;
     private const int MultiblockVerticalReach = 3;
 
     private readonly Func<int, int, int, SmokeCell> readCell;
-    private readonly BlockCohortCache<SmokeCell> cells;
+    private readonly BlockSliceCache<SmokeCell> cells;
     private readonly ConcurrentQueue<BlockBox> reportedBoxes = new ConcurrentQueue<BlockBox>();
     private readonly HashSet<BlockBox> boxesThisStep = new HashSet<BlockBox>();
 
     public SmokeCellCache(Func<int, int, int, SmokeCell> readCell,
-        int lifetimeSteps = BlockCohortCache<SmokeCell>.VisitIntervalSteps, int phaseOffset = 0)
+        int lifetimeSteps = BlockSliceCache<SmokeCell>.VisitIntervalSteps, int phaseOffset = 0)
     {
         this.readCell = readCell ?? throw new ArgumentNullException(nameof(readCell));
-        cells = new BlockCohortCache<SmokeCell>(visitIntervalSteps: lifetimeSteps, phaseOffset: phaseOffset);
+        cells = new BlockSliceCache<SmokeCell>(visitIntervalSteps: lifetimeSteps, phaseOffset: phaseOffset);
         Changes = new SmokeBlockChanges(lifetimeSteps);
     }
 

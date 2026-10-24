@@ -3,11 +3,11 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke;
 
-// A puff is a sphere with a point-sized collision proxy, so its surface freely overlaps the blocks
+// A particle is a sphere with a point-sized collision proxy, so its surface freely overlaps the blocks
 // around it. The depth buffer hides whatever lies behind a wall but cannot hide the bulge that
 // emerges on the far side, because a screen-space test knows only what is in front of a fragment,
-// never which side of it the fragment sits on. The cells around a puff are therefore carried to the
-// shader as a bitmask and the puff is clipped against them in world space, which is the same from
+// never which side of it the fragment sits on. The cells around a particle are therefore carried to the
+// shader as a bitmask and the particle is clipped against them in world space, which is the same from
 // every camera angle and from either side of the wall by construction.
 //
 // The mask rides in a spare channel of an existing instance attribute, so it has to fit a float's

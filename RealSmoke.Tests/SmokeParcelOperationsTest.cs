@@ -164,15 +164,15 @@ public class SmokeParcelOperationsTest
     [Theory]
     [InlineData(12, 0)]
     [InlineData(0, 12)]
-    public void A_merged_parcel_stays_out_of_the_wind_while_either_half_would_have(byte targetImmuneSteps,
-        byte incomingImmuneSteps)
+    public void A_merged_parcel_stays_out_of_the_wind_while_either_half_would_have(byte targetShelteredSteps,
+        byte incomingShelteredSteps)
     {
-        SmokeParcelState target = CreateState(amount: 10, energy: 100) with { WindImmuneSteps = targetImmuneSteps };
-        SmokeParcelState incoming = CreateState(amount: 10, energy: 100) with { WindImmuneSteps = incomingImmuneSteps };
+        SmokeParcelState target = CreateState(amount: 10, energy: 100) with { WindShelteredSteps = targetShelteredSteps };
+        SmokeParcelState incoming = CreateState(amount: 10, energy: 100) with { WindShelteredSteps = incomingShelteredSteps };
 
         Assert.True(SmokeParcelOperations.TryMerge(target, incoming, out SmokeParcelState result));
 
-        Assert.Equal(12, result.WindImmuneSteps);
+        Assert.Equal(12, result.WindShelteredSteps);
     }
 
     [Fact]

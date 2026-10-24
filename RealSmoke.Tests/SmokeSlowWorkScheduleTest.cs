@@ -22,7 +22,7 @@ public class SmokeSlowWorkScheduleTest
             foreach (SmokeParcelHandle parcel in parcels)
             {
                 int dueCount = 0;
-                for (long step = firstStep; step < firstStep + SmokeSlowWorkSchedule.CohortCount; step++)
+                for (long step = firstStep; step < firstStep + SmokeSlowWorkSchedule.SliceCount; step++)
                 {
                     if (SmokeSlowWorkSchedule.IsDue(parcel, step)) dueCount++;
                 }
@@ -35,16 +35,16 @@ public class SmokeSlowWorkScheduleTest
     [Fact]
     public void Work_is_spread_across_steps_rather_than_bunched_into_one()
     {
-        int[] dueByStep = new int[SmokeSlowWorkSchedule.CohortCount];
+        int[] dueByStep = new int[SmokeSlowWorkSchedule.SliceCount];
         for (uint slot = 0; slot < 100; slot++)
         {
-            for (int step = 0; step < SmokeSlowWorkSchedule.CohortCount; step++)
+            for (int step = 0; step < SmokeSlowWorkSchedule.SliceCount; step++)
             {
                 if (SmokeSlowWorkSchedule.IsDue(slot, step)) dueByStep[step]++;
             }
         }
 
-        foreach (int due in dueByStep) Assert.Equal(100 / SmokeSlowWorkSchedule.CohortCount, due);
+        foreach (int due in dueByStep) Assert.Equal(100 / SmokeSlowWorkSchedule.SliceCount, due);
     }
 
     private const uint SlotsInTest = 1000;
@@ -67,7 +67,7 @@ public class SmokeSlowWorkScheduleTest
     [Fact]
     public void Movement_and_slow_work_are_both_shared_evenly_across_the_slices_of_a_step()
     {
-        for (int step = 0; step < SmokeSlowWorkSchedule.CohortCount; step++)
+        for (int step = 0; step < SmokeSlowWorkSchedule.SliceCount; step++)
         {
             int[] movedBySlice = new int[SmokeStepSlices.SliceCount];
             int[] slowWorkBySlice = new int[SmokeStepSlices.SliceCount];
@@ -85,7 +85,7 @@ public class SmokeSlowWorkScheduleTest
             foreach (int moved in movedBySlice) Assert.Equal(SlotsInTest / SmokeStepSlices.SliceCount, (uint)moved);
             foreach (int slowWork in slowWorkBySlice)
             {
-                Assert.Equal(SlotsInTest / SmokeStepSlices.SliceCount / SmokeSlowWorkSchedule.CohortCount, (uint)slowWork);
+                Assert.Equal(SlotsInTest / SmokeStepSlices.SliceCount / SmokeSlowWorkSchedule.SliceCount, (uint)slowWork);
             }
         }
     }

@@ -164,7 +164,7 @@ public static class SmokeParcelOperations
             incoming.CarbonContent,
             incoming.MoistureContent,
             incoming.UnburntContent);
-        SmokeContent mergedContent = MixContent(targetContent, incomingContent, target.Amount, incoming.Amount, totalAmount);
+        SmokeContent mergedContent = MergeContent(targetContent, incomingContent, target.Amount, incoming.Amount, totalAmount);
 
         result = target with
         {
@@ -179,7 +179,7 @@ public static class SmokeParcelOperations
             UnburntContent = mergedContent.Unburnt,
             SourceBlockHeight = Math.Min(target.SourceBlockHeight, incoming.SourceBlockHeight),
             HighestBlockHeightReached = Math.Max(target.HighestBlockHeightReached, incoming.HighestBlockHeightReached),
-            WindImmuneSteps = Math.Max(target.WindImmuneSteps, incoming.WindImmuneSteps)
+            WindShelteredSteps = Math.Max(target.WindShelteredSteps, incoming.WindShelteredSteps)
         };
         return true;
     }
@@ -227,7 +227,7 @@ public static class SmokeParcelOperations
         SmokeContent resultingContent = new SmokeContent(
             target.CarbonContent,
             target.MoistureContent,
-            target.UnburntContent).Mix(arrivingContent, transferredAmount, resultingAmount);
+            target.UnburntContent).Merge(arrivingContent, transferredAmount, resultingAmount);
         float arrivingEnergy = float.IsFinite(temperature)
             ? SmokeThermodynamics.Energy(temperature, transferredAmount)
             : 0;
@@ -272,7 +272,7 @@ public static class SmokeParcelOperations
             && IsFinite(destinationVelocity);
     }
 
-    private static SmokeContent MixContent(
+    private static SmokeContent MergeContent(
         SmokeContent target,
         SmokeContent incoming,
         float targetAmount,

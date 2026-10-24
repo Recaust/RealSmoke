@@ -7,7 +7,7 @@ using Vintagestory.API.MathTools;
 namespace RealSmoke;
 
 // For always-lit blocks with no block entity, such as candles and chandeliers. Such a block has no
-// lifecycle to register from, so it is sighted from the engine's client particle ticks instead.
+// lifecycle to register from, so it is reported from the engine's client particle ticks instead.
 public class BlockBehaviorSmokeWisps : BlockBehavior
 {
     private const float VoxelsPerBlock = BlockVoxels.PerBlock;
@@ -22,7 +22,7 @@ public class BlockBehaviorSmokeWisps : BlockBehavior
     private bool turnsWithPosition;
     private float height;
     private ICoreClientAPI capi;
-    private SmokeWispSightings sightings;
+    private SmokeWispSourceTracker sourceTracker;
 
     public BlockBehaviorSmokeWisps(Block block) : base(block) { }
 
@@ -49,14 +49,14 @@ public class BlockBehaviorSmokeWisps : BlockBehavior
 
     public override void OnAsyncClientParticleTick(IAsyncParticleManager manager, BlockPos pos, float windAffectednessAtPos, float secondsTicking)
     {
-        sightings ??= capi?.ModLoader.GetModSystem<SphereParticleSystem>()?.Wisps?.Sightings;
-        if (sightings == null) return;
+        sourceTracker ??= capi?.ModLoader.GetModSystem<SphereParticleSystem>()?.Wisps?.SourceTracker;
+        if (sourceTracker == null) return;
 
-        long key = SmokeWispSightings.KeyFor(pos.X, pos.InternalY, pos.Z);
+        long key = SmokeWispSourceTracker.KeyFor(pos.X, pos.InternalY, pos.Z);
         long now = Environment.TickCount64;
-        if (sightings.Refresh(key, block.BlockId, now)) return;
+        if (sourceTracker.Refresh(key, block.BlockId, now)) return;
 
-        sightings.Add(key, block.BlockId, now, new SmokeWispSource(pos.Copy(), AlwaysLit, WickShapesAt(pos)));
+        sourceTracker.Add(key, block.BlockId, now, new SmokeWispSource(pos.Copy(), AlwaysLit, WickShapesAt(pos)));
     }
 
     // Candle bunches turn their model by a hash of the block position; this is the same hash, so

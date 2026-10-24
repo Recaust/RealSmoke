@@ -32,20 +32,20 @@ public readonly record struct BlockBox(int MinX, int MinY, int MinZ, int MaxX, i
         (long)value >= (long)min - margin && (long)value <= (long)max + margin;
 }
 
-/// <summary>Block changes of the last cache lifetime, the span in which every cohort is visited once,
+/// <summary>Block changes of the last cache lifetime, the span in which every slice is visited once,
 /// so each cached record near a change notices it exactly once.</summary>
 public sealed class SmokeBlockChanges
 {
     private readonly List<(BlockBox Box, long LastStep)> recentChanges = new List<(BlockBox Box, long LastStep)>();
-    private readonly Predicate<(BlockBox Box, long LastStep)> isForgotten;
+    private readonly Predicate<(BlockBox Box, long LastStep)> isExpired;
     private long stepIndex;
 
-    public SmokeBlockChanges(int lifetimeSteps = BlockCohortCache<BlockBox>.VisitIntervalSteps)
+    public SmokeBlockChanges(int lifetimeSteps = BlockSliceCache<BlockBox>.VisitIntervalSteps)
     {
         if (lifetimeSteps < 1) throw new ArgumentOutOfRangeException(nameof(lifetimeSteps));
 
         LifetimeSteps = lifetimeSteps;
-        isForgotten = IsForgotten;
+        isExpired = IsExpired;
     }
 
     public int LifetimeSteps { get; }
@@ -53,12 +53,11 @@ public sealed class SmokeBlockChanges
     public void BeginStep()
     {
         stepIndex++;
-        recentChanges.RemoveAll(isForgotten);
+        recentChanges.RemoveAll(isExpired);
     }
 
     public void Add(BlockBox box) => recentChanges.Add((box, stepIndex + LifetimeSteps - 1));
 
-    // ponytail: linear scan of a lifetime's changes; bucket them by chunk if block-entity churn makes this list long.
     public bool IsNear(int x, int y, int z, int horizontalMargin, int verticalMargin)
     {
         foreach ((BlockBox box, _) in recentChanges)
@@ -69,5 +68,5 @@ public sealed class SmokeBlockChanges
         return false;
     }
 
-    private bool IsForgotten((BlockBox Box, long LastStep) change) => change.LastStep < stepIndex;
+    private bool IsExpired((BlockBox Box, long LastStep) change) => change.LastStep < stepIndex;
 }

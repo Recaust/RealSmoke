@@ -50,7 +50,7 @@ public class SphereParticleImmersionTest
     }
 
     [Fact]
-    public void An_eye_outside_every_puff_is_in_no_smoke()
+    public void An_eye_outside_every_particle_is_in_no_smoke()
     {
         float[] instances = Instances((5f, 0f, 0f), (0f, -4f, 0f));
 
@@ -58,10 +58,10 @@ public class SphereParticleImmersionTest
     }
 
     [Fact]
-    public void A_puff_beside_the_eye_is_drawn_where_it_is_rather_than_as_smoke_around_the_eye()
+    public void A_particle_beside_the_eye_is_drawn_where_it_is_rather_than_as_smoke_around_the_eye()
     {
         float besideTheEye = (SphereParticleImmersion.InvisibleWithinRadii + SphereParticleImmersion.FullyVisibleBeyondRadii) / 2f;
-        SphereParticleImmersion.FadedPuffs faded = new SphereParticleImmersion.FadedPuffs();
+        SphereParticleImmersion.FadedParticles faded = new SphereParticleImmersion.FadedParticles();
 
         float thickness = Measure(Instances((besideTheEye * Radius, 0f, 0f)), 1, faded);
 
@@ -70,7 +70,7 @@ public class SphereParticleImmersionTest
     }
 
     [Fact]
-    public void The_deeper_the_eye_sits_in_a_puff_the_thicker_the_smoke()
+    public void The_deeper_the_eye_sits_in_a_particle_the_thicker_the_smoke()
     {
         float nearCenter = Measure(Instances((0.1f, 0f, 0f)), 1);
         float nearEdge = Measure(Instances((0.7f, 0f, 0f)), 1);
@@ -79,7 +79,7 @@ public class SphereParticleImmersionTest
     }
 
     [Fact]
-    public void Overlapping_puffs_are_thicker_than_one()
+    public void Overlapping_particles_are_thicker_than_one()
     {
         float[] instances = Instances((0.1f, 0f, 0f), (-0.1f, 0f, 0f));
 
@@ -87,10 +87,10 @@ public class SphereParticleImmersionTest
     }
 
     [Fact]
-    public void A_faded_puff_carries_its_center_size_and_color_to_the_immersion_pass()
+    public void A_faded_particle_carries_its_center_size_and_color_to_the_immersion_pass()
     {
         float besideTheEye = SphereParticleImmersion.InvisibleWithinRadii * Radius;
-        SphereParticleImmersion.FadedPuffs faded = new SphereParticleImmersion.FadedPuffs();
+        SphereParticleImmersion.FadedParticles faded = new SphereParticleImmersion.FadedParticles();
 
         SphereParticleImmersion.Measure(Instances((besideTheEye, 1f, 0f)), Colors((40, 80, 200, 255)), 1, new Vec3f(), faded);
 
@@ -102,14 +102,14 @@ public class SphereParticleImmersionTest
     }
 
     [Fact]
-    public void A_faded_puff_tints_the_immersion_pass_with_its_body_and_highlight_blended_by_share()
+    public void A_faded_particle_tints_the_immersion_pass_with_its_body_and_highlight_blended_by_share()
     {
         float besideTheEye = SphereParticleImmersion.InvisibleWithinRadii * Radius;
         byte[] bytes = Colors((0, 0, 0, 255));
         int highlight = SphereParticleImmersion.HighlightByteOffset;
         bytes[highlight] = bytes[highlight + 1] = bytes[highlight + 2] = 255;
         bytes[highlight + 3] = 128;
-        SphereParticleImmersion.FadedPuffs faded = new SphereParticleImmersion.FadedPuffs();
+        SphereParticleImmersion.FadedParticles faded = new SphereParticleImmersion.FadedParticles();
 
         SphereParticleImmersion.Measure(Instances((besideTheEye, 1f, 0f)), bytes, 1, new Vec3f(), faded);
 
@@ -118,11 +118,11 @@ public class SphereParticleImmersionTest
     }
 
     [Fact]
-    public void The_further_a_puffs_silhouette_has_faded_the_more_of_it_the_immersion_pass_draws()
+    public void The_further_a_particles_silhouette_has_faded_the_more_of_it_the_immersion_pass_draws()
     {
         float fadeStart = SphereParticleImmersion.FullyVisibleBeyondRadii * Radius;
         float fadeEnd = SphereParticleImmersion.InvisibleWithinRadii * Radius;
-        SphereParticleImmersion.FadedPuffs faded = new SphereParticleImmersion.FadedPuffs();
+        SphereParticleImmersion.FadedParticles faded = new SphereParticleImmersion.FadedParticles();
 
         Measure(Instances((fadeStart * 0.95f, 0f, 0f), (fadeEnd * 1.05f, 0f, 0f)), 2, faded);
 
@@ -130,40 +130,40 @@ public class SphereParticleImmersionTest
     }
 
     [Fact]
-    public void A_puff_still_fully_drawn_is_not_drawn_again_by_the_immersion_pass()
+    public void A_particle_still_fully_drawn_is_not_drawn_again_by_the_immersion_pass()
     {
-        SphereParticleImmersion.FadedPuffs faded = new SphereParticleImmersion.FadedPuffs();
+        SphereParticleImmersion.FadedParticles faded = new SphereParticleImmersion.FadedParticles();
 
         Measure(Instances((SphereParticleImmersion.FullyVisibleBeyondRadii * Radius * 1.01f, 0f, 0f)), 1, faded);
 
         Assert.Equal(0, faded.Count);
     }
 
-    // The immersion pass loops over every gathered puff for every pixel, so a plume cannot be
+    // The immersion pass loops over every gathered particle for every pixel, so a plume cannot be
     // allowed to hand it all of them, and the ones it loses should be the ones it would draw faintest.
     [Fact]
-    public void A_crowd_of_faded_puffs_keeps_only_the_most_hidden_up_to_capacity()
+    public void A_crowd_of_faded_particles_keeps_only_the_most_hidden_up_to_capacity()
     {
-        int crowdSize = SphereParticleImmersion.FadedPuffCapacity + 10;
+        int crowdSize = SphereParticleImmersion.FadedParticleCapacity + 10;
         float fadeStart = SphereParticleImmersion.FullyVisibleBeyondRadii * Radius;
         float fadeEnd = SphereParticleImmersion.InvisibleWithinRadii * Radius;
         (float, float, float)[] crowd = new (float, float, float)[crowdSize];
-        for (int puff = 0; puff < crowdSize; puff++) crowd[puff] = (fadeEnd + (fadeStart - fadeEnd) * (puff + 0.5f) / crowdSize, 0f, 0f);
-        SphereParticleImmersion.FadedPuffs faded = new SphereParticleImmersion.FadedPuffs();
+        for (int particle = 0; particle < crowdSize; particle++) crowd[particle] = (fadeEnd + (fadeStart - fadeEnd) * (particle + 0.5f) / crowdSize, 0f, 0f);
+        SphereParticleImmersion.FadedParticles faded = new SphereParticleImmersion.FadedParticles();
 
         Measure(Instances(crowd), crowdSize, faded);
 
         float furthestKept = 0f;
         for (int kept = 0; kept < faded.Count; kept++) furthestKept = Math.Max(furthestKept, faded.Spheres[kept * 4]);
-        Assert.Equal(SphereParticleImmersion.FadedPuffCapacity, faded.Count);
-        Assert.True(furthestKept < crowd[SphereParticleImmersion.FadedPuffCapacity].Item1, $"kept a puff as far as {furthestKept}");
+        Assert.Equal(SphereParticleImmersion.FadedParticleCapacity, faded.Count);
+        Assert.True(furthestKept < crowd[SphereParticleImmersion.FadedParticleCapacity].Item1, $"kept a particle as far as {furthestKept}");
     }
 
     [Fact]
     public void Each_frame_gathers_afresh_rather_than_adding_to_the_last()
     {
         float besideTheEye = SphereParticleImmersion.InvisibleWithinRadii * Radius;
-        SphereParticleImmersion.FadedPuffs faded = new SphereParticleImmersion.FadedPuffs();
+        SphereParticleImmersion.FadedParticles faded = new SphereParticleImmersion.FadedParticles();
 
         Measure(Instances((besideTheEye, 0f, 0f)), 1, faded);
         Measure(Instances((50f, 0f, 0f)), 1, faded);
@@ -172,9 +172,9 @@ public class SphereParticleImmersionTest
     }
 
     [Fact]
-    public void A_fully_transparent_puff_adds_no_smoke_and_is_not_gathered()
+    public void A_fully_transparent_particle_adds_no_smoke_and_is_not_gathered()
     {
-        SphereParticleImmersion.FadedPuffs faded = new SphereParticleImmersion.FadedPuffs();
+        SphereParticleImmersion.FadedParticles faded = new SphereParticleImmersion.FadedParticles();
 
         float thickness = SphereParticleImmersion.Measure(Instances((0f, 0f, 0f)), Colors((90, 90, 90, 0)), 1, new Vec3f(), faded);
 
@@ -183,20 +183,20 @@ public class SphereParticleImmersionTest
     }
 
     [Fact]
-    public void A_puff_that_has_shrunk_to_nothing_is_measured_rather_than_divided_by()
+    public void A_particle_that_has_shrunk_to_nothing_is_measured_rather_than_divided_by()
     {
         float[] instances = Instances((0f, 0f, 0f));
         instances[3] = 0f;
 
-        Assert.True(float.IsFinite(Measure(instances, 1)), "a puff with no radius divided its distance by zero");
+        Assert.True(float.IsFinite(Measure(instances, 1)), "a particle with no radius divided its distance by zero");
     }
 
     [Fact]
-    public void A_puff_that_has_gone_nonsensical_cannot_carry_a_NaN_into_the_smoke()
+    public void A_particle_that_has_gone_nonsensical_cannot_carry_a_NaN_into_the_smoke()
     {
         float[] instances = Instances((0f, 0f, 0f), (0.1f, 0f, 0f), (SphereParticleImmersion.InvisibleWithinRadii * Radius, 0f, 0f));
         instances[SphereParticle.FloatsPerInstance] = float.NaN;
-        SphereParticleImmersion.FadedPuffs faded = new SphereParticleImmersion.FadedPuffs();
+        SphereParticleImmersion.FadedParticles faded = new SphereParticleImmersion.FadedParticles();
 
         float thickness = Measure(instances, 3, faded);
 
@@ -213,20 +213,20 @@ public class SphereParticleImmersionTest
     [Fact]
     public void Missing_buffers_are_no_smoke_rather_than_a_crash()
     {
-        SphereParticleImmersion.FadedPuffs faded = new SphereParticleImmersion.FadedPuffs();
+        SphereParticleImmersion.FadedParticles faded = new SphereParticleImmersion.FadedParticles();
 
         Assert.Equal(0f, SphereParticleImmersion.Measure(null, null, 5, new Vec3f(), faded));
         Assert.Equal(0, faded.Count);
     }
 
-    private static float Measure(float[] instances, int instanceCount, SphereParticleImmersion.FadedPuffs faded = null)
+    private static float Measure(float[] instances, int instanceCount, SphereParticleImmersion.FadedParticles faded = null)
     {
         int stored = instances.Length / SphereParticle.FloatsPerInstance;
         (byte, byte, byte, byte)[] gray = new (byte, byte, byte, byte)[stored];
         Array.Fill(gray, ((byte)128, (byte)128, (byte)128, (byte)255));
 
         return SphereParticleImmersion.Measure(instances, Colors(gray), instanceCount, new Vec3f(),
-            faded ?? new SphereParticleImmersion.FadedPuffs());
+            faded ?? new SphereParticleImmersion.FadedParticles());
     }
 
     private static byte[] Colors(params (byte Red, byte Green, byte Blue, byte Alpha)[] colors)

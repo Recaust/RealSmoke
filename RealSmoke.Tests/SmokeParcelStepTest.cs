@@ -8,11 +8,11 @@ namespace RealSmoke.Tests;
 public class SmokeParcelStepTest
 {
     [Fact]
-    public void Complete_leaves_a_wind_immune_parcel_out_of_the_wind()
+    public void Complete_leaves_a_wind_sheltered_parcel_out_of_the_wind()
     {
         SmokeParcelState state = new SmokeParcelState(
             new FastVec3d(0, 5, 0), new FastVec3d(-0.25, 0, 0), new FastVec3d(), 10,
-            (100 + 273.15f) * 10 * 1.5f, 1, 0, 0, 1, 0, 0, true, false, 0) { WindImmuneSteps = 1 };
+            (100 + 273.15f) * 10 * 1.5f, 1, 0, 0, 1, 0, 0, true, false, 0) { WindShelteredSteps = 1 };
         SmokeEnvironmentSample environment = new SmokeEnvironmentSample(0, 0.2, 0, true);
 
         SmokeParcelState completed = SingleParcelStore.Run(
@@ -22,13 +22,13 @@ public class SmokeParcelStepTest
     }
 
     [Fact]
-    public void A_parcel_split_off_by_spreading_inherits_its_sources_wind_immunity()
+    public void A_parcel_split_off_by_spreading_inherits_its_sources_wind_shelter()
     {
         SmokeParcelStore store = new SmokeParcelStore(8);
         store.TryCreate(
             new SmokeParcelState(new FastVec3d(1, 2, 3), new FastVec3d(), new FastVec3d(1, 2, 3), 30, 600, 0, 0, 0, 0, 0, 0, true, false, timeSinceSpread: 4)
             {
-                WindImmuneSteps = 12
+                WindShelteredSteps = 12
             },
             out _);
         SmokeParcelCommandBuffer commandBuffer = new SmokeParcelCommandBuffer();
@@ -39,7 +39,7 @@ public class SmokeParcelStepTest
 
         Assert.NotEmpty(created);
         Assert.True(store.TryGet(created[0], out SmokeParcelState createdState));
-        Assert.Equal(12, createdState.WindImmuneSteps);
+        Assert.Equal(12, createdState.WindShelteredSteps);
     }
     [Fact]
     public void Prepare_stamps_environment_and_applies_non_wind_forces()

@@ -5,15 +5,15 @@ namespace RealSmoke.Tests;
 
 public class SphereParticleCrowdingTest
 {
-    private const float PuffRadius = 1f;
+    private const float ParticleRadius = 1f;
     private const int CrowdProbeLimit = 10_000;
     private const double FarAway = 1000;
-    private const int SparsePuffsPerAxis = 30;
+    private const int SparseParticlesPerAxis = 30;
     private const int SparseProbeCount = 2000;
     private const double SparseSpacing = 3;
     private const double SparseOrigin = -500;
     private const float HalfFaded = 0.5f;
-    private const int VanishedPuffCount = 300_000;
+    private const int VanishedParticleCount = 300_000;
     private const float RadiusTolerance = 1e-3f;
     private const float GrowingStartRadius = 0.5f;
     private const float GrowthPerSecond = 0.25f;
@@ -30,15 +30,15 @@ public class SphereParticleCrowdingTest
     private const double SteadyRoomShare = 0.7;
 
     [Fact]
-    public void Empty_space_admits_a_puff()
+    public void Empty_space_admits_a_particle()
     {
         SphereParticleCrowding crowding = new SphereParticleCrowding();
 
-        Assert.False(crowding.IsCrowded(0.5, 0.5, 0.5, PuffRadius));
+        Assert.False(crowding.IsCrowded(0.5, 0.5, 0.5, ParticleRadius));
     }
 
     [Fact]
-    public void Puffs_piling_into_one_place_eventually_crowd_it()
+    public void Particles_piling_into_one_place_eventually_crowd_it()
     {
         SphereParticleCrowding crowding = new SphereParticleCrowding();
 
@@ -53,7 +53,7 @@ public class SphereParticleCrowdingTest
         SphereParticleCrowding crowding = new SphereParticleCrowding();
         FillUntilCrowded(crowding, 0.5, 0.5, 0.5);
 
-        Assert.False(crowding.IsCrowded(FarAway, 0.5, -FarAway, PuffRadius));
+        Assert.False(crowding.IsCrowded(FarAway, 0.5, -FarAway, ParticleRadius));
     }
 
     [Fact]
@@ -62,18 +62,18 @@ public class SphereParticleCrowdingTest
         SphereParticleCrowding crowding = new SphereParticleCrowding();
         FillUntilCrowded(crowding, 0.99, 0.5, 0.5);
 
-        Assert.True(crowding.IsCrowded(1.01, 0.5, 0.5, PuffRadius));
+        Assert.True(crowding.IsCrowded(1.01, 0.5, 0.5, ParticleRadius));
     }
 
     [Fact]
-    public void Clearing_forgets_every_puff()
+    public void Clearing_forgets_every_particle()
     {
         SphereParticleCrowding crowding = new SphereParticleCrowding();
         FillUntilCrowded(crowding, -0.5, -0.5, -0.5);
 
         crowding.Clear();
 
-        Assert.False(crowding.IsCrowded(-0.5, -0.5, -0.5, PuffRadius));
+        Assert.False(crowding.IsCrowded(-0.5, -0.5, -0.5, ParticleRadius));
     }
 
     [Theory]
@@ -86,7 +86,7 @@ public class SphereParticleCrowdingTest
 
         Assert.True(crowding.IsCrowded(0.5, 0.5, 0.5, radius));
         crowding.Add(0.5, 0.5, 0.5, radius);
-        Assert.False(crowding.IsCrowded(0.5, 0.5, 0.5, PuffRadius));
+        Assert.False(crowding.IsCrowded(0.5, 0.5, 0.5, ParticleRadius));
     }
 
     [Fact]
@@ -94,13 +94,13 @@ public class SphereParticleCrowdingTest
     {
         SphereParticleCrowding crowding = new SphereParticleCrowding();
 
-        Assert.True(crowding.IsCrowded(double.NaN, 0, 0, PuffRadius));
-        crowding.Add(double.PositiveInfinity, 0, 0, PuffRadius);
-        Assert.False(crowding.IsCrowded(0.5, 0.5, 0.5, PuffRadius));
+        Assert.True(crowding.IsCrowded(double.NaN, 0, 0, ParticleRadius));
+        crowding.Add(double.PositiveInfinity, 0, 0, ParticleRadius);
+        Assert.False(crowding.IsCrowded(0.5, 0.5, 0.5, ParticleRadius));
     }
 
     [Fact]
-    public void Tens_of_thousands_of_sparse_puffs_do_not_crowd_empty_space()
+    public void Tens_of_thousands_of_sparse_particles_do_not_crowd_empty_space()
     {
         SphereParticleCrowding crowding = new SphereParticleCrowding();
         AddSparseGrid(crowding);
@@ -109,14 +109,14 @@ public class SphereParticleCrowdingTest
         for (int probe = 0; probe < SparseProbeCount; probe++)
         {
             double probeX = SparseOrigin - SparseSpacing * (probe + 1);
-            if (crowding.IsCrowded(probeX + 0.5, 0.5, 0.5, PuffRadius)) falselyCrowdedCount++;
+            if (crowding.IsCrowded(probeX + 0.5, 0.5, 0.5, ParticleRadius)) falselyCrowdedCount++;
         }
 
         Assert.Equal(0, falselyCrowdedCount);
     }
 
     [Fact]
-    public void Clearing_after_tens_of_thousands_of_puffs_forgets_them_all()
+    public void Clearing_after_tens_of_thousands_of_particles_forgets_them_all()
     {
         SphereParticleCrowding crowding = new SphereParticleCrowding();
         AddSparseGrid(crowding);
@@ -129,42 +129,42 @@ public class SphereParticleCrowdingTest
     }
 
     [Fact]
-    public void Warmed_step_of_tens_of_thousands_of_puffs_allocates_nothing()
+    public void Warmed_step_of_tens_of_thousands_of_particles_allocates_nothing()
     {
         SphereParticleCrowding crowding = new SphereParticleCrowding();
         AddSparseGrid(crowding);
-        crowding.IsCrowded(0.5, 0.5, 0.5, PuffRadius);
+        crowding.IsCrowded(0.5, 0.5, 0.5, ParticleRadius);
         crowding.Clear();
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         AddSparseGrid(crowding);
-        crowding.IsCrowded(0.5, 0.5, 0.5, PuffRadius);
+        crowding.IsCrowded(0.5, 0.5, 0.5, ParticleRadius);
         crowding.Clear();
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Equal(0, allocated);
     }
 
-    // Every puff sits alone in its own cell, three blocks from the next, as the cells of a large
+    // Every particle sits alone in its own cell, three blocks from the next, as the cells of a large
     // thin plume would.
     private static void AddSparseGrid(SphereParticleCrowding crowding)
     {
-        for (int x = 0; x < SparsePuffsPerAxis; x++)
-        for (int y = 0; y < SparsePuffsPerAxis; y++)
-        for (int z = 0; z < SparsePuffsPerAxis; z++)
+        for (int x = 0; x < SparseParticlesPerAxis; x++)
+        for (int y = 0; y < SparseParticlesPerAxis; y++)
+        for (int z = 0; z < SparseParticlesPerAxis; z++)
         {
             crowding.Add(SparseOrigin + x * SparseSpacing + 0.5, y * SparseSpacing + 0.5, z * SparseSpacing + 0.5,
-                PuffRadius);
+                ParticleRadius);
         }
     }
 
     [Fact]
-    public void Fading_puffs_leave_room_for_their_replacements()
+    public void Fading_particles_leave_room_for_their_replacements()
     {
         SphereParticleCrowding freshCloud = new SphereParticleCrowding();
         SphereParticleCrowding fadingCloud = new SphereParticleCrowding();
         int freshCount = FillUntilCrowded(freshCloud, 0.5, 0.5, 0.5);
-        for (int puff = 0; puff < freshCount; puff++) fadingCloud.Add(0.5, 0.5, 0.5, PuffRadius, HalfFaded);
+        for (int particle = 0; particle < freshCount; particle++) fadingCloud.Add(0.5, 0.5, 0.5, ParticleRadius, HalfFaded);
 
         Assert.InRange(FillUntilCrowded(fadingCloud, 0.5, 0.5, 0.5), 1, CrowdProbeLimit - 1);
     }
@@ -173,12 +173,12 @@ public class SphereParticleCrowdingTest
     [InlineData(0f)]
     [InlineData(-1f)]
     [InlineData(float.NaN)]
-    public void Puffs_with_no_presence_neither_crowd_nor_overflow(float presence)
+    public void Particles_with_no_presence_neither_crowd_nor_overflow(float presence)
     {
         SphereParticleCrowding crowding = new SphereParticleCrowding();
-        for (int puff = 0; puff < VanishedPuffCount; puff++) crowding.Add(0.5, 0.5, 0.5, PuffRadius, presence);
+        for (int particle = 0; particle < VanishedParticleCount; particle++) crowding.Add(0.5, 0.5, 0.5, ParticleRadius, presence);
 
-        Assert.False(crowding.IsCrowded(0.5, 0.5, 0.5, PuffRadius));
+        Assert.False(crowding.IsCrowded(0.5, 0.5, 0.5, ParticleRadius));
         crowding.Clear();
     }
 
@@ -187,23 +187,23 @@ public class SphereParticleCrowdingTest
     {
         SphereParticleCrowding crowding = new SphereParticleCrowding();
         Random random = new Random(RoomSeed);
-        List<(int BornAt, int LifeSteps)> livePuffs = new List<(int, int)>();
+        List<(int BornAt, int LifeSteps)> liveParticles = new List<(int, int)>();
         int fewestAlive = int.MaxValue, mostAlive = 0;
 
         for (int step = 0; step < RoomWarmupSteps + RoomMeasuredSteps; step++)
         {
             crowding.Clear();
-            livePuffs.RemoveAll(puff => step - puff.BornAt >= puff.LifeSteps);
-            foreach ((int bornAt, int lifeSteps) in livePuffs)
+            liveParticles.RemoveAll(particle => step - particle.BornAt >= particle.LifeSteps);
+            foreach ((int bornAt, int lifeSteps) in liveParticles)
             {
-                crowding.AddLive(0.5, 0.5, 0.5, PuffRadius, (step - bornAt) / (float)lifeSteps, 1f);
+                crowding.AddLive(0.5, 0.5, 0.5, ParticleRadius, (step - bornAt) / (float)lifeSteps, 1f);
             }
 
-            if (step % RoomSpawnIntervalSteps == 0) AdmitRoomBatch(crowding, random, livePuffs, step);
+            if (step % RoomSpawnIntervalSteps == 0) AdmitRoomBatch(crowding, random, liveParticles, step);
             if (step < RoomWarmupSteps) continue;
 
-            fewestAlive = Math.Min(fewestAlive, livePuffs.Count);
-            mostAlive = Math.Max(mostAlive, livePuffs.Count);
+            fewestAlive = Math.Min(fewestAlive, liveParticles.Count);
+            mostAlive = Math.Max(mostAlive, liveParticles.Count);
         }
 
         Assert.True(fewestAlive >= mostAlive * SteadyRoomShare, $"alive ranged {fewestAlive}..{mostAlive}");
@@ -215,25 +215,25 @@ public class SphereParticleCrowdingTest
     [InlineData(1f, 1f)]
     [InlineData(2f, 1f)]
     [InlineData(0.5f, 0f)]
-    public void Live_puffs_that_no_longer_show_never_crowd(float ageFraction, float opacityMultiplier)
+    public void Live_particles_that_no_longer_show_never_crowd(float ageFraction, float opacityMultiplier)
     {
         SphereParticleCrowding crowding = new SphereParticleCrowding();
-        for (int puff = 0; puff < VanishedPuffCount; puff++)
+        for (int particle = 0; particle < VanishedParticleCount; particle++)
         {
-            crowding.AddLive(0.5, 0.5, 0.5, PuffRadius, ageFraction, opacityMultiplier);
+            crowding.AddLive(0.5, 0.5, 0.5, ParticleRadius, ageFraction, opacityMultiplier);
         }
 
-        Assert.False(crowding.IsCrowded(0.5, 0.5, 0.5, PuffRadius));
+        Assert.False(crowding.IsCrowded(0.5, 0.5, 0.5, ParticleRadius));
     }
 
     [Fact]
-    public void A_puff_that_never_grows_counts_at_its_own_size()
+    public void A_particle_that_never_grows_counts_at_its_own_size()
     {
-        Assert.Equal(PuffRadius, SphereParticleCrowding.CountedRadius(PuffRadius, 0f, GrowingLifeSeconds), RadiusTolerance);
+        Assert.Equal(ParticleRadius, SphereParticleCrowding.CountedRadius(ParticleRadius, 0f, GrowingLifeSeconds), RadiusTolerance);
     }
 
     [Fact]
-    public void A_growing_puff_counts_between_its_start_and_final_size()
+    public void A_growing_particle_counts_between_its_start_and_final_size()
     {
         float finalRadius = SphereParticleMotion.RadiusAt(GrowingStartRadius, GrowthPerSecond, GrowingLifeSeconds);
 
@@ -243,7 +243,7 @@ public class SphereParticleCrowdingTest
     }
 
     [Fact]
-    public void A_puff_that_reaches_full_size_early_counts_near_full_size()
+    public void A_particle_that_reaches_full_size_early_counts_near_full_size()
     {
         float countedRadius = SphereParticleCrowding.CountedRadius(GrowingStartRadius, SuddenGrowthPerSecond, GrowingLifeSeconds);
 
@@ -266,24 +266,24 @@ public class SphereParticleCrowdingTest
     }
 
     private static void AdmitRoomBatch(SphereParticleCrowding crowding, Random random,
-        List<(int BornAt, int LifeSteps)> livePuffs, int step)
+        List<(int BornAt, int LifeSteps)> liveParticles, int step)
     {
         for (int attempt = 0; attempt < RoomBatchSize; attempt++)
         {
-            if (crowding.IsCrowded(0.5, 0.5, 0.5, PuffRadius)) return;
+            if (crowding.IsCrowded(0.5, 0.5, 0.5, ParticleRadius)) return;
 
-            crowding.Add(0.5, 0.5, 0.5, PuffRadius);
+            crowding.Add(0.5, 0.5, 0.5, ParticleRadius);
             int lifeSteps = (int)(RoomLifeSteps * (1 + RoomLifeVariance * (random.NextDouble() * 2 - 1)));
-            livePuffs.Add((step, lifeSteps));
+            liveParticles.Add((step, lifeSteps));
         }
     }
 
     private static int FillUntilCrowded(SphereParticleCrowding crowding, double x, double y, double z)
     {
         int admittedCount = 0;
-        while (admittedCount < CrowdProbeLimit && !crowding.IsCrowded(x, y, z, PuffRadius))
+        while (admittedCount < CrowdProbeLimit && !crowding.IsCrowded(x, y, z, ParticleRadius))
         {
-            crowding.Add(x, y, z, PuffRadius);
+            crowding.Add(x, y, z, ParticleRadius);
             admittedCount++;
         }
 

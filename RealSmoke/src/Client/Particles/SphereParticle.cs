@@ -113,7 +113,7 @@ public class SphereParticle : ParticleBase
         motion.Set(Velocity.X * dt, Velocity.Y * dt, Velocity.Z * dt);
         if (Following.IsAttached)
         {
-            if (!Following.IsRetiring) MoveWithParcelCollision(physicsSim, dt);
+            if (!Following.IsFadingOut) MoveWithParcelCollision(physicsSim, dt);
         }
         else
         {
@@ -141,7 +141,7 @@ public class SphereParticle : ParticleBase
 
         // A sphere scales uniformly, so one of the four scale channels carries the whole size and
         // the others carry what would otherwise need floats of their own: the noise seed, the mask
-        // of solid neighbors the fragment shader clips the puff against, and the smoke content
+        // of solid neighbors the fragment shader clips the particle against, and the smoke content
         // whose noise layer shapes it.
         instanceFloats[posPosition++] = SphereParticleMotion.RenderDiameter(Radius);
         instanceFloats[posPosition++] = NoiseSeed;
@@ -224,8 +224,8 @@ public class SphereParticle : ParticleBase
             }
         }
 
-        // A puff too small to cross out of its own cell is clipped by none of its neighbors, and
-        // reading them costs a block lookup each. Puffs are released far smaller than a block, so
+        // A particle too small to cross out of its own cell is clipped by none of its neighbors, and
+        // reading them costs a block lookup each. Particles are released far smaller than a block, so
         // deferring this until one has grown is what keeps eighteen lookups off every spawn.
         if (hasOcclusionMask
             || !SphereParticleOcclusion.ReachesNeighboringCell(
@@ -243,7 +243,7 @@ public class SphereParticle : ParticleBase
 
     // Nothing pushes a particle back out of a block it is already inside, so one that spawned in
     // terrain, was overtaken by a placed block, or crossed a thin one in a single step would sail
-    // on through the world. It is buried where no one can see it, so it is retired instead.
+    // on through the world. It is buried where no one can see it, so it is killed instead.
     private bool CenterHasSunkIntoTerrain(ParticlePhysics physicsSim)
     {
         Block block = physicsSim.BlockAccess.GetBlock(maskedBlock, BlockLayersAccess.MostSolid);
@@ -293,8 +293,8 @@ public class SphereParticle : ParticleBase
     private void WriteSpinAxis(float[] instanceFloats, ref int posPosition)
     {
         float axisLength = SpinAxis.Length();
-        bool axisIsUsable = float.IsFinite(axisLength) && axisLength > float.Epsilon;
-        Vec3f axis = axisIsUsable ? SpinAxis : UprightAxis;
+        bool axisIsValid = float.IsFinite(axisLength) && axisLength > float.Epsilon;
+        Vec3f axis = axisIsValid ? SpinAxis : UprightAxis;
 
         instanceFloats[posPosition++] = axis.X;
         instanceFloats[posPosition++] = axis.Y;

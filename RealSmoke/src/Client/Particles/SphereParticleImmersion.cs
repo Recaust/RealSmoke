@@ -3,8 +3,8 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke;
 
-// A puff near the eye fades out and draws nothing. Inside it the silhouette no longer describes it,
-// and just outside it covers the whole screen: a puff 1.25 radii away fills it, one 3 radii away
+// A particle near the eye fades out and draws nothing. Inside it the silhouette no longer describes it,
+// and just outside it covers the whole screen: a particle 1.25 radii away fills it, one 3 radii away
 // about a tenth of it, and a plume stacks dozens of them, each a full-screen pass of blended
 // writes. The smoke the fade removes is measured here instead, and SmokeImmersionRenderer draws it
 // as one pass. particlessphere.vsh receives both radii as uniforms.
@@ -14,7 +14,7 @@ public static class SphereParticleImmersion
     public const float FullyVisibleBeyondRadii = 2f;
 
     // SphereParticle.UpdateBuffers writes four bytes of light, then blue, green, red and alpha, then
-    // the pale highlight's blue, green and red with its share of the puff in place of alpha.
+    // the pale highlight's blue, green and red with its share of the particle in place of alpha.
     public const int ColorByteOffset = 4;
     public const int HighlightByteOffset = 8;
 
@@ -26,23 +26,23 @@ public static class SphereParticleImmersion
     private const int ForwardColumn = 8;
     private const int TranslationColumn = 12;
 
-    public const int FadedPuffCapacity = 32;
-    public const int FloatsPerFadedPuff = 4;
+    public const int FadedParticleCapacity = 32;
+    public const int FloatsPerFadedParticle = 4;
 
-    // Spheres hold center and radius; tints hold red, green, blue and how much of the puff the
+    // Spheres hold center and radius; tints hold red, green, blue and how much of the particle the
     // immersion pass draws in place of its faded silhouette.
-    public sealed class FadedPuffs
+    public sealed class FadedParticles
     {
-        public readonly float[] Spheres = new float[FadedPuffCapacity * FloatsPerFadedPuff];
-        public readonly float[] Tints = new float[FadedPuffCapacity * FloatsPerFadedPuff];
+        public readonly float[] Spheres = new float[FadedParticleCapacity * FloatsPerFadedParticle];
+        public readonly float[] Tints = new float[FadedParticleCapacity * FloatsPerFadedParticle];
         public int Count { get; internal set; }
 
         internal void Offer(float[] instanceFloats, int slot, byte[] instanceBytes, int color, float hiddenShare)
         {
             if (!(hiddenShare > 0f)) return;
 
-            int target = Count < FadedPuffCapacity ? Count : FaintestPuff();
-            int offset = target * FloatsPerFadedPuff;
+            int target = Count < FadedParticleCapacity ? Count : FaintestParticle();
+            int offset = target * FloatsPerFadedParticle;
             if (target == Count) Count++;
             else if (!(hiddenShare > Tints[offset + 3])) return;
 
@@ -63,12 +63,12 @@ public static class SphereParticleImmersion
             return (body + (highlight - body) * highlightShare) / SphereParticleMotion.FullByte;
         }
 
-        private int FaintestPuff()
+        private int FaintestParticle()
         {
             int faintest = 0;
-            for (int puff = 1; puff < Count; puff++)
+            for (int particle = 1; particle < Count; particle++)
             {
-                if (Tints[puff * FloatsPerFadedPuff + 3] < Tints[faintest * FloatsPerFadedPuff + 3]) faintest = puff;
+                if (Tints[particle * FloatsPerFadedParticle + 3] < Tints[faintest * FloatsPerFadedParticle + 3]) faintest = particle;
             }
             return faintest;
         }
@@ -92,10 +92,10 @@ public static class SphereParticleImmersion
             -ProjectedOnColumn(viewMatrix, ForwardColumn, alongRight, alongUp, alongForward));
     }
 
-    // Returns how deep the eye sits inside puffs, and gathers every puff the fade has removed any of
+    // Returns how deep the eye sits inside particles, and gathers every particle the fade has removed any of
     // so that the immersion pass can draw it where it is.
     public static float Measure(float[] instanceFloats, byte[] instanceBytes, int instanceCount, Vec3f camera,
-        FadedPuffs faded)
+        FadedParticles faded)
     {
         faded.Count = 0;
         float thicknessAtEye = 0f;

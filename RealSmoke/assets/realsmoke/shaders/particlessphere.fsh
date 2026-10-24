@@ -8,13 +8,13 @@ in float fogAmount;
 in float glowLevel;
 in float noiseSeed;
 flat in float contentLayer;
-in vec3 puffSurface;
-in vec3 puffRay;
-in vec3 puffPointInWorld;
-in vec3 puffPointInView;
-flat in vec4 puffCenterAndRadiusInView;
-flat in vec3 puffCellOrigin;
-flat in vec3 worldUpInPuff;
+in vec3 particleSurface;
+in vec3 particleRay;
+in vec3 particlePointInWorld;
+in vec3 particlePointInView;
+flat in vec4 particleCenterAndRadiusInView;
+flat in vec3 particleCellOrigin;
+flat in vec3 worldUpInParticle;
 flat in int occlusionMask;
 flat in float cameraProximityFade;
 
@@ -31,9 +31,9 @@ uniform mat4 projectionMatrix;
 const float SquareHalfWidthInRadii = 0.5;
 const float SmallestSquareDivisor = 0.0001;
 
-// Mirrors SphereParticleOcclusion.BitFor. A puff's collision proxy stands in for its center alone,
+// Mirrors SphereParticleOcclusion.BitFor. A particle's collision proxy stands in for its center alone,
 // so its surface overlaps the blocks around it and the depth buffer can only hide the part lying
-// behind a wall, never the part emerging from the far side. The solid cells around the puff arrive
+// behind a wall, never the part emerging from the far side. The solid cells around the particle arrive
 // as a bitmask and the surface is cut against them here, which reads the same from either side.
 const int NoCell = -1;
 const int FaceCellCount = 6;
@@ -42,9 +42,8 @@ const int FurthestTrackedCell = 1;
 
 const vec3 SeedFieldSpacing = vec3(37.0, 71.0, 113.0);
 const vec3 SeedFieldOffset = vec3(0.0, 19.0, 43.0);
-// The puff surface spans two units, so a shape frequency of 2.2 puts several noise cells across
-// it. At the old 0.51 the whole puff sampled less than one cell and could only shade as one
-// smooth blob, whichever layer it read.
+// The particle surface spans two units, so a shape frequency of 2.2 puts several noise cells across
+// it.
 const float ShapeFrequency = 2.2;
 // Baked per-content tuning: x = soot, y = tar, z = steam.
 const vec3 ContentStructureScale = vec3(0.2, 0.5, 0.75);
@@ -154,7 +153,7 @@ bool insideSolidNeighbor(vec3 pointInWorld)
 {
 	ivec3 cell = ivec3(round(
 	floor(pointInWorld + renderOriginInBlock) -
-	puffCellOrigin
+	particleCellOrigin
 	));
 
 	int bit = occlusionBitFor(cell);
@@ -242,7 +241,7 @@ void emit(vec4 shadedColor, float oitDepth)
 }
 
 
-void drawPuffSurface()
+void drawParticleSurface()
 {
 	if (cameraProximityFade <= InvisibleCoverage)
 	{
@@ -251,17 +250,17 @@ void drawPuffSurface()
 
 	if (squareSmokeParticles != 0)
 	{
-		if (puffCenterAndRadiusInView.z >= -SmallestSquareDivisor
-			|| puffPointInView.z >= -SmallestSquareDivisor
-			|| puffCenterAndRadiusInView.w <= SmallestSquareDivisor)
+		if (particleCenterAndRadiusInView.z >= -SmallestSquareDivisor
+			|| particlePointInView.z >= -SmallestSquareDivisor
+			|| particleCenterAndRadiusInView.w <= SmallestSquareDivisor)
 		{
 			discard;
 		}
 
-		vec3 squarePointInView = puffPointInView
-			* (puffCenterAndRadiusInView.z / puffPointInView.z);
-		vec2 squarePosition = (squarePointInView.xy - puffCenterAndRadiusInView.xy)
-			/ puffCenterAndRadiusInView.w;
+		vec3 squarePointInView = particlePointInView
+			* (particleCenterAndRadiusInView.z / particlePointInView.z);
+		vec2 squarePosition = (squarePointInView.xy - particleCenterAndRadiusInView.xy)
+			/ particleCenterAndRadiusInView.w;
 		if (max(abs(squarePosition.x), abs(squarePosition.y)) > SquareHalfWidthInRadii)
 		{
 			discard;
@@ -289,20 +288,20 @@ void drawPuffSurface()
 		return;
 	}
 
-	if (insideSolidNeighbor(puffPointInWorld))
+	if (insideSolidNeighbor(particlePointInWorld))
 	{
 		discard;
 	}
 
 	vec3 surface =
-	normalize(puffSurface);
+	normalize(particleSurface);
 
 	vec3 ray =
-	normalize(puffRay);
+	normalize(particleRay);
 
 	// Smooth radial facing rather than the flat normal of an icosahedron face.
 	// gl_FrontFacing has already distinguished the near and far surfaces, so
-	// abs() is safe here and avoids depending on puffRay's sign convention.
+	// abs() is safe here and avoids depending on particleRay's sign convention.
 	float viewFacing = clamp(
 	abs(dot(surface, ray)),
 	0.0,
@@ -346,12 +345,12 @@ void drawPuffSurface()
 	float boundaryRadius = BaseBoundaryRadius + BoundaryLobeReach * (broadDensity - 0.5);
 	float edgeWidth = mix(SootEdgeWidth, PaleEdgeWidth, highlightColor.a);
 	float rimFeatherShare = smoothstep(FullyFeatheredRadiusBlocks, RimFeatheredRadiusBlocks,
-		puffCenterAndRadiusInView.w);
+		particleCenterAndRadiusInView.w);
 	float fadeStart = mix(0.0, boundaryRadius - edgeWidth, rimFeatherShare);
 	float featherPosition = clamp((radialDistance - fadeStart) / (boundaryRadius - fadeStart), 0.0, 1.0);
-	float smallPuffFade = featherPosition * featherPosition * featherPosition
+	float smallParticleFade = featherPosition * featherPosition * featherPosition
 		* (featherPosition * (6.0 * featherPosition - 15.0) + 10.0);
-	float shapeMask = 1.0 - mix(smallPuffFade, smoothstep(0.0, 1.0, featherPosition), rimFeatherShare);
+	float shapeMask = 1.0 - mix(smallParticleFade, smoothstep(0.0, 1.0, featherPosition), rimFeatherShare);
 	float interiorOpacity = mix(MinimumInteriorOpacityMultiplier, MaximumInteriorOpacityMultiplier, density);
 	float centerProtection = 1.0 - smoothstep(0.0, CenterProtectionRadiusShare, radialDistance / boundaryRadius);
 	interiorOpacity = mix(interiorOpacity, max(CenterOpacityMultiplierFloor, interiorOpacity), centerProtection);
@@ -363,9 +362,8 @@ void drawPuffSurface()
 
 	float pale = highlightColor.a;
 
-	// ponytail: one offset samples broad billows, not light transport; full self-shadowing needs a different budget.
 	float densityAbove = 0.5 + (noise01(densityPosition
-		+ worldUpInPuff * (LightSampleDistance * structureScale), layerWeights) - 0.5) * contrast;
+		+ worldUpInParticle * (LightSampleDistance * structureScale), layerWeights) - 0.5) * contrast;
 	float lighting = clamp(AmbientBillowLight + (broadDensity - densityAbove) * DensityLightStrength
 		+ (mediumDensity - broadDensity) * InteriorRippleLightStrength
 		- density * mix(SootDensityShade, PaleDensityShade, pale), MinimumBillowLight, MaximumBillowLight);
@@ -389,5 +387,5 @@ void main()
 		discard;
 	}
 
-	drawPuffSurface();
+	drawParticleSurface();
 }

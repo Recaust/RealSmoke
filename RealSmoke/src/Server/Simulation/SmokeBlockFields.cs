@@ -64,7 +64,7 @@ public sealed class SmokeBlockFields
     private readonly SmokeBlockChanges changes;
     private readonly SmokeEscapeSearch escapeSearch;
     private readonly SearchWindowCells searchCells;
-    private readonly BlockCohortCache<SmokeBlockField> fields;
+    private readonly BlockSliceCache<SmokeBlockField> fields;
     private readonly int horizontalChangeReach;
     private readonly int verticalChangeReach;
     private readonly List<Cuboidf> nearBoxScratch = new List<Cuboidf>();
@@ -76,7 +76,7 @@ public sealed class SmokeBlockFields
         this.changes = changes ?? throw new ArgumentNullException(nameof(changes));
         escapeSearch = new SmokeEscapeSearch(IsFaceOpenToFlow, RegionsOnFace, horizontalReach, climbGoal);
         searchCells = new SearchWindowCells(cellAt, horizontalReach + 1, climbGoal + 1);
-        fields = new BlockCohortCache<SmokeBlockField>(KeepUnlessChanged, changes.LifetimeSteps,
+        fields = new BlockSliceCache<SmokeBlockField>(KeepUnlessChanged, changes.LifetimeSteps,
             phaseOffset: phaseOffset);
         horizontalChangeReach = horizontalReach + 1;
         verticalChangeReach = climbGoal + 1;

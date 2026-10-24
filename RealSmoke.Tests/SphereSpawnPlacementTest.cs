@@ -19,7 +19,7 @@ public class SphereSpawnPlacementTest
     private static readonly Cuboidd ThinWall = new Cuboidd(0.4, -1, -1, 0.5, 1, 1);
 
     [Fact]
-    public void Puffs_in_open_air_keep_their_size_and_scatter_around_the_parcel()
+    public void Particles_in_open_air_keep_their_size_and_scatter_around_the_parcel()
     {
         SphereSpawnSites sites = Measured(new Vec3d(10.5, 5.5, 7.5));
         Random random = new Random(1);
@@ -32,7 +32,7 @@ public class SphereSpawnPlacementTest
     }
 
     [Fact]
-    public void Puffs_near_a_thin_wall_never_touch_it_or_start_beyond_it()
+    public void Particles_near_a_thin_wall_never_touch_it_or_start_beyond_it()
     {
         Vec3d parcel = new Vec3d(0.2, 0.5, 0.5);
         Cuboidf wall = new Cuboidf(0.4f, -1, -1, 0.5f, 2, 2);
@@ -51,13 +51,13 @@ public class SphereSpawnPlacementTest
     [InlineData(-0.45, -0.45)]
     [InlineData(0, 0)]
     [InlineData(0.45, 0.2)]
-    public void Puffs_from_smoke_vented_up_out_of_a_row_of_full_blocks_spawn_whole(double scatterX, double scatterZ)
+    public void Particles_from_smoke_vented_up_out_of_a_row_of_full_blocks_spawn_whole(double scatterX, double scatterZ)
     {
         BlockPos kiln = new BlockPos(0, 0, 0);
         SmokeUtils.VentPosition(kiln, kiln.UpCopy(), SmokeUtils.SolidTop(new[] { FullBlock }),
             out double ventX, out double ventY, out double ventZ);
         Vec3d parcel = new Vec3d(ventX + scatterX, ventY, ventZ + scatterZ);
-        SpherePuffPlan plan = SmokeParcels.Plan(SmokeParcels.Parcel(temperature: 950f, climb: 0));
+        SphereParticlePlan plan = SmokeParcels.Plan(SmokeParcels.Parcel(temperature: 950f, climb: 0));
         Random random = new Random(1);
 
         for (int take = 0; take < TakesPerProperty; take++)
@@ -77,7 +77,7 @@ public class SphereSpawnPlacementTest
     }
 
     [Fact]
-    public void A_cramped_parcel_shrinks_its_puffs_to_fit()
+    public void A_cramped_parcel_shrinks_its_particles_to_fit()
     {
         Vec3d parcel = new Vec3d(0.5, 0.5, 0.5);
         SphereSpawnSites sites = Measured(parcel, CloseWalls);
@@ -92,7 +92,7 @@ public class SphereSpawnPlacementTest
     }
 
     [Fact]
-    public void A_puff_shrunk_to_fit_does_not_grow()
+    public void A_particle_shrunk_to_fit_does_not_grow()
     {
         SphereSpawnSites sites = Measured(new Vec3d(0.5, 0.5, 0.5), CloseWalls);
         SphereParticleSpawn request = new SphereParticleSpawn { Radius = RequestedRadius, GrowthRate = GrowthRate };
@@ -103,7 +103,7 @@ public class SphereSpawnPlacementTest
     }
 
     [Fact]
-    public void A_puff_shrunk_to_fit_carries_the_same_matter_packed_into_less_room()
+    public void A_particle_shrunk_to_fit_carries_the_same_matter_packed_into_less_room()
     {
         const float PersistentDepth = 1f;
         const float SteamDepth = 0.5f;
@@ -121,7 +121,7 @@ public class SphereSpawnPlacementTest
     }
 
     [Fact]
-    public void A_puff_placed_at_full_size_keeps_growing()
+    public void A_particle_placed_at_full_size_keeps_growing()
     {
         SphereSpawnSites sites = Measured(new Vec3d(0.5, 0.5, 0.5));
         SphereParticleSpawn request = new SphereParticleSpawn { Radius = RequestedRadius, GrowthRate = GrowthRate };
@@ -190,7 +190,7 @@ public class SphereSpawnPlacementTest
     }
 
     [Fact]
-    public void A_puff_larger_than_the_measured_radius_is_shrunk_but_not_below_it()
+    public void A_particle_larger_than_the_measured_radius_is_shrunk_but_not_below_it()
     {
         SphereSpawnSites sites = Measured(new Vec3d(0.5, 0.5, 0.5));
 

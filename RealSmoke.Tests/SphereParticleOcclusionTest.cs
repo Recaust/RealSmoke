@@ -50,7 +50,7 @@ public class SphereParticleOcclusionCellTest
     }
 
     [Fact]
-    public void The_particles_own_cell_is_not_tracked_because_a_puff_inside_a_block_is_killed_instead()
+    public void The_particles_own_cell_is_not_tracked_because_a_particle_inside_a_block_is_killed_instead()
     {
         Assert.Equal(SphereParticleOcclusion.NoCell, SphereParticleOcclusion.BitFor(0, 0, 0));
     }
@@ -167,7 +167,7 @@ public class SphereParticleOcclusionBlockTest
     }
 
     [Fact]
-    public void A_point_inside_a_box_is_reported_so_a_puff_that_woke_up_in_terrain_can_be_killed()
+    public void A_point_inside_a_box_is_reported_so_a_particle_that_woke_up_in_terrain_can_be_killed()
     {
         Assert.True(SphereParticleOcclusion.ContainsPoint(new[] { WholeBlock() }, 0.5f, 0.5f, 0.5f));
     }
@@ -218,32 +218,32 @@ public class SphereParticleOcclusionOffsetTest
     }
 }
 
-// Reading the cells around a puff costs a block lookup each, and a puff too small to touch any of
-// them is clipped by none of them. Puffs are released at a fraction of a block across and grow from
+// Reading the cells around a particle costs a block lookup each, and a particle too small to touch any of
+// them is clipped by none of them. Particles are released at a fraction of a block across and grow from
 // there, so asking this first is what keeps that cost off the spawn path.
 public class SphereParticleOcclusionReachTest
 {
     [Fact]
-    public void A_puff_smaller_than_its_distance_to_every_face_reaches_no_neighbor()
+    public void A_particle_smaller_than_its_distance_to_every_face_reaches_no_neighbor()
     {
         Assert.False(SphereParticleOcclusion.ReachesNeighboringCell(0.1f, 0.5f, 0.5f, 0.5f));
     }
 
     [Fact]
-    public void A_puff_wide_enough_to_cross_a_face_reaches_the_cell_beyond_it()
+    public void A_particle_wide_enough_to_cross_a_face_reaches_the_cell_beyond_it()
     {
         Assert.True(SphereParticleOcclusion.ReachesNeighboringCell(0.6f, 0.5f, 0.5f, 0.5f));
     }
 
     [Fact]
-    public void A_puff_sitting_near_a_face_reaches_across_it_while_still_small()
+    public void A_particle_sitting_near_a_face_reaches_across_it_while_still_small()
     {
         Assert.True(SphereParticleOcclusion.ReachesNeighboringCell(0.1f, 0.02f, 0.5f, 0.5f));
         Assert.True(SphereParticleOcclusion.ReachesNeighboringCell(0.1f, 0.5f, 0.5f, 0.97f));
     }
 
     [Fact]
-    public void Growing_a_puff_never_takes_away_a_neighbor_it_already_reached()
+    public void Growing_a_particle_never_takes_away_a_neighbor_it_already_reached()
     {
         bool reachedWhenSmall = SphereParticleOcclusion.ReachesNeighboringCell(0.3f, 0.5f, 0.5f, 0.5f);
 
@@ -252,7 +252,7 @@ public class SphereParticleOcclusionReachTest
     }
 
     [Fact]
-    public void A_nonsense_radius_is_treated_as_reaching_so_a_puff_is_never_left_unclipped()
+    public void A_nonsense_radius_is_treated_as_reaching_so_a_particle_is_never_left_unclipped()
     {
         Assert.True(SphereParticleOcclusion.ReachesNeighboringCell(float.NaN, 0.5f, 0.5f, 0.5f));
         Assert.True(SphereParticleOcclusion.ReachesNeighboringCell(float.PositiveInfinity, 0.5f, 0.5f, 0.5f));

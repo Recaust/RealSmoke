@@ -112,7 +112,7 @@ public struct SphereParticleFollowing
     internal const float BlockedExcessSeparationBlocks = 1f;
     internal const float BlockedMotionShare = 0.5f;
     internal const float MaximumBlockedSeconds = 0.3f;
-    internal const float RetirementSeconds = 0.4f;
+    internal const float FadeOutSeconds = 0.4f;
 
     private SmokeParcelHandle sourceHandle;
     private int updateGroup;
@@ -123,12 +123,12 @@ public struct SphereParticleFollowing
     private float driftX, driftY, driftZ;
     private double excessSeparation;
     private float blockedSeconds;
-    private float retirementElapsed;
+    private float fadeOutElapsed;
 
     public bool IsAttached { get; private set; }
-    public bool IsRetiring { get; private set; }
-    public bool IsCoasting { get; private set; }
-    public float OpacityMultiplier => IsRetiring ? Math.Max(0, 1f - retirementElapsed / RetirementSeconds) : 1f;
+    public bool IsFadingOut { get; private set; }
+    public bool IsExtrapolating { get; private set; }
+    public float OpacityMultiplier => IsFadingOut ? Math.Max(0, 1f - fadeOutElapsed / FadeOutSeconds) : 1f;
 
     public SphereParticleFollowing(in SphereParticleSpawn spawn, long spawnOrdinal = 0) : this()
     {
@@ -150,7 +150,7 @@ public struct SphereParticleFollowing
         targetVelocityZ = transportZ;
     }
 
-    public static void AttachSource(ref SphereParticleSpawn spawn, in SpherePuffPlan plan, in SmokeParcelReplica source)
+    public static void AttachSource(ref SphereParticleSpawn spawn, in SphereParticlePlan plan, in SmokeParcelReplica source)
     {
         spawn.HasSource = true;
         spawn.SourceHandle = source.Handle;
@@ -179,25 +179,25 @@ public struct SphereParticleFollowing
         velocity.Set(0, 0, 0);
         if (step.Seconds <= 0) return;
 
-        if (!IsRetiring && !IsCoasting)
+        if (!IsFadingOut && !IsExtrapolating)
         {
             if (!float.IsFinite(snapshotAge) || snapshotAge > MaximumSnapshotAgeSeconds)
             {
-                StartCoasting();
+                StartExtrapolating();
             }
             else if (step.UpdateGroup == updateGroup)
             {
                 if (snapshot == null || !snapshot.TryGet(sourceHandle, out SmokeParcelReplica source))
-                    StartCoasting();
+                    StartExtrapolating();
                 else
                     RefreshTarget(source, Math.Clamp(snapshotAge, 0, MaximumExtrapolationSeconds), position, radius);
             }
         }
 
-        if (IsRetiring)
+        if (IsFadingOut)
         {
             velocity.Set(0, 0, 0);
-            retirementElapsed = Math.Min(RetirementSeconds, retirementElapsed + step.Seconds);
+            fadeOutElapsed = Math.Min(FadeOutSeconds, fadeOutElapsed + step.Seconds);
             return;
         }
 
@@ -214,17 +214,17 @@ public struct SphereParticleFollowing
 
     public void RecordCollisionSquared(double requestedLengthSquared, double removedLengthSquared, bool collided, float seconds)
     {
-        if (!IsAttached || IsRetiring || IsCoasting) return;
+        if (!IsAttached || IsFadingOut || IsExtrapolating) return;
         bool stranded = collided && excessSeparation > BlockedExcessSeparationBlocks
             && requestedLengthSquared > 0
             && removedLengthSquared > requestedLengthSquared * (BlockedMotionShare * BlockedMotionShare);
         blockedSeconds = stranded ? blockedSeconds + SphereParticleMotion.NonNegativeFinite(seconds) : 0;
-        if (blockedSeconds >= MaximumBlockedSeconds) IsRetiring = true;
+        if (blockedSeconds >= MaximumBlockedSeconds) IsFadingOut = true;
     }
 
-    private void StartCoasting()
+    private void StartExtrapolating()
     {
-        IsCoasting = true;
+        IsExtrapolating = true;
         targetVelocityX = transportX = FiniteVelocity(transportX + correctionX);
         targetVelocityY = transportY = FiniteVelocity(transportY + correctionY);
         targetVelocityZ = transportZ = FiniteVelocity(transportZ + correctionZ);
@@ -240,11 +240,11 @@ public struct SphereParticleFollowing
         double errorZ = source.PositionZ + offsetZ + source.VelocityZ * extrapolationSeconds - position.Z;
         double distanceSquared = errorX * errorX + errorY * errorY + errorZ * errorZ;
         double slack = Math.Max(MinimumSlackBlocks, SphereParticleMotion.NonNegativeFinite(radius));
-        double retirementDistance = slack + MaximumExcessSeparationBlocks;
+        double fadeOutDistance = slack + MaximumExcessSeparationBlocks;
         excessSeparation = 0;
-        if (!double.IsFinite(distanceSquared) || distanceSquared > retirementDistance * retirementDistance)
+        if (!double.IsFinite(distanceSquared) || distanceSquared > fadeOutDistance * fadeOutDistance)
         {
-            IsRetiring = true;
+            IsFadingOut = true;
             return;
         }
 

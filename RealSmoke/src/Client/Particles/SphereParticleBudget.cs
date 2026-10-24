@@ -17,8 +17,8 @@ public static class SphereParticleBudget
         return (float)Math.Min(1.0, poolLimit * SharedPoolFraction / demandedAlive);
     }
 
-    public static bool HasQueueRoomFor(int queuedCount, int puffCount, int queueLimit) =>
-        (long)queuedCount + puffCount <= queueLimit;
+    public static bool HasQueueRoomFor(int queuedCount, int particleCount, int queueLimit) =>
+        (long)queuedCount + particleCount <= queueLimit;
 
     public static int PoolSizeFor(int particleLevelPercent, int maximumPoolSize)
     {

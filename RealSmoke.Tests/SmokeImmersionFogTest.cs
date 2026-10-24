@@ -56,7 +56,7 @@ public class SmokeImmersionFogTest
     }
 
     [Fact]
-    public void Puffs_drifting_in_and_out_of_the_eye_every_frame_do_not_flash_the_fog()
+    public void Particles_drifting_in_and_out_of_the_eye_every_frame_do_not_flash_the_fog()
     {
         SmokeImmersionFog fog = Settled(DenseSmoke);
         float settled = fog.Level;
@@ -168,32 +168,32 @@ public class SmokeImmersionFogTest
     [InlineData(0f)]
     [InlineData(-1f)]
     [InlineData(float.NaN)]
-    public void Without_immersion_no_puff_is_hidden_by_it(float level)
+    public void Without_immersion_no_particle_is_hidden_by_it(float level)
     {
-        Assert.Equal(float.PositiveInfinity, SmokeImmersionFog.PuffsHiddenBeyondBlocks(level));
+        Assert.Equal(float.PositiveInfinity, SmokeImmersionFog.ParticlesHiddenBeyondBlocks(level));
     }
 
     [Fact]
-    public void Denser_immersion_hides_puffs_closer_to_the_eye()
+    public void Denser_immersion_hides_particles_closer_to_the_eye()
     {
-        float dense = SmokeImmersionFog.PuffsHiddenBeyondBlocks(1f);
-        float moderate = SmokeImmersionFog.PuffsHiddenBeyondBlocks(0.8f);
+        float dense = SmokeImmersionFog.ParticlesHiddenBeyondBlocks(1f);
+        float moderate = SmokeImmersionFog.ParticlesHiddenBeyondBlocks(0.8f);
 
         Assert.True(dense < moderate, $"fully immersed hides beyond {dense}, less so beyond {moderate}");
     }
 
     [Fact]
-    public void Full_immersion_hides_puffs_within_the_smokes_reach()
+    public void Full_immersion_hides_particles_within_the_smokes_reach()
     {
-        Assert.InRange(SmokeImmersionFog.PuffsHiddenBeyondBlocks(1f), 0f, SmokeImmersionFog.ReachBlocks);
+        Assert.InRange(SmokeImmersionFog.ParticlesHiddenBeyondBlocks(1f), 0f, SmokeImmersionFog.ReachBlocks);
     }
 
-    // Beyond its reach the smoke pass adds no more, so a puff it does not hide at the reach it
+    // Beyond its reach the smoke pass adds no more, so a particle it does not hide at the reach it
     // never hides, however far away.
     [Fact]
     public void Haze_too_thin_to_hide_anything_within_its_reach_hides_nothing_beyond_it()
     {
-        Assert.Equal(float.PositiveInfinity, SmokeImmersionFog.PuffsHiddenBeyondBlocks(0.05f));
+        Assert.Equal(float.PositiveInfinity, SmokeImmersionFog.ParticlesHiddenBeyondBlocks(0.05f));
     }
 
     private static SmokeImmersionFog Settled(float thickness)

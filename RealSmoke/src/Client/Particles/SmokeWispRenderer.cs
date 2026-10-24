@@ -61,7 +61,7 @@ public sealed class SmokeWispRenderer : IRenderer
         capi.Event.RegisterRenderer(this, EnumRenderStage.OIT, "realsmoke-wisps");
     }
 
-    public SmokeWispSightings Sightings { get; } = new();
+    public SmokeWispSourceTracker SourceTracker { get; } = new();
 
     public double RenderOrder => 1.0;
     public int RenderRange => 0;
@@ -81,7 +81,7 @@ public sealed class SmokeWispRenderer : IRenderer
         Vec3d eye = capi.World.Player?.Entity?.CameraPos;
         if (shader == null || eye == null) return;
 
-        Sightings.Update(Environment.TickCount64);
+        SourceTracker.Update(Environment.TickCount64);
         secondsSinceClearance += dt;
         bool recheckClearance = secondsSinceClearance >= ClearanceRecheckSeconds;
         if (recheckClearance) secondsSinceClearance = 0;
@@ -154,9 +154,9 @@ public sealed class SmokeWispRenderer : IRenderer
         {
             written = WriteSource(source, instances, written, eye, recheckClearance);
         }
-        for (int index = 0; index < Sightings.VisibleCount; index++)
+        for (int index = 0; index < SourceTracker.VisibleCount; index++)
         {
-            written = WriteSource(Sightings.VisibleAt(index), instances, written, eye, recheckClearance);
+            written = WriteSource(SourceTracker.VisibleAt(index), instances, written, eye, recheckClearance);
         }
 
         return written;

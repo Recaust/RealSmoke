@@ -4,7 +4,7 @@ namespace RealSmoke.Tests;
 
 public class SmokeBlockChangesTest
 {
-    private const int LifetimeSteps = BlockCohortCache<SmokeCell>.VisitIntervalSteps;
+    private const int LifetimeSteps = BlockSliceCache<SmokeCell>.VisitIntervalSteps;
 
     [Theory]
     [InlineData(10, 0, 0, 1, 0, false)]

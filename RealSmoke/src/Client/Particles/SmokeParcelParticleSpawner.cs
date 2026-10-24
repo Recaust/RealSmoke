@@ -25,8 +25,8 @@ public sealed class SmokeParcelParticleSpawner
     private const float EmberQuantityPerDegree = 0.003f;
     private const float EmberQuantityVariance = 0.19f;
     private const bool SortParcelsByDistance = false;
-    private const float DemandPassSeconds = 1f;
-    private const int MaximumDemandPlansPerTick = 512;
+    private const float EstimatePassSeconds = 1f;
+    private const int MaximumEstimatePlansPerTick = 512;
 
     private readonly ICoreClientAPI clientApi;
     private readonly float cycleSeconds;
@@ -46,9 +46,9 @@ public sealed class SmokeParcelParticleSpawner
     private float cycleStepSeconds;
     private float secondsSinceRoundStart;
     private bool isGatheringDone;
-    private SphereParticleDemand demandPass;
-    private int demandPassIndex;
-    private float demandPassElapsedSeconds;
+    private SphereParticleEstimate estimatePass;
+    private int estimatePassIndex;
+    private float estimatePassElapsedSeconds;
     private float spawnShare = 1f;
     private uint stagingRevision;
     private bool isStagingRevision;
@@ -98,7 +98,7 @@ public sealed class SmokeParcelParticleSpawner
             return;
         }
 
-        AdvanceDemandPass(spheres, deltaTime);
+        AdvanceEstimatePass(spheres, deltaTime);
         if (isPreparationDue && pass != SmokeParcelSpawnerPass.Preparation) return;
         if (cycleElapsedSeconds >= cycleSeconds && !isPreparingCycle && !TryBeginCycle(spheres)) return;
         if (isPreparingCycle && !ContinueCyclePreparation()) return;
@@ -107,29 +107,29 @@ public sealed class SmokeParcelParticleSpawner
         SpawnDueSlice(spheres);
     }
 
-    private void AdvanceDemandPass(SphereParticleSystem spheres, float deltaTime)
+    private void AdvanceEstimatePass(SphereParticleSystem spheres, float deltaTime)
     {
         Vec3d cameraPosition = clientApi.World.Player?.Entity?.CameraPos;
         if (cameraPosition == null) return;
 
-        demandPass ??= new SphereParticleDemand(SpawnRate(), cycleSeconds);
-        if (float.IsFinite(deltaTime) && deltaTime > 0) demandPassElapsedSeconds += deltaTime;
+        estimatePass ??= new SphereParticleEstimate(SpawnRate(), cycleSeconds);
+        if (float.IsFinite(deltaTime) && deltaTime > 0) estimatePassElapsedSeconds += deltaTime;
         int replicaCount = snapshotReplicas.Count;
-        int targetPlanned = IntervalSlicing.TargetCompleted(replicaCount, demandPassElapsedSeconds, DemandPassSeconds);
-        int dueCount = IntervalSlicing.BoundedDueCount(targetPlanned, demandPassIndex, MaximumDemandPlansPerTick);
-        for (int planned = 0; planned < dueCount && demandPassIndex < replicaCount; planned++)
+        int targetPlanned = IntervalSlicing.TargetCompleted(replicaCount, estimatePassElapsedSeconds, EstimatePassSeconds);
+        int dueCount = IntervalSlicing.BoundedDueCount(targetPlanned, estimatePassIndex, MaximumEstimatePlansPerTick);
+        for (int planned = 0; planned < dueCount && estimatePassIndex < replicaCount; planned++)
         {
-            SmokeParcelReplica replica = snapshotReplicas[demandPassIndex++];
+            SmokeParcelReplica replica = snapshotReplicas[estimatePassIndex++];
             if (SmokeParcelReplicaSelection.IsWithin(replica, cameraPosition.X, cameraPosition.Y, cameraPosition.Z,
                     spheres.RenderRange))
-                demandPass.Add(SphereSmokeParticles.PlanSpheres(replica));
+                estimatePass.Add(SphereSmokeParticles.PlanSpheres(replica));
         }
 
-        if (demandPassIndex < replicaCount || demandPassElapsedSeconds < DemandPassSeconds) return;
-        spawnShare = SphereParticleBudget.ShareOfDemand(spheres.LivePoolLimit, demandPass.LimitedAlive);
-        demandPass = null;
-        demandPassIndex = 0;
-        demandPassElapsedSeconds = 0;
+        if (estimatePassIndex < replicaCount || estimatePassElapsedSeconds < EstimatePassSeconds) return;
+        spawnShare = SphereParticleBudget.ShareOfDemand(spheres.LivePoolLimit, estimatePass.LimitedAlive);
+        estimatePass = null;
+        estimatePassIndex = 0;
+        estimatePassElapsedSeconds = 0;
     }
 
     private void AdvanceRevisionDecode(SphereParticleSystem spheres)
@@ -185,7 +185,8 @@ public sealed class SmokeParcelParticleSpawner
 
     private bool ContinueCyclePreparation()
     {
-        // Restarting here never finished while revisions came quickly; the snapshot is nearest first.
+        // A newer revision ends gathering rather than restarting it, which would never finish while
+        // revisions arrive quickly; the snapshot is nearest first, so the nearest smoke is kept.
         if (preparingRevision != replicas.Revision) isGatheringDone = true;
         int remaining = MaximumCyclePreparationItemsPerTick;
         while (!isGatheringDone && preparationIndex < snapshotReplicas.Count && remaining-- > 0)
@@ -251,7 +252,7 @@ public sealed class SmokeParcelParticleSpawner
 
     private bool TrySpawnSpheres(SphereParticleSystem spheres, SmokeParcelReplica replica, Random random)
     {
-        SpherePuffPlan plan = SphereSmokeParticles.PlanSpheres(replica);
+        SphereParticlePlan plan = SphereSmokeParticles.PlanSpheres(replica);
         int sphereCount = plan.Count;
 
         float largestRadius = 0f;

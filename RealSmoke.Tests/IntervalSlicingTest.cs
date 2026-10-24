@@ -105,7 +105,7 @@ public class IntervalSlicingTest
     }
 
     [Fact]
-    public void Cadence_does_not_drift_when_ticks_overshoot_the_interval()
+    public void Interval_does_not_drift_when_ticks_overshoot_the_interval()
     {
         IntervalRoundRobin schedule = new IntervalRoundRobin(IntervalSeconds);
         const float tickSeconds = 0.03f;

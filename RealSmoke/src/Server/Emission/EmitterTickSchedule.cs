@@ -5,7 +5,7 @@ using RealSmoke.Smoke.Simulation;
 namespace RealSmoke;
 
 /// <summary>
-/// Runs one cohort of emitter ticks per physics slice, so no more than a slice's share of emitters
+/// Runs one slice of emitter ticks per physics slice, so no more than a slice's share of emitters
 /// ever works on the same server frame, and an emitter still ticks once per
 /// <see cref="TickIntervalMilliseconds"/> however finely the step is sliced. Per-block tick listeners
 /// cannot guarantee that: the engine re-phases a listener to the frame it fired on, so any hitch
@@ -15,86 +15,86 @@ public sealed class EmitterTickSchedule
 {
     public const int SliceMilliseconds = SmokeStepSlices.SliceMilliseconds;
     private const int TickIntervalMilliseconds = 1000;
-    public const int CohortCount = TickIntervalMilliseconds / SliceMilliseconds;
+    public const int SliceCount = TickIntervalMilliseconds / SliceMilliseconds;
 
     private const int NotVisiting = -1;
 
-    private readonly List<Action<float>>[] cohorts = new List<Action<float>>[CohortCount];
-    private readonly float[] cohortElapsedSeconds = new float[CohortCount];
-    private readonly Dictionary<Action<float>, int> cohortByTick = new Dictionary<Action<float>, int>();
-    private int nextCohortIndex;
-    private int visitingCohortIndex = NotVisiting;
-    private bool visitingCohortHasRemovals;
+    private readonly List<Action<float>>[] slices = new List<Action<float>>[SliceCount];
+    private readonly float[] sliceElapsedSeconds = new float[SliceCount];
+    private readonly Dictionary<Action<float>, int> sliceByTick = new Dictionary<Action<float>, int>();
+    private int nextSliceIndex;
+    private int visitingSliceIndex = NotVisiting;
+    private bool visitingSliceHasRemovals;
 
     public EmitterTickSchedule()
     {
-        for (int cohortIndex = 0; cohortIndex < CohortCount; cohortIndex++)
+        for (int sliceIndex = 0; sliceIndex < SliceCount; sliceIndex++)
         {
-            cohorts[cohortIndex] = new List<Action<float>>();
+            slices[sliceIndex] = new List<Action<float>>();
         }
     }
 
     public void Add(Action<float> tick)
     {
-        int cohortIndex = SmallestCohortIndex();
-        cohorts[cohortIndex].Add(tick);
-        cohortByTick[tick] = cohortIndex;
+        int sliceIndex = SmallestSliceIndex();
+        slices[sliceIndex].Add(tick);
+        sliceByTick[tick] = sliceIndex;
     }
 
     public void Remove(Action<float> tick)
     {
-        if (!cohortByTick.Remove(tick, out int cohortIndex)) return;
+        if (!sliceByTick.Remove(tick, out int sliceIndex)) return;
 
-        List<Action<float>> cohort = cohorts[cohortIndex];
-        int tickIndex = cohort.IndexOf(tick);
-        if (cohortIndex == visitingCohortIndex)
+        List<Action<float>> slice = slices[sliceIndex];
+        int tickIndex = slice.IndexOf(tick);
+        if (sliceIndex == visitingSliceIndex)
         {
-            cohort[tickIndex] = null;
-            visitingCohortHasRemovals = true;
+            slice[tickIndex] = null;
+            visitingSliceHasRemovals = true;
             return;
         }
 
-        cohort[tickIndex] = cohort[^1];
-        cohort.RemoveAt(cohort.Count - 1);
+        slice[tickIndex] = slice[^1];
+        slice.RemoveAt(slice.Count - 1);
     }
 
     public void Advance(float elapsedSeconds)
     {
-        for (int cohortIndex = 0; cohortIndex < CohortCount; cohortIndex++)
+        for (int sliceIndex = 0; sliceIndex < SliceCount; sliceIndex++)
         {
-            cohortElapsedSeconds[cohortIndex] += elapsedSeconds;
+            sliceElapsedSeconds[sliceIndex] += elapsedSeconds;
         }
 
-        int dueCohortIndex = nextCohortIndex;
-        nextCohortIndex = (nextCohortIndex + 1) % CohortCount;
-        float dueElapsedSeconds = cohortElapsedSeconds[dueCohortIndex];
-        cohortElapsedSeconds[dueCohortIndex] = 0;
+        int dueSliceIndex = nextSliceIndex;
+        nextSliceIndex = (nextSliceIndex + 1) % SliceCount;
+        float dueElapsedSeconds = sliceElapsedSeconds[dueSliceIndex];
+        sliceElapsedSeconds[dueSliceIndex] = 0;
 
-        List<Action<float>> cohort = cohorts[dueCohortIndex];
-        visitingCohortIndex = dueCohortIndex;
+        List<Action<float>> slice = slices[dueSliceIndex];
+        visitingSliceIndex = dueSliceIndex;
         try
         {
             // Ticks added during the visit are appended past the captured count and wait a cycle.
-            int dueTickCount = cohort.Count;
+            int dueTickCount = slice.Count;
             for (int tickIndex = 0; tickIndex < dueTickCount; tickIndex++)
             {
-                cohort[tickIndex]?.Invoke(dueElapsedSeconds);
+                slice[tickIndex]?.Invoke(dueElapsedSeconds);
             }
         }
         finally
         {
-            visitingCohortIndex = NotVisiting;
-            if (visitingCohortHasRemovals) cohort.RemoveAll(tick => tick == null);
-            visitingCohortHasRemovals = false;
+            visitingSliceIndex = NotVisiting;
+            if (visitingSliceHasRemovals) slice.RemoveAll(tick => tick == null);
+            visitingSliceHasRemovals = false;
         }
     }
 
-    private int SmallestCohortIndex()
+    private int SmallestSliceIndex()
     {
         int smallestIndex = 0;
-        for (int cohortIndex = 1; cohortIndex < CohortCount; cohortIndex++)
+        for (int sliceIndex = 1; sliceIndex < SliceCount; sliceIndex++)
         {
-            if (cohorts[cohortIndex].Count < cohorts[smallestIndex].Count) smallestIndex = cohortIndex;
+            if (slices[sliceIndex].Count < slices[smallestIndex].Count) smallestIndex = sliceIndex;
         }
 
         return smallestIndex;

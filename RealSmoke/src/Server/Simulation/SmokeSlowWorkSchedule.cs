@@ -10,7 +10,7 @@ namespace RealSmoke.Smoke.Simulation;
 /// </summary>
 public static class SmokeSlowWorkSchedule
 {
-    public const int CohortCount = SmokeController.SlowStepMilliseconds / SmokeController.PhysicsStepMilliseconds;
+    public const int SliceCount = SmokeController.SlowStepMilliseconds / SmokeController.PhysicsStepMilliseconds;
 
     public static bool IsDue(SmokeParcelHandle parcel, long physicsStepIndex) => IsDue(parcel.SlotId, physicsStepIndex);
 
@@ -19,13 +19,13 @@ public static class SmokeSlowWorkSchedule
 
     public static bool IsDue(uint slotId, long physicsStepIndex)
     {
-        return slotId % CohortCount == (ulong)physicsStepIndex % CohortCount;
+        return slotId % SliceCount == (ulong)physicsStepIndex % SliceCount;
     }
 }
 
 /// <summary>
 /// A physics step's parcels are moved across several ticks rather than on one, each parcel always in
-/// the same slice. Slices are chosen past the slow-work cohort, so a step's slow work is shared
+/// the same slice. Slices are chosen past the slow-work slice, so a step's slow work is shared
 /// across its slices too rather than landing on whichever slice matched it.
 /// </summary>
 public static class SmokeStepSlices
@@ -34,12 +34,12 @@ public static class SmokeStepSlices
     public const int SliceMilliseconds = SmokeController.PhysicsStepMilliseconds / SliceCount;
 
     public static bool IsDue(uint slotId, int slice) =>
-        slotId / SmokeSlowWorkSchedule.CohortCount % SliceCount == slice;
+        slotId / SmokeSlowWorkSchedule.SliceCount % SliceCount == slice;
 }
 
 /// <summary>
-/// Block cache upkeep is one pass per cache, and running them all on the step's opening slice put
-/// every cache's eviction on one server frame. Passes are declared with each cache ahead of the
+/// Block cache upkeep is one pass per cache, and running them all on the step's opening slice would
+/// put every cache's eviction on one server frame. Passes are declared with each cache ahead of the
 /// caches that read it, and are assigned to slices in that order, so a step still ages a cache after
 /// its sources. Passes beyond one per slice share the opening slice, which carries the cheapest of
 /// them.

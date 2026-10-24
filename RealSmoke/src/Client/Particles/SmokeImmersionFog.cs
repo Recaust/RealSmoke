@@ -3,8 +3,8 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke;
 
-// How deep in smoke the eye is, remembered across frames because puffs drift across the eye, and so
-// how many distant puffs the smoke around it hides.
+// How deep in smoke the eye is, remembered across frames because particles drift across the eye, and so
+// how many distant particles the smoke around it hides.
 public sealed class SmokeImmersionFog
 {
     public const float FadeInSeconds = 0.25f;
@@ -13,7 +13,7 @@ public sealed class SmokeImmersionFog
     private const float FogPerThickness = 0.6f;
 
     // Deep in a plume the eye is taken to look through smoke this dense in every direction, as far as
-    // the reach; past the reach the smoke is only the puffs, which this cannot vouch for.
+    // the reach; past the reach the smoke is only the particles, which this cannot vouch for.
     public const float ReachBlocks = 10f;
     public const float ExtinctionPerBlock = 0.9f;
     private const float TypicalDensityShare = 0.6f;
@@ -29,7 +29,7 @@ public sealed class SmokeImmersionFog
         return thickness > 0f ? 1f - MathF.Exp(-thickness * FogPerThickness) : 0f;
     }
 
-    // Ports applyLightWithoutPointLight in fogandlight.vsh, which lights the puffs; light is
+    // Ports applyLightWithoutPointLight in fogandlight.vsh, which lights the particles; light is
     // IBlockAccessor.GetLightRGBs' block rgb with sunlight in W.
     public static Vec3f LightAtEye(Vec3f ambient, Vec4f light, Vec3f output = null)
     {
@@ -53,7 +53,7 @@ public sealed class SmokeImmersionFog
         return output.Set(mixedX * brightnessScale, mixedY * brightnessScale, mixedZ * brightnessScale);
     }
 
-    public static float PuffsHiddenBeyondBlocks(float level)
+    public static float ParticlesHiddenBeyondBlocks(float level)
     {
         float extinction = ExtinctionPerBlock * TypicalDensityShare * level;
         if (!(extinction > 0f)) return float.PositiveInfinity;

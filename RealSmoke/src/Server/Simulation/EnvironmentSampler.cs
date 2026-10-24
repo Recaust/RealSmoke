@@ -172,11 +172,11 @@ public static class ClimateSampleGrid
 
 /// <summary>
 /// Rainfall distance changes with blocks, which no report covers, so a block's sample is kept for
-/// one <see cref="BlockCohortCache{T}"/> lifetime.
+/// one <see cref="BlockSliceCache{T}"/> lifetime.
 /// </summary>
 public sealed class SmokeEnvironmentCache
 {
-    internal const int LifetimeSteps = BlockCohortCache<SmokeEnvironmentSample>.VisitIntervalSteps;
+    internal const int LifetimeSteps = BlockSliceCache<SmokeEnvironmentSample>.VisitIntervalSteps;
 
     private readonly ResampledBlockCache<SmokeEnvironmentSample> samples;
 
@@ -202,17 +202,17 @@ public sealed class SmokeEnvironmentCache
 
 /// <summary>
 /// A per-block reading taken again once per lifetime even while in use, with the renewals spread
-/// across the lifetime's steps by the cohorts of <see cref="BlockCohortCache{T}"/>.
+/// across the lifetime's steps by the slices of <see cref="BlockSliceCache{T}"/>.
 /// </summary>
 public sealed class ResampledBlockCache<T>
 {
     private readonly System.Func<int, int, int, T> sampleBlock;
-    private readonly BlockCohortCache<T> samples;
+    private readonly BlockSliceCache<T> samples;
 
     public ResampledBlockCache(System.Func<int, int, int, T> sampleBlock, int lifetimeSteps, int phaseOffset = 0)
     {
         this.sampleBlock = sampleBlock ?? throw new ArgumentNullException(nameof(sampleBlock));
-        samples = new BlockCohortCache<T>(ResampledEveryLifetime, lifetimeSteps, phaseOffset: phaseOffset);
+        samples = new BlockSliceCache<T>(ResampledEveryLifetime, lifetimeSteps, phaseOffset: phaseOffset);
     }
 
     public int Hits { get; private set; }

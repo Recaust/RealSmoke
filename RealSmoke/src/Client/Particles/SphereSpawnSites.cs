@@ -4,12 +4,12 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke;
 
-// Every puff a parcel releases in one batch shares the parcel's position, so the room around it is
-// measured once from one pass over the nearby collision boxes and then dealt out puff by puff.
+// Every particle a parcel releases in one batch shares the parcel's position, so the room around it is
+// measured once from one pass over the nearby collision boxes and then dealt out particle by particle.
 public sealed class SphereSpawnSites
 {
     public const double SiteSpacing = SphereParticleOcclusion.SpawnOpeningVoxels / SphereParticleOcclusion.VoxelsPerBlock;
-    public const double MaximumNudge = SiteSpacing / 2;
+    public const double MaximumSpawnOffset = SiteSpacing / 2;
 
     private const int SitesPerAxis = 3;
     private const int SiteCount = SitesPerAxis * SitesPerAxis * SitesPerAxis;
@@ -27,7 +27,7 @@ public sealed class SphereSpawnSites
     public void Begin(Vec3d parcel, float largestRadius)
     {
         parcelPosition.Set(parcel);
-        roomCap = float.IsFinite(largestRadius) ? Math.Max(largestRadius, 0f) + MaximumNudge : 0;
+        roomCap = float.IsFinite(largestRadius) ? Math.Max(largestRadius, 0f) + MaximumSpawnOffset : 0;
         obstacleBounds.Clear();
     }
 
@@ -50,7 +50,7 @@ public sealed class SphereSpawnSites
         }
     }
 
-    // A shrunk puff already touches the geometry around it, and growing would push it through
+    // A shrunk particle already touches the geometry around it, and growing would push it through
     // walls the occlusion mask cannot clip. It still carries all its matter, packed tighter.
     public bool TryPlace(ref SphereParticleSpawn request, Random random)
     {
@@ -73,33 +73,33 @@ public sealed class SphereSpawnSites
     {
         positionX = positionY = positionZ = 0;
         radius = 0f;
-        bool radiusIsUsable = float.IsFinite(requestedRadius) && requestedRadius > 0f;
-        int site = radiusIsUsable ? PickSite(requestedRadius, random) : -1;
+        bool radiusIsValid = float.IsFinite(requestedRadius) && requestedRadius > 0f;
+        int site = radiusIsValid ? PickSite(requestedRadius, random) : -1;
         if (site < 0) return false;
 
         double room = siteRooms[site];
         radius = RadiusWithin(Math.Min(requestedRadius, room));
-        double nudge = Math.Min(room - radius, MaximumNudge);
+        double offsetLimit = Math.Min(room - radius, MaximumSpawnOffset);
         Vec3d center = SitePosition(site, siteScratch);
-        positionX = center.X + Nudge(random, nudge);
-        positionY = center.Y + Nudge(random, nudge);
-        positionZ = center.Z + Nudge(random, nudge);
+        positionX = center.X + SpawnOffset(random, offsetLimit);
+        positionY = center.Y + SpawnOffset(random, offsetLimit);
+        positionZ = center.Z + SpawnOffset(random, offsetLimit);
         return true;
     }
 
-    // A random site among those the puff fits whole, so a batch spreads out; failing that the
-    // roomiest, so the puff is shrunk as little as possible.
+    // A random site among those the particle fits whole, so a batch spreads out; failing that the
+    // one with the most clearance, so the particle is shrunk as little as possible.
     private int PickSite(float requestedRadius, Random random)
     {
         int fullFitCount = 0;
-        int roomiestSite = -1;
+        int siteWithMostClearance = -1;
         for (int site = 0; site < SiteCount; site++)
         {
             if (siteRooms[site] >= requestedRadius) fullFitCount++;
-            if (siteRooms[site] > 0 && (roomiestSite < 0 || siteRooms[site] > siteRooms[roomiestSite])) roomiestSite = site;
+            if (siteRooms[site] > 0 && (siteWithMostClearance < 0 || siteRooms[site] > siteRooms[siteWithMostClearance])) siteWithMostClearance = site;
         }
 
-        if (fullFitCount == 0) return roomiestSite;
+        if (fullFitCount == 0) return siteWithMostClearance;
 
         int remaining = random.Next(fullFitCount);
         for (int site = 0; site < SiteCount; site++)
@@ -108,7 +108,7 @@ public sealed class SphereSpawnSites
             if (remaining-- == 0) return site;
         }
 
-        return roomiestSite;
+        return siteWithMostClearance;
     }
 
     private double RoomAt(Vec3d site)
@@ -141,5 +141,5 @@ public sealed class SphereSpawnSites
 
     private static double SiteOffset(int index) => (index - CenterSiteOffset) * SiteSpacing;
 
-    private static double Nudge(Random random, double limit) => (random.NextDouble() * 2 - 1) * limit;
+    private static double SpawnOffset(Random random, double limit) => (random.NextDouble() * 2 - 1) * limit;
 }

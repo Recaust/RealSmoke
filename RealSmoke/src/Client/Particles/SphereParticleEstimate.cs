@@ -3,17 +3,17 @@ using System;
 namespace RealSmoke;
 
 /// <summary>
-/// A steady-state estimate of how many puffs the visible parcels keep alive: each parcel holds
-/// puffs per batch × batches per second × mean puff life. Puffs that die early with their parcel
+/// A steady-state estimate of how many particles the visible parcels keep alive: each parcel holds
+/// particles per batch × batches per second × mean particle life. Particles that die early with their parcel
 /// are not modeled.
 /// </summary>
-public sealed class SphereParticleDemand
+public sealed class SphereParticleEstimate
 {
     private readonly float limitedBatchesPerSecond;
 
     public double LimitedAlive { get; private set; }
 
-    public SphereParticleDemand(float spawnRate, float cycleSeconds)
+    public SphereParticleEstimate(float spawnRate, float cycleSeconds)
     {
         limitedBatchesPerSecond = LimitedBatchesPerSecond(spawnRate, cycleSeconds);
     }
@@ -33,7 +33,7 @@ public sealed class SphereParticleDemand
         return Math.Min(unlimited, 1f / cycleSeconds);
     }
 
-    public void Add(in SpherePuffPlan plan)
+    public void Add(in SphereParticlePlan plan)
     {
         LimitedAlive += plan.Count * limitedBatchesPerSecond * SphereSmokeParticles.MeanLifeLength(plan.LifeLength);
     }

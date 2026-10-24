@@ -7,8 +7,8 @@ namespace RealSmoke.Tests;
 
 public class SmokeCellCacheTest
 {
-    private const int LifetimeSteps = BlockCohortCache<SmokeCell>.VisitIntervalSteps;
-    private const int EvictionDeadlineSteps = BlockCohortCache<SmokeCell>.IdleStepsBeforeEviction + LifetimeSteps;
+    private const int LifetimeSteps = BlockSliceCache<SmokeCell>.VisitIntervalSteps;
+    private const int EvictionDeadlineSteps = BlockSliceCache<SmokeCell>.IdleStepsBeforeEviction + LifetimeSteps;
     private static readonly Cuboidf[] Slab = { new Cuboidf(0, 0, 0, 1, 0.5f, 1) };
     private static readonly SmokeCell OpenDoor =
         new SmokeCell(SmokeCellFaces.SealedBit(BlockFacing.indexEAST), new[] { new Cuboidf(0.875f, 0, 0, 1, 1, 1) }, false);

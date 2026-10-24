@@ -140,7 +140,7 @@ public class SmokeSpatialIndexTest
         HashSet<(uint, uint)> expected = NearbyPairsByBruteForce(store);
         List<(uint, uint)> visited = new List<(uint, uint)>();
 
-        for (long step = 0; step < SmokeSlowWorkSchedule.CohortCount; step++)
+        for (long step = 0; step < SmokeSlowWorkSchedule.SliceCount; step++)
         {
             index.ForEachNearbyPairDueAt(store, PairRadius, step, (first, second) => visited.Add(PairKey(first, second)));
         }
@@ -155,7 +155,7 @@ public class SmokeSpatialIndexTest
         SmokeParcelStore store = GridOfParcelPairs(out SmokeSpatialIndex index);
         int totalPairs = NearbyPairsByBruteForce(store).Count;
 
-        for (long step = 0; step < SmokeSlowWorkSchedule.CohortCount; step++)
+        for (long step = 0; step < SmokeSlowWorkSchedule.SliceCount; step++)
         {
             int visitedThisStep = 0;
             index.ForEachNearbyPairDueAt(store, PairRadius, step, (_, _) => visitedThisStep++);
@@ -226,7 +226,7 @@ public class SmokeSpatialIndexTest
     {
         List<(SmokeParcelHandle, SmokeParcelHandle)> visits = new List<(SmokeParcelHandle, SmokeParcelHandle)>();
         index.Rebuild(store);
-        for (long step = 0; step < SmokeSlowWorkSchedule.CohortCount; step++)
+        for (long step = 0; step < SmokeSlowWorkSchedule.SliceCount; step++)
         {
             index.ForEachNearbyPairDueAt(store, 1.0, step, (first, second) => visits.Add((first, second)));
         }

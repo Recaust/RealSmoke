@@ -11,7 +11,7 @@ layout (location = 5) in vec4 scaleSeedAndContent;	// Per instance: x = diameter
 layout (location = 6) in vec4 spinAxisAndAngle;		// Per instance: xyz = tumble axis, w = tumble angle
 layout (location = 7) in vec4 rgbaLightIn;			// Per instance
 layout (location = 8) in vec4 rgbaBlockIn;			// Per instance
-layout (location = 9) in vec4 rgbaHighlightIn;		// Per instance: rgb = pale tar and steam color, a = its share of the puff
+layout (location = 9) in vec4 rgbaHighlightIn;		// Per instance: rgb = pale tar and steam color, a = its share of the particle
 
 uniform vec4 rgbaFogIn;
 uniform vec3 rgbaAmbientIn;
@@ -20,12 +20,12 @@ uniform float fogDensityIn;
 uniform mat4 projectionMatrix;
 uniform mat4 modelViewMatrix;
 uniform vec3 renderOriginInBlock;
-// Measured in puff radii from the puff's center; set from SphereParticleImmersion, which explains
+// Measured in particle radii from the particle's center; set from SphereParticleImmersion, which explains
 // the span and measures the smoke the fade removes so SmokeImmersionRenderer can draw it instead.
 uniform float invisibleWithinRadii;
 uniform float fullyVisibleBeyondRadii;
-// Blocks from the eye beyond which the smoke SmokeImmersionRenderer draws around it hides a puff.
-uniform float puffsHiddenBeyondBlocks;
+// Blocks from the eye beyond which the smoke SmokeImmersionRenderer draws around it hides a particle.
+uniform float particlesHiddenBeyondBlocks;
 
 out vec4 color;
 flat out vec4 highlightColor;
@@ -33,13 +33,13 @@ out vec4 rgbaFog;
 out float fogAmount;
 out float noiseSeed;
 flat out float contentLayer;
-out vec3 puffSurface;
-out vec3 puffRay;
-out vec3 puffPointInWorld;
-out vec3 puffPointInView;
-flat out vec4 puffCenterAndRadiusInView;
-flat out vec3 puffCellOrigin;
-flat out vec3 worldUpInPuff;
+out vec3 particleSurface;
+out vec3 particleRay;
+out vec3 particlePointInWorld;
+out vec3 particlePointInView;
+flat out vec4 particleCenterAndRadiusInView;
+flat out vec3 particleCellOrigin;
+flat out vec3 worldUpInParticle;
 flat out int occlusionMask;
 flat out float cameraProximityFade;
 
@@ -48,20 +48,20 @@ flat out float cameraProximityFade;
 #include fogandlight.vsh
 #include vertexwarp.vsh
 
-// The instanced flag buffer is sized from the puff mesh's vertex count, not from the instance
-// count, so a puff can read a flag word that was never written for it. Wind warping moves the
+// The instanced flag buffer is sized from the particle mesh's vertex count, not from the instance
+// count, so a particle can read a flag word that was never written for it. Wind warping moves the
 // geometry and glow feeds the OIT glow buffer; smoke wants neither, so those bits are cleared
-// before anything reads them and a stale word can no longer tear a puff across the world.
+// before anything reads them and a stale word can no longer tear a particle across the world.
 const int FlagBitsSmokeMustNotRead = WindBitsMask | GlowLevelBitMask;
 
-// A puff whose radius somehow reached zero would divide the camera distance into infinity, so the
+// A particle whose radius somehow reached zero would divide the camera distance into infinity, so the
 // ratio is measured against a radius that can always be divided by.
 const float SmallestDivisibleRadius = 0.0001;
 
-// Puffs thin out over the last stretch before the immersion smoke hides them, so none pops.
+// Particles thin out over the last stretch before the immersion smoke hides them, so none pops.
 const float HiddenFadeStartsAtShare = 0.7;
 
-// Far enough behind the near plane that every vertex of a puff drawing nothing is clipped away.
+// Far enough behind the near plane that every vertex of a particle drawing nothing is clipped away.
 const float BehindNearPlane = -2.0;
 
 // Instance positions are relative to the player, not to the camera: CameraMatrixOrigin puts the
@@ -75,7 +75,7 @@ vec3 cameraPosition()
 	return -worldFromView * modelViewMatrix[3].xyz;
 }
 
-// The mesh is a unit sphere, so the puff carries no orientation of its own. The basis exists only
+// The mesh is a unit sphere, so the particle carries no orientation of its own. The basis exists only
 // to give the noise field something to tumble with; a helper that is never parallel to the axis
 // keeps the cross products well conditioned when the axis happens to point straight up.
 mat3 tumbleBasis(vec3 axis, float angle)
@@ -92,40 +92,40 @@ mat3 tumbleBasis(vec3 axis, float angle)
 	return frame * spin;
 }
 
-void drawPuffSurface(int puffFlags, vec3 camera)
+void drawParticleSurface(int particleFlags, vec3 camera)
 {
 	mat3 tumble = tumbleBasis(spinAxisAndAngle.xyz, spinAxisAndAngle.w);
 	vec4 worldPos = vec4(tumble * (vertexPosition * scaleSeedAndContent.x) + particlePosition, 1.0);
 
-	worldPos = applyVertexWarping(puffFlags, worldPos);
+	worldPos = applyVertexWarping(particleFlags, worldPos);
 	worldPos = applyGlobalWarping(worldPos);
 
-	// Both the ray and the surface point are carried in the puff's own frame, where the sphere is
+	// Both the ray and the surface point are carried in the particle's own frame, where the sphere is
 	// the unit sphere and the noise field is fixed.
-	puffSurface = normalize(vertexPosition);
-	worldUpInPuff = transpose(tumble) * vec3(0.0, 1.0, 0.0);
-	puffRay = transpose(tumble) * normalize(worldPos.xyz - camera);
-	puffPointInWorld = worldPos.xyz;
+	particleSurface = normalize(vertexPosition);
+	worldUpInParticle = transpose(tumble) * vec3(0.0, 1.0, 0.0);
+	particleRay = transpose(tumble) * normalize(worldPos.xyz - camera);
+	particlePointInWorld = worldPos.xyz;
 
 	vec4 cameraPos = modelViewMatrix * worldPos;
-	puffPointInView = cameraPos.xyz;
+	particlePointInView = cameraPos.xyz;
 	gl_Position = projectionMatrix * cameraPos;
 
-	vec4 light = baseColor * applyLight(rgbaAmbientIn, rgbaLightIn, puffFlags, cameraPos);
+	vec4 light = baseColor * applyLight(rgbaAmbientIn, rgbaLightIn, particleFlags, cameraPos);
 	color = light * rgbaBlockIn;
 	highlightColor = vec4(light.rgb * rgbaHighlightIn.rgb, rgbaHighlightIn.a);
 	calcShadowMapCoords(modelViewMatrix, worldPos);
 }
 
-// A puff the eye is inside is left to the world fog SphereParticleSystem applies. Clipping it away
+// A particle the eye is inside is left to the world fog SphereParticleSystem applies. Clipping it away
 // costs a vertex; leaving it to be discarded costs a screen full of fragments.
 void drawNothing()
 {
-	puffSurface = vec3(0.0);
-	worldUpInPuff = vec3(0.0, 1.0, 0.0);
-	puffRay = vec3(0.0);
-	puffPointInWorld = vec3(0.0);
-	puffPointInView = vec3(0.0);
+	particleSurface = vec3(0.0);
+	worldUpInParticle = vec3(0.0, 1.0, 0.0);
+	particleRay = vec3(0.0);
+	particlePointInWorld = vec3(0.0);
+	particlePointInView = vec3(0.0);
 	color = vec4(0.0);
 	highlightColor = vec4(0.0);
 
@@ -137,27 +137,27 @@ void main()
 	noiseSeed = scaleSeedAndContent.y;
 	contentLayer = scaleSeedAndContent.w;
 
-	int puffFlags = renderFlags & ~FlagBitsSmokeMustNotRead;
+	int particleFlags = renderFlags & ~FlagBitsSmokeMustNotRead;
 
-	// Every vertex of an instance shares the center and the radius, so how the puff is drawn is
+	// Every vertex of an instance shares the center and the radius, so how the particle is drawn is
 	// settled once for the whole instance rather than interpolated across it.
-	float puffRadius = max(scaleSeedAndContent.x * 0.5, SmallestDivisibleRadius);
-	puffCenterAndRadiusInView = vec4((modelViewMatrix * vec4(particlePosition, 1.0)).xyz, puffRadius);
+	float particleRadius = max(scaleSeedAndContent.x * 0.5, SmallestDivisibleRadius);
+	particleCenterAndRadiusInView = vec4((modelViewMatrix * vec4(particlePosition, 1.0)).xyz, particleRadius);
 
 	occlusionMask = int(scaleSeedAndContent.z);
-	puffCellOrigin = floor(particlePosition + renderOriginInBlock);
+	particleCellOrigin = floor(particlePosition + renderOriginInBlock);
 
 	vec3 camera = cameraPosition();
 	float cameraDistance = length(particlePosition - camera);
-	float nearestSurfaceDistance = max(cameraDistance - puffRadius, 0.0);
-	float hiddenByImmersion = smoothstep(puffsHiddenBeyondBlocks * HiddenFadeStartsAtShare,
-		puffsHiddenBeyondBlocks, nearestSurfaceDistance);
+	float nearestSurfaceDistance = max(cameraDistance - particleRadius, 0.0);
+	float hiddenByImmersion = smoothstep(particlesHiddenBeyondBlocks * HiddenFadeStartsAtShare,
+		particlesHiddenBeyondBlocks, nearestSurfaceDistance);
 
-	cameraProximityFade = smoothstep(invisibleWithinRadii, fullyVisibleBeyondRadii, cameraDistance / puffRadius)
+	cameraProximityFade = smoothstep(invisibleWithinRadii, fullyVisibleBeyondRadii, cameraDistance / particleRadius)
 		* (1.0 - hiddenByImmersion);
 	if (cameraProximityFade > 0.0)
 	{
-		drawPuffSurface(puffFlags, camera);
+		drawParticleSurface(particleFlags, camera);
 	}
 	else
 	{

@@ -24,7 +24,6 @@ public sealed class SmokePassageColumns
     private const int AxisCount = 3;
     private const int PastLowU = 1, PastHighU = 2, PastLowV = 4, PastHighV = 8;
     private const int ShapeFaceByte = ColumnCount, ShapeClosedSidesByte = ColumnCount + 1, ShapeLength = ColumnCount + 2;
-    // ponytail: cleared outright when full; an LRU if builds with many distinct chiseled shapes thrash it.
     private const int MaximumSharedShapes = 4096;
     // A column's center this many columns from an obstruction lies at least a clearance from its edge.
     private static readonly int DetourMarginColumns =

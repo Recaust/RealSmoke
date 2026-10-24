@@ -13,7 +13,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
     public const string ModId = "realsmoke";
     private const string HarmonyId = ModId;
     private const string ParcelReplicationChannelName = "realsmokeparcels";
-    private const int ConfigPollCadenceMilliseconds = 1000;
+    private const int ConfigPollIntervalMilliseconds = 1000;
     private const int MinimumCommandRadius = 1;
     private const int MaximumCommandRadius = RealSmokeConfig.MaximumSmokeDistance;
     private const int DefaultDebugRadius = 32;
@@ -79,7 +79,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         debugRenderer = new SmokeParcelDebugRenderer(api, debugState);
         api.Event.RegisterRenderer(debugRenderer, EnumRenderStage.Opaque, "realsmoke-parcel-debug");
         api.Event.RegisterGameTickListener(particleSpawner.OnTick, SmokeParcelParticleSpawner.SliceMilliseconds);
-        api.Event.RegisterGameTickListener(_ => ClientConfigManager.PollClientConfig(api), ConfigPollCadenceMilliseconds);
+        api.Event.RegisterGameTickListener(_ => ClientConfigManager.PollClientConfig(api), ConfigPollIntervalMilliseconds);
     }
 
     public override void StartServerSide(ICoreServerAPI api)
@@ -97,7 +97,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         {
             ConfigManager.PollModConfig(api);
             PublishConfigIfChanged();
-        }, ConfigPollCadenceMilliseconds);
+        }, ConfigPollIntervalMilliseconds);
 
         RegisterCommands(api);
     }

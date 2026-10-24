@@ -20,7 +20,7 @@ public class EmitterTickScheduleTest
             schedule.Add(_ => runCounts[capturedIndex]++);
         }
 
-        for (int slice = 0; slice < EmitterTickSchedule.CohortCount; slice++) schedule.Advance(SliceSeconds);
+        for (int slice = 0; slice < EmitterTickSchedule.SliceCount; slice++) schedule.Advance(SliceSeconds);
 
         Assert.All(runCounts, runCount => Assert.Equal(1, runCount));
     }
@@ -33,7 +33,7 @@ public class EmitterTickScheduleTest
         AddDistinctTicks(schedule, UnevenTickCount, () => runsThisSlice++);
 
         List<int> runsPerSlice = new List<int>();
-        for (int slice = 0; slice < EmitterTickSchedule.CohortCount; slice++)
+        for (int slice = 0; slice < EmitterTickSchedule.SliceCount; slice++)
         {
             runsThisSlice = 0;
             schedule.Advance(SliceSeconds);
@@ -44,21 +44,21 @@ public class EmitterTickScheduleTest
     }
 
     [Fact]
-    public void A_tick_receives_the_time_since_its_cohort_last_ran()
+    public void A_tick_receives_the_time_since_its_slice_last_ran()
     {
         EmitterTickSchedule schedule = new EmitterTickSchedule();
         List<float> elapsedTimes = new List<float>();
         schedule.Add(elapsedTimes.Add);
 
-        for (int slice = 0; slice < EmitterTickSchedule.CohortCount * 3; slice++) schedule.Advance(SliceSeconds);
+        for (int slice = 0; slice < EmitterTickSchedule.SliceCount * 3; slice++) schedule.Advance(SliceSeconds);
 
         Assert.Equal(3, elapsedTimes.Count);
         Assert.All(elapsedTimes.Skip(1),
-            elapsed => Assert.Equal(SliceSeconds * EmitterTickSchedule.CohortCount, elapsed, 3));
+            elapsed => Assert.Equal(SliceSeconds * EmitterTickSchedule.SliceCount, elapsed, 3));
     }
 
     [Fact]
-    public void A_tick_removed_while_its_cohort_runs_does_not_disturb_the_others()
+    public void A_tick_removed_while_its_slice_runs_does_not_disturb_the_others()
     {
         EmitterTickSchedule schedule = new EmitterTickSchedule();
         int survivorRuns = 0;
@@ -69,14 +69,14 @@ public class EmitterTickScheduleTest
             removedRuns++;
             schedule.Remove(removed);
         };
-        AddDistinctTicks(schedule, EmitterTickSchedule.CohortCount, () => survivorRuns++);
+        AddDistinctTicks(schedule, EmitterTickSchedule.SliceCount, () => survivorRuns++);
         schedule.Add(removed);
         AddDistinctTicks(schedule, 1, () => survivorRuns++);
 
-        for (int slice = 0; slice < EmitterTickSchedule.CohortCount * 2; slice++) schedule.Advance(SliceSeconds);
+        for (int slice = 0; slice < EmitterTickSchedule.SliceCount * 2; slice++) schedule.Advance(SliceSeconds);
 
         Assert.Equal(1, removedRuns);
-        Assert.Equal((EmitterTickSchedule.CohortCount + 1) * 2, survivorRuns);
+        Assert.Equal((EmitterTickSchedule.SliceCount + 1) * 2, survivorRuns);
     }
 
     [Fact]
@@ -94,10 +94,10 @@ public class EmitterTickScheduleTest
         EmitterTickSchedule schedule = new EmitterTickSchedule();
         int runCount = 0;
         AddDistinctTicks(schedule, UnevenTickCount, () => runCount++);
-        for (int slice = 0; slice < EmitterTickSchedule.CohortCount; slice++) schedule.Advance(SliceSeconds);
+        for (int slice = 0; slice < EmitterTickSchedule.SliceCount; slice++) schedule.Advance(SliceSeconds);
 
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        for (int slice = 0; slice < EmitterTickSchedule.CohortCount; slice++) schedule.Advance(SliceSeconds);
+        for (int slice = 0; slice < EmitterTickSchedule.SliceCount; slice++) schedule.Advance(SliceSeconds);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
         Assert.Equal(0, allocated);

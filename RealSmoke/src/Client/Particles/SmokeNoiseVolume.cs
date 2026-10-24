@@ -10,7 +10,7 @@ public enum SmokeNoiseLayer : byte
     Steam = 2
 }
 
-// The gradient noise particlessphere.fsh shapes every puff with, baked once into a tiling texture so
+// The gradient noise particlessphere.fsh shapes every particle with, baked once into a tiling texture so
 // that a pixel pays one filtered read per octave instead of hashing eight lattice corners. Each
 // smoke content reads its own channel of the same texel.
 public static class SmokeNoiseVolume

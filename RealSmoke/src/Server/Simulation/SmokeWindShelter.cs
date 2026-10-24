@@ -9,15 +9,15 @@ namespace RealSmoke.Smoke.Simulation;
 /// </summary>
 public static class SmokeWindShelter
 {
-    private const float ImmunitySeconds = 3;
+    private const float ShelterSeconds = 3;
 
-    public static byte NextImmuneSteps(byte immuneSteps, byte stepsSincePinned, bool isEscaping, float stepSeconds)
+    public static byte NextShelteredSteps(byte shelteredSteps, byte stepsSincePinned, bool isEscaping, float stepSeconds)
     {
-        if (immuneSteps > 1) return (byte)(immuneSteps - 1);
+        if (shelteredSteps > 1) return (byte)(shelteredSteps - 1);
         if (!isEscaping || !SmokeParcelStagnation.IsPinned(stepsSincePinned, stepSeconds)) return 0;
 
-        return (byte)Math.Min(byte.MaxValue, Math.Ceiling(ImmunitySeconds / stepSeconds));
+        return (byte)Math.Min(byte.MaxValue, Math.Ceiling(ShelterSeconds / stepSeconds));
     }
 
-    public static bool IsImmune(byte immuneSteps) => immuneSteps > 0;
+    public static bool IsSheltered(byte shelteredSteps) => shelteredSteps > 0;
 }

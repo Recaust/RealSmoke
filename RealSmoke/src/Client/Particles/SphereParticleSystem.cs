@@ -55,7 +55,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     public const string ShaderName = "particlessphere";
     public const string AssetDomain = ModSystem.ModId;
 
-    private const int PuffSubdivisions = 0;
+    private const int ParticleSubdivisions = 0;
     private const int UpdateBufferCount = 5;
     private const int SimulationSleepMilliseconds = 10;
     private const float SimulationTickTime = 1f / 64f;
@@ -77,7 +77,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private readonly Vec3f renderOriginInBlock = new Vec3f();
     private readonly Vec3f immersionCameraPosition = new Vec3f();
     private readonly SmokeImmersionFog immersionFog = new SmokeImmersionFog();
-    private readonly SphereParticleImmersion.FadedPuffs fadedPuffs = new SphereParticleImmersion.FadedPuffs();
+    private readonly SphereParticleImmersion.FadedParticles fadedParticles = new SphereParticleImmersion.FadedParticles();
     private SmokeImmersionRenderer immersionRenderer;
 
     private MeshData[] updateBuffers;
@@ -131,7 +131,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
         BuildMeshes();
         noiseTexture = new SmokeNoiseTexture();
-        immersionRenderer = new SmokeImmersionRenderer(api, fadedPuffs, noiseTexture);
+        immersionRenderer = new SmokeImmersionRenderer(api, fadedParticles, noiseTexture);
         Wisps = new SmokeWispRenderer(api, noiseTexture);
 
         api.Event.ReloadShader += LoadShader;
@@ -154,7 +154,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         return true;
     }
 
-    // One step per frame would play puffs in slow motion whenever frames are slower than ticks.
+    // One step per frame would play particles in slow motion whenever frames are slower than ticks.
     public static int ConsumeDueSteps(ref float accumulatedSeconds, float tickSeconds, int readyStepCount)
     {
         if (!(tickSeconds > 0) || !float.IsFinite(accumulatedSeconds)) return 0;
@@ -164,8 +164,8 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         return dueCount;
     }
 
-    public bool HasQueueRoomFor(int puffCount) =>
-        SphereParticleBudget.HasQueueRoomFor(pendingSpawns.Count, puffCount, MaximumQueuedSpawns);
+    public bool HasQueueRoomFor(int particleCount) =>
+        SphereParticleBudget.HasQueueRoomFor(pendingSpawns.Count, particleCount, MaximumQueuedSpawns);
 
     public void PublishParcels(IReadOnlyList<SmokeParcelReplica> replicas) => parcelSnapshots.Publish(replicas);
 
@@ -247,8 +247,8 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         // blend mode sets it for all of them at once, which collapses the whole stack back to
         // one alpha-blended layer, so the blend state here is the engine's to own, not ours.
         // The transparent pass leaves depth state to whoever draws in it: the engine only restores
-        // it after the whole OIT stage has run. Testing has to be on or a puff draws straight
-        // through the wall behind it, and writing has to be off or the puff writes its own depth
+        // it after the whole OIT stage has run. Testing has to be on or a particle draws straight
+        // through the wall behind it, and writing has to be off or the particle writes its own depth
         // into the very texture the soft edge samples, reads it back as the scene behind itself,
         // and fades itself to nothing.
         capi.Render.GLEnableDepthTest();
@@ -272,11 +272,11 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
         sphereShader.Uniform("softDepthRange", SoftDepthRangeBlocks);
         sphereShader.Uniform("invisibleWithinRadii", SphereParticleImmersion.InvisibleWithinRadii);
         sphereShader.Uniform("fullyVisibleBeyondRadii", SphereParticleImmersion.FullyVisibleBeyondRadii);
-        sphereShader.Uniform("puffsHiddenBeyondBlocks",
-            Math.Min(SmokeImmersionFog.PuffsHiddenBeyondBlocks(immersionFog.Level), NeverHiddenBlocks));
+        sphereShader.Uniform("particlesHiddenBeyondBlocks",
+            Math.Min(SmokeImmersionFog.ParticlesHiddenBeyondBlocks(immersionFog.Level), NeverHiddenBlocks));
         // Instance positions are measured from the camera, which sits at no particular place inside
         // its block, so the shader cannot find a block boundary by rounding one. Every instance
-        // shares the same origin, so the fraction it lost travels as a uniform rather than per puff.
+        // shares the same origin, so the fraction it lost travels as a uniform rather than per particle.
         renderOriginInBlock.Set(
             SphereParticleOcclusion.OffsetWithinBlock(cameraPos.X),
             SphereParticleOcclusion.OffsetWithinBlock(cameraPos.Y),
@@ -304,7 +304,7 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     private void MeasureSmokeAtEye(float dt)
     {
         float thicknessAtEye = SphereParticleImmersion.Measure(drawnInstanceFloats, drawnInstanceBytes, quantityDrawn,
-            SphereParticleImmersion.CameraPosition(capi.Render.CameraMatrixOriginf, immersionCameraPosition), fadedPuffs);
+            SphereParticleImmersion.CameraPosition(capi.Render.CameraMatrixOriginf, immersionCameraPosition), fadedParticles);
 
         immersionFog.Advance(thicknessAtEye, dt);
     }
@@ -338,9 +338,9 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
     {
         int maximumPoolSize = SphereParticleBudget.DefaultMaximumPoolSize;
 
-        MeshData puff = SphereParticleMesh.BuildPuff(PuffSubdivisions);
-        SphereParticleMesh.AttachInstanceBuffers(puff, maximumPoolSize);
-        sphereModel = capi.Render.UploadMesh(puff);
+        MeshData particle = SphereParticleMesh.BuildParticle(ParticleSubdivisions);
+        SphereParticleMesh.AttachInstanceBuffers(particle, maximumPoolSize);
+        sphereModel = capi.Render.UploadMesh(particle);
 
         updateBuffers = new MeshData[UpdateBufferCount];
         bufferCameraPositions = new Vec3d[UpdateBufferCount];

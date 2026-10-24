@@ -12,9 +12,9 @@ public static class SphereParticleMotion
     public const byte TurnOffAlpha = 3;
     public const byte MinimumDrawnAlpha = TurnOnAlpha;
 
-    // Cuboidd's push-out refuses to act on a box already overlapping a block, so a puff whose box
+    // Cuboidd's push-out refuses to act on a box already overlapping a block, so a particle whose box
     // ever reaches into terrain passes through it unimpeded for the rest of its life. This stands in
-    // for the center alone; the puff's volume is clipped against neighboring blocks in the shader.
+    // for the center alone; the particle's volume is clipped against neighboring blocks in the shader.
     public const float CollisionSize = 0.02f;
 
     private const float IdleRollSpeed = 0.05f;
@@ -25,7 +25,7 @@ public static class SphereParticleMotion
     internal const float RoundingOffset = 0.5f;
 
     // The golden ratio's fractional part is the classic low-discrepancy step: successive spawns
-    // land as far from each other in the noise field as a sequence can put them, so a puff of
+    // land as far from each other in the noise field as a sequence can put them, so a particle of
     // spheres released together never wears one repeated pattern.
     private const double NoiseSeedStep = 0.6180339887498949;
 
@@ -38,7 +38,7 @@ public static class SphereParticleMotion
     }
 
     // Beer's law, 1 - exp(-depth), with exp truncated to its first three Taylor terms: within a few
-    // percent of it, and cheap enough to run for every live puff on every tick.
+    // percent of it, and cheap enough to run for every live particle on every tick.
     public static float OpacityAt(float opticalDepth, float ageFraction)
     {
         float depth = NonNegativeFinite(opticalDepth);
@@ -46,10 +46,10 @@ public static class SphereParticleMotion
             ? 1f
             : 1f - 1f / (1f + depth + depth * depth / 2f);
 
-        return Math.Clamp(MaximumOpacity * saturation * Envelope(ageFraction), 0f, MaximumOpacity);
+        return Math.Clamp(MaximumOpacity * saturation * LifetimeFade(ageFraction), 0f, MaximumOpacity);
     }
 
-    // A puff appears at the turn-on alpha and stays drawn until it falls below the lower threshold.
+    // A particle appears at the turn-on alpha and stays drawn until it falls below the lower threshold.
     // The band, rather than a single cutoff, keeps alpha hovering at the edge from toggling on and off.
     public static bool ShouldDraw(bool wasDrawn, float opacity)
     {
@@ -74,11 +74,11 @@ public static class SphereParticleMotion
         return Math.Clamp(grown, SmallestVisibleRadius, MaximumRadius);
     }
 
-    // The matter in a puff is fixed, so the depth through it scales with the inverse of its
+    // The matter in a particle is fixed, so the depth through it scales with the inverse of its
     // cross-section: spread over twice the width, it is a quarter as dense to look through.
     public static float ConservedDepth(float depth, float fromRadius, float toRadius)
     {
-        float radiusRatio = UsableRadius(fromRadius) / UsableRadius(toRadius);
+        float radiusRatio = ClampedRadius(fromRadius) / ClampedRadius(toRadius);
         return Math.Min(NonNegativeFinite(depth) * radiusRatio * radiusRatio, MaximumOpticalDepth);
     }
 
@@ -88,7 +88,7 @@ public static class SphereParticleMotion
             startRadius, radius);
     }
 
-    // A rational decay rather than an exponential, because it runs per puff per tick; over a puff's
+    // A rational decay rather than an exponential, because it runs per particle per tick; over a particle's
     // few seconds the two are indistinguishable on screen.
     public static float SteamRemaining(float secondsAlive, float evaporationSeconds)
     {
@@ -99,7 +99,7 @@ public static class SphereParticleMotion
     }
 
     // Soot absorbs and reads dark; tar and steam scatter and read pale. This is how much of the
-    // puff's depth is the pale kind, which the shader lays into its wispy regions.
+    // particle's depth is the pale kind, which the shader lays into its wispy regions.
     public static float PaleShare(float persistentDepth, float tarShare, float remainingSteamDepth)
     {
         float persistent = NonNegativeFinite(persistentDepth);
@@ -137,7 +137,7 @@ public static class SphereParticleMotion
         return Math.Min((1f - Math.Clamp(ageFraction, 0f, 1f)) / FadeOutShare, 1f);
     }
 
-    private static float Envelope(float ageFraction)
+    private static float LifetimeFade(float ageFraction)
     {
         if (!float.IsFinite(ageFraction)) return 0f;
 
@@ -145,7 +145,7 @@ public static class SphereParticleMotion
         return Math.Min(age / FadeInShare, FadeOutRemaining(age));
     }
 
-    private static float UsableRadius(float radius)
+    private static float ClampedRadius(float radius)
     {
         return float.IsFinite(radius) ? Math.Clamp(radius, SmallestVisibleRadius, MaximumRadius) : SmallestVisibleRadius;
     }
