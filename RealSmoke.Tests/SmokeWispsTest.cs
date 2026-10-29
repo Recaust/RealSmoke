@@ -66,7 +66,7 @@ public class SmokeWispsTest
     {
         foreach ((float x, float z) in new[] { (0f, 0f), (1f, 0f), (0.5f, 0.1f), (0.2f, 0.9f), (1f, 1f) })
         {
-            (float rotatedX, float rotatedZ) = SmokeWisps.RotateToFacing(x, z, facing);
+            (float rotatedX, float rotatedZ) = BlockVariantPoints.RotateToFacing(x, z, facing);
 
             Assert.InRange(rotatedX, 0f, 1f);
             Assert.InRange(rotatedZ, 0f, 1f);
@@ -80,7 +80,7 @@ public class SmokeWispsTest
 
         foreach (string facing in new[] { "north", "east", "south", "west" })
         {
-            mouths.Add(SmokeWisps.RotateToFacing(0.5f, 0.1f, facing));
+            mouths.Add(BlockVariantPoints.RotateToFacing(0.5f, 0.1f, facing));
         }
 
         Assert.Equal(4, mouths.Count);
@@ -93,7 +93,7 @@ public class SmokeWispsTest
     [InlineData("sideways")]
     public void An_unrotatable_facing_leaves_the_origin_where_it_was(string facing)
     {
-        Assert.Equal((0.2f, 0.7f), SmokeWisps.RotateToFacing(0.2f, 0.7f, facing));
+        Assert.Equal((0.2f, 0.7f), BlockVariantPoints.RotateToFacing(0.2f, 0.7f, facing));
     }
 
     [Theory]
@@ -108,7 +108,7 @@ public class SmokeWispsTest
         foreach ((float x, float z) in new[] { (0.1f, 0.2f), (0.9f, 0.4f), (0.5f, 0.66f) })
         {
             Vec4f expected = engineRotation.TransformVector(new Vec4f(x, 0.3f, z, 1f));
-            (float rotatedX, float rotatedZ) = SmokeWisps.RotateQuarterTurns(x, z, quarterTurns);
+            (float rotatedX, float rotatedZ) = BlockVariantPoints.RotateQuarterTurns(x, z, quarterTurns);
 
             Assert.Equal(expected.X, rotatedX, Tolerance);
             Assert.Equal(expected.Z, rotatedZ, Tolerance);
@@ -122,7 +122,7 @@ public class SmokeWispsTest
     [InlineData("east", 3)]
     public void A_facing_turns_an_origin_as_far_as_the_blocktype_turns_its_model(string facing, int quarterTurns)
     {
-        Assert.Equal(SmokeWisps.RotateQuarterTurns(0.2f, 0.7f, quarterTurns), SmokeWisps.RotateToFacing(0.2f, 0.7f, facing));
+        Assert.Equal(BlockVariantPoints.RotateQuarterTurns(0.2f, 0.7f, quarterTurns), BlockVariantPoints.RotateToFacing(0.2f, 0.7f, facing));
     }
 
     [Theory]
@@ -142,11 +142,11 @@ public class SmokeWispsTest
     {
         (string, int)[] candidates = [("*-crude-*-up", 1), ("*-crude-*", 2), ("*-up", 3)];
 
-        Assert.Equal(1, SmokeWisps.FirstMatch(candidates, "torch-crude-lit-up", 0));
-        Assert.Equal(2, SmokeWisps.FirstMatch(candidates, "torch-crude-lit-north", 0));
-        Assert.Equal(3, SmokeWisps.FirstMatch(candidates, "torch-basic-lit-up", 0));
-        Assert.Equal(0, SmokeWisps.FirstMatch(candidates, "torch-basic-lit-north", 0));
-        Assert.Equal(0, SmokeWisps.FirstMatch(candidates, null, 0));
+        Assert.Equal(1, BlockVariantPoints.FirstMatch(candidates, "torch-crude-lit-up", 0));
+        Assert.Equal(2, BlockVariantPoints.FirstMatch(candidates, "torch-crude-lit-north", 0));
+        Assert.Equal(3, BlockVariantPoints.FirstMatch(candidates, "torch-basic-lit-up", 0));
+        Assert.Equal(0, BlockVariantPoints.FirstMatch(candidates, "torch-basic-lit-north", 0));
+        Assert.Equal(0, BlockVariantPoints.FirstMatch(candidates, null, 0));
     }
 
     [Fact]

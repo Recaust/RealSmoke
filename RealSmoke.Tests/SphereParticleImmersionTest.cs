@@ -4,6 +4,7 @@ using RealSmoke;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SphereParticleImmersionTest
 {
     private const float Tolerance = 0.001f;

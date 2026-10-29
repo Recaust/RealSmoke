@@ -88,20 +88,17 @@ public sealed class SmokeController : IDisposable
         return parcelAuthority.TrySplit(source, amount, destination, destinationVelocity, out _);
     }
 
-    public bool TryTransferIntoNearestParcel(
-        Vec3d center,
-        float horizontalRange,
-        float verticalRange,
+    public bool TryTransferIntoNearestParcel<TRegion>(
+        in TRegion region,
         int offeredAmount,
         float temperature,
         SmokeContent content,
         out int transferredAmount,
         out int remainingAmount)
+        where TRegion : struct, ISmokeQueryRegion
     {
         return parcelAuthority.TryTransferIntoNearest(
-            center,
-            horizontalRange,
-            verticalRange,
+            region,
             offeredAmount,
             temperature,
             content,
@@ -109,14 +106,14 @@ public sealed class SmokeController : IDisposable
             out remainingAmount);
     }
 
-    public int GetSmokeAmount(Vec3d center, float horizontalRange, float verticalRange)
+    public int GetSmokeAmount<TRegion>(in TRegion region) where TRegion : struct, ISmokeQueryRegion
     {
-        return parcelAuthority.GetAmount(center, horizontalRange, verticalRange);
+        return parcelAuthority.GetAmount(region);
     }
 
-    public bool SmokeAmountExceeds(Vec3d center, float horizontalRange, float verticalRange, int limit)
+    public bool SmokeAmountExceeds<TRegion>(in TRegion region, int limit) where TRegion : struct, ISmokeQueryRegion
     {
-        return GetSmokeAmount(center, horizontalRange, verticalRange) > limit;
+        return GetSmokeAmount(region) > limit;
     }
 
     public int DespawnAllSmoke() => parcelAuthority.Clear();

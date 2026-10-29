@@ -4,6 +4,7 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SmokeVoxelRegionsTest
 {
     private const float Voxel = 1f / 16;

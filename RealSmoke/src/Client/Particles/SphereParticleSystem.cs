@@ -38,6 +38,7 @@ public struct SphereParticleSpawn
     public float Buoyancy;
     public float Bounciness;
     public float LifeLength;
+    public float SourceLossFadeOutSeconds;
     public byte ColorRed;
     public byte ColorGreen;
     public byte ColorBlue;
@@ -175,9 +176,9 @@ public class SphereParticleSystem : Vintagestory.API.Common.ModSystem, IRenderer
 
     public void CommitParcelRevision() => parcelSnapshots.CommitPublish();
 
-    public SphereSpawnSites MeasureSpawnSites(Vec3d parcelPosition, float largestRadius)
+    public SphereSpawnSites MeasureSpawnSites(Vec3d parcelPosition, float largestRadius, double siteSpacing)
     {
-        spawnSites.Begin(parcelPosition, largestRadius);
+        spawnSites.Begin(parcelPosition, largestRadius, siteSpacing);
         IBlockAccessor blockAccessor = particlePhysics.BlockAccess;
         BlockPos blockPosition = spawnSiteBlockPosition;
         double reach = spawnSites.Reach;

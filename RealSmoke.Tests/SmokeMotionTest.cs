@@ -5,6 +5,7 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SmokeMotionTest
 {
     private const float Tolerance = 0.0001f;
@@ -25,40 +26,53 @@ public class SmokeMotionTest
     }
 
     [Fact]
-    public void Wind_is_added_after_buoyancy_and_drag_to_the_parcel_velocity()
+    public void Still_smoke_in_wind_is_carried_downwind()
     {
         (double x, _, double z) = ApplyForces(
             amount: 10, temperature: 0, environmentTemperature: 0, windX: 2, windZ: -4, velocity: (0, 0, 0));
 
-        Assert.Equal(0.1, x, Tolerance);
-        Assert.Equal(-0.2, z, Tolerance);
+        Assert.True(x > 0);
+        Assert.True(z < 0);
     }
 
     [Fact]
-    public void Wind_is_added_to_whatever_velocity_collision_correction_left()
+    public void Smoke_riding_the_wind_rises_as_fast_as_smoke_in_still_air()
     {
-        double velocityX = -0.25;
-        double velocityZ = 0;
+        double airSpeedX = 2 * SmokeMotion.AirSpeedPerWindStrength;
+        double airSpeedZ = -4 * SmokeMotion.AirSpeedPerWindStrength;
 
-        SmokeMotion.ApplyWind(DeltaTime, 2, -4, ref velocityX, ref velocityZ);
+        (_, double stillAirY, _) = ApplyForces(
+            amount: 10, temperature: 100, environmentTemperature: 0, windX: 0, windZ: 0, velocity: (0, 0.5, 0));
+        (_, double ridingY, _) = ApplyForces(
+            amount: 10, temperature: 100, environmentTemperature: 0, windX: 2, windZ: -4,
+            velocity: (airSpeedX, 0.5, airSpeedZ));
 
-        Assert.Equal(-0.15, velocityX, Tolerance);
-        Assert.Equal(-0.2, velocityZ, Tolerance);
+        Assert.Equal(stillAirY, ridingY, Tolerance);
     }
 
     [Fact]
-    public void Invalid_wind_does_not_change_a_finite_velocity()
+    public void Wind_never_carries_smoke_past_the_air_speed_however_long_the_step()
     {
-        double velocityX = 1;
-        double velocityZ = 3;
+        double x = 0, y = 0, z = 0;
 
-        SmokeMotion.ApplyWind(float.NaN, double.NaN, double.PositiveInfinity, ref velocityX, ref velocityZ);
-        Assert.Equal(1, velocityX, Tolerance);
-        Assert.Equal(3, velocityZ, Tolerance);
+        SmokeMotion.ApplyForces(100, 0, 10, SmokeThermodynamics.Energy(0, 10), windX: 2, windZ: 0,
+            CenterdRandom, CenterdRandom, CenterdRandom, isSettling: false, ref x, ref y, ref z);
 
-        SmokeMotion.ApplyWind(DeltaTime, double.NaN, double.PositiveInfinity, ref velocityX, ref velocityZ);
-        Assert.Equal(1, velocityX, Tolerance);
-        Assert.Equal(3, velocityZ, Tolerance);
+        Assert.InRange(x, 0, 2 * SmokeMotion.AirSpeedPerWindStrength + Tolerance);
+    }
+
+    [Fact]
+    public void Invalid_wind_counts_as_still_air()
+    {
+        (double stillX, double stillY, double stillZ) = ApplyForces(
+            amount: 10, temperature: 50, environmentTemperature: 0, windX: 0, windZ: 0, velocity: (1, 0, 3));
+        (double x, double y, double z) = ApplyForces(
+            amount: 10, temperature: 50, environmentTemperature: 0, windX: double.NaN,
+            windZ: double.PositiveInfinity, velocity: (1, 0, 3));
+
+        Assert.Equal(stillX, x, Tolerance);
+        Assert.Equal(stillY, y, Tolerance);
+        Assert.Equal(stillZ, z, Tolerance);
     }
 
     [Fact]
@@ -245,7 +259,7 @@ public class SmokeMotionTest
     {
         double x = 1, y = 0, z = 0;
 
-        SmokeMotion.ApplyNonWindForces(100, 0, 10, SmokeThermodynamics.Energy(0, 10),
+        SmokeMotion.ApplyForces(100, 0, 10, SmokeThermodynamics.Energy(0, 10), windX: 0, windZ: 0,
             CenterdRandom, CenterdRandom, CenterdRandom, isSettling: true, ref x, ref y, ref z);
 
         Assert.True(x >= 0);
@@ -282,10 +296,9 @@ public class SmokeMotionTest
         double random = CenterdRandom, bool isSettling = false)
     {
         (double x, double y, double z) = velocity;
-        SmokeMotion.ApplyNonWindForces(
-            DeltaTime, environmentTemperature, amount, SmokeThermodynamics.Energy(temperature, amount),
+        SmokeMotion.ApplyForces(
+            DeltaTime, environmentTemperature, amount, SmokeThermodynamics.Energy(temperature, amount), windX, windZ,
             random, CenterdRandom, CenterdRandom, isSettling, ref x, ref y, ref z);
-        SmokeMotion.ApplyWind(DeltaTime, windX, windZ, ref x, ref z);
         return (x, y, z);
     }
 }

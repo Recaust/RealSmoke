@@ -71,6 +71,7 @@ public class FacingTowardSourceTest
     }
 }
 
+[Collection(RunsAloneCollection.Name)]
 public class DragTest
 {
     private const double Tolerance = 0.0001;

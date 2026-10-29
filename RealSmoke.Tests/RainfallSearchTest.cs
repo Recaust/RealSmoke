@@ -4,6 +4,7 @@ using RealSmoke.Smoke.Simulation;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class RainfallSearchTest
 {
     private const int RoofHeight = 100;

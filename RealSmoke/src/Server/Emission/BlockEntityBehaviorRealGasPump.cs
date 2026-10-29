@@ -25,6 +25,7 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
     private string[] outputLocations;
     private int outputDistanceFromInput;
     private int amountLimit;
+    private int intakeFaces;
     private float timeSinceOutputCheck = OutputCheckIntervalSeconds - FirstOutputCheckDelaySeconds;
 
     private readonly List<BlockPos> validOutputLocations = new List<BlockPos>();
@@ -65,6 +66,7 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
         amountLimit = config.AmountLimit;
         isWorking = config.IsWorkingFactory?.Invoke(Blockentity);
         inputCenter = GetOffsetPos(Pos, inputLocation, 1).ToVec3d() + BlockCenter;
+        intakeFaces = IntakeFaces(inputLocation, GasUtils.HorizontalFacing(Block));
         endPos = Pos.UpCopy(outputDistanceFromInput - 1);
 
         tickSchedule = modSystem.EmitterTickSchedule;
@@ -110,25 +112,32 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
         {
             BlockPos candidate = GetOffsetPos(endPos, outputLocation, 1);
             if (GasUtils.IsAdjacentSidePorous(_ba, endPos, candidate)
-                && !smokeController.SmokeAmountExceeds(candidate.ToVec3d(), SmokeUtils.NearbyParcelRange,
-                    SmokeUtils.NearbyParcelRange, SmokeParcelLimits.MaximumAmount))
+                && !smokeController.SmokeAmountExceeds(new SmokeQueryCylinder(candidate.ToVec3d() + BlockCenter,
+                    SmokeUtils.NearbyParcelRange, SmokeUtils.NearbyParcelRange), SmokeParcelLimits.MaximumAmount))
             {
                 validOutputLocations.Add(candidate);
             }
         }
     }
     
-    // Read from the block type rather than the block entity, which may not exist yet when smoke first
-    // reads the block.
-    public static bool DrawsFromBelow(BlockEntityBehaviorType[] behaviorTypes)
+    // Smoke routes toward an intake only while the pump can move what arrives there.
+    public int PumpIntakeFaces => CanPump ? intakeFaces : 0;
+
+    private bool CanPump => amountLimit > 0 && validOutputLocations.Count > 0 && isWorking != null && isWorking();
+
+    public static int IntakeFaces(string inputLocation, BlockFacing horizontalFacing)
+    {
+        BlockFacing towardInput = FacingToward(inputLocation, horizontalFacing);
+        return towardInput == null ? SmokeCellFaces.AllFaces : SmokeCellFaces.FaceBit(towardInput.Index);
+    }
+
+    public static bool IsPumpBlock(BlockEntityBehaviorType[] behaviorTypes)
     {
         if (behaviorTypes == null) return false;
 
         foreach (BlockEntityBehaviorType behaviorType in behaviorTypes)
         {
-            if (behaviorType.Name != ClassName) continue;
-
-            return GasPumpJsonConfig.DrawsFromBelowIn(behaviorType.properties);
+            if (behaviorType.Name == ClassName) return true;
         }
 
         return false;
@@ -183,21 +192,22 @@ public class BlockEntityBehaviorRealGasPump : BlockEntityBehavior
 
     private BlockPos GetOffsetPos(BlockPos pos, string direction, int distance)
     {
-        switch (direction.ToLowerInvariant())
-        {
-            case "below": return pos.DownCopy(distance);
-            case "above": return pos.UpCopy(distance);
-            case "within": return pos;
-        }
+        BlockFacing toward = FacingToward(direction, GasUtils.HorizontalFacing(Block));
+        return toward == null ? pos : pos.AddCopy(toward.Normali * distance);
+    }
 
-        BlockFacing facing = GasUtils.HorizontalFacing(Block);
-        switch (direction.ToLowerInvariant())
+    // Null means the pump's own position: "within", an unknown name, or a side on a block with no facing.
+    private static BlockFacing FacingToward(string location, BlockFacing horizontalFacing)
+    {
+        switch (location?.ToLowerInvariant())
         {
-            case "front": return pos.AddCopy(facing.Opposite.Normali * distance);
-            case "back":  return pos.AddCopy(facing.Normali * distance);
-            case "left":  return pos.AddCopy(facing.GetCCW().Normali * distance);
-            case "right": return pos.AddCopy(facing.GetCW().Normali * distance);
-            default:      return pos;
+            case "below": return BlockFacing.DOWN;
+            case "above": return BlockFacing.UP;
+            case "front": return horizontalFacing?.Opposite;
+            case "back": return horizontalFacing;
+            case "left": return horizontalFacing?.GetCCW();
+            case "right": return horizontalFacing?.GetCW();
+            default: return null;
         }
     }
 }

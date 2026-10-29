@@ -4,6 +4,7 @@ using System.Linq;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class EmitterTickScheduleTest
 {
     private const float SliceSeconds = 0.1f;

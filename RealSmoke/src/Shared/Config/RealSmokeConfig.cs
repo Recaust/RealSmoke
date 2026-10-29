@@ -33,4 +33,6 @@ public class RealSmokeConfig
     public bool Asphyxiation { get; set; } = true;
 
     public bool DisableSmallEmitters { get; set; } = false;
+
+    public bool DisableEquippedEmitters { get; set; } = false;
 }

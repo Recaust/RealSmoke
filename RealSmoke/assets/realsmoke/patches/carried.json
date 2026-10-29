@@ -1,0 +1,23 @@
+[
+  {
+    "file": "game:entities/humanoid/player",
+    "op": "addmerge",
+    "path": "/server/behaviors",
+    "value": [{
+      "code": "realsmokecarried"
+    }]
+  },
+  {
+    "file": "game:blocktypes/wood/torch.json",
+    "op": "addmerge",
+    "path": "/attributes/realSmokeCarriedByType",
+    "value": {
+      "*-lit-*": {
+        "smokeProduction": 2,
+        "temperature": 600,
+        "emitFrom": { "x": 8, "y": 15, "z": 8 },
+        "when": ["held", "ground"]
+      }
+    }
+  }
+]

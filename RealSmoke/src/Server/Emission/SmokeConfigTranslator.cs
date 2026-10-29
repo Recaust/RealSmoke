@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using Newtonsoft.Json.Linq;
 using Vintagestory.API.Datastructures;
+using Vintagestory.API.MathTools;
 using Vintagestory.GameContent;
 
 namespace RealSmoke;
@@ -26,6 +27,9 @@ public static class ConfigCache<TCompiledConfig> where TCompiledConfig : class
 
 public class SmokeEmitterJsonConfig
 {
+    private const float VoxelsPerBlock = BlockVoxels.PerBlock;
+    private const string AnyBlockCode = "*";
+
     public int SmokeProduction { get; }
     public string IsSmoking { get; }
     public int? ConstantTemperature { get; }
@@ -35,6 +39,9 @@ public class SmokeEmitterJsonConfig
     public bool CanVentSideways { get; }
     public bool CanVentFront { get; }
     public string ExtinguishFunction { get; }
+    public bool VentAboveCover { get; }
+    public string FacingVariant { get; }
+    private readonly (string Pattern, Vec3f Voxel)[] emitFromByType;
 
     public SmokeEmitterJsonConfig(JsonObject properties)
     {
@@ -47,6 +54,42 @@ public class SmokeEmitterJsonConfig
         MultiVent = properties["multiVent"].AsBool(false);
         CanVentSideways = properties["canVentSideways"].AsBool(true);
         CanVentFront = properties["canVentFront"].AsBool(false);
+        VentAboveCover = properties["ventAboveCover"].AsBool(false);
+        FacingVariant = properties["facingVariant"].AsString(null);
+        emitFromByType = ReadEmitPoints(properties);
+    }
+
+    public Vec3d EmitFromFor(string blockCodePath, string facing)
+    {
+        Vec3f voxel = BlockVariantPoints.FirstMatch(emitFromByType, blockCodePath, null);
+        if (voxel == null) return null;
+
+        (float x, float z) = BlockVariantPoints.RotateToFacing(voxel.X / VoxelsPerBlock, voxel.Z / VoxelsPerBlock, facing);
+        return new Vec3d(x, voxel.Y / VoxelsPerBlock, z);
+    }
+
+    // Kept in the order the patch lists them, so a specific pattern written first wins; a plain emitFrom comes last.
+    private static (string, Vec3f)[] ReadEmitPoints(JsonObject properties)
+    {
+        List<(string, Vec3f)> emitPoints = new List<(string, Vec3f)>();
+        if (properties["emitFromByType"].Token is JObject patterns)
+        {
+            foreach (JProperty pattern in patterns.Properties()) emitPoints.Add((pattern.Name, ReadEmitPoint(pattern.Value)));
+        }
+
+        JToken emitFrom = properties["emitFrom"].Token;
+        if (emitFrom != null) emitPoints.Add((AnyBlockCode, ReadEmitPoint(emitFrom)));
+        return emitPoints.ToArray();
+    }
+
+    private static Vec3f ReadEmitPoint(JToken pointToken)
+    {
+        Vec3f voxel = new Vec3f();
+        if (!CarriedSmokeConfig.TryReadPoint(pointToken, voxel))
+        {
+            throw new InvalidOperationException($"emitFrom needs finite voxel numbers for x, y and z, not {pointToken}");
+        }
+        return voxel;
     }
 }
 
@@ -57,6 +100,8 @@ public class CompiledSmokeConfig
     public bool MultiVent { get; init; }
     public bool CanVentSideways { get; init; }
     public bool CanVentFront { get; init; }
+    public bool VentAboveCover { get; init; }
+    public Vec3d EmitFrom { get; init; }
     public System.Func<object, Func<bool>> IsSmokingFactory { get; init; }
     public System.Func<object, Func<int>> TemperatureFunctionFactory { get; init; }
     public System.Func<object, Action> ExtinguishActionFactory { get; init; }
@@ -76,7 +121,7 @@ public class SmokeEmitterConfigurator
         _config = config;
     }
 
-    public static CompiledSmokeConfig Compile(SmokeEmitterJsonConfig jsonConfig)
+    public static CompiledSmokeConfig Compile(SmokeEmitterJsonConfig jsonConfig, string blockCodePath, string facing)
     {
         SmokeEmitterConfigurator configurator = new SmokeEmitterConfigurator(jsonConfig);
         return new CompiledSmokeConfig
@@ -86,6 +131,8 @@ public class SmokeEmitterConfigurator
             MultiVent = jsonConfig.MultiVent,
             CanVentSideways = jsonConfig.CanVentSideways,
             CanVentFront = jsonConfig.CanVentFront,
+            VentAboveCover = jsonConfig.VentAboveCover,
+            EmitFrom = jsonConfig.EmitFromFor(blockCodePath, facing),
             IsSmokingFactory = configurator.CreateIsSmokingFactory(),
             TemperatureFunctionFactory = configurator.CreateTemperatureFunctionFactory(),
             ExtinguishActionFactory = configurator.CreateExtinguishActionFactory()
@@ -185,7 +232,6 @@ public class GasPumpJsonConfig
     public int OutputDistanceFromInput { get; }
     public int AmountLimit { get; }
     public string IsWorking { get; }
-    public bool DrawsFromBelow => IsBelow(InputLocation);
 
     public GasPumpJsonConfig(JsonObject properties)
     {
@@ -198,17 +244,6 @@ public class GasPumpJsonConfig
         IsWorking = properties["isWorking"].AsString("true");
     }
 
-    // Reads the one key the way JsonObject.AsString would, without building the whole config.
-    public static bool DrawsFromBelowIn(JsonObject properties)
-    {
-        JToken inputLocation = null;
-        bool isConfigured = properties?.Token is JObject configured
-            && configured.TryGetValue(InputLocationKey, StringComparison.OrdinalIgnoreCase, out inputLocation);
-        return IsBelow(isConfigured && inputLocation is JValue { Value: string location } ? location : BelowInputLocation);
-    }
-
-    private static bool IsBelow(string inputLocation) =>
-        string.Equals(inputLocation, BelowInputLocation, StringComparison.OrdinalIgnoreCase);
 }
 
 public class CompiledGasPumpConfig

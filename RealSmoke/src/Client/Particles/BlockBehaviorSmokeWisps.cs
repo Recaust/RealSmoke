@@ -70,7 +70,7 @@ public class BlockBehaviorSmokeWisps : BlockBehavior
         for (int wick = 0; wick < shapes.Length; wick++)
         {
             float[] voxel = wicksInVoxels[wick];
-            (float x, float z) = SmokeWisps.RotateQuarterTurns(voxel[0] / VoxelsPerBlock, voxel[2] / VoxelsPerBlock, quarterTurns);
+            (float x, float z) = BlockVariantPoints.RotateQuarterTurns(voxel[0] / VoxelsPerBlock, voxel[2] / VoxelsPerBlock, quarterTurns);
             shapes[wick] = SmokeWispShape.Create(WispsPerWick, height, WickSpread, x, voxel[1] / VoxelsPerBlock, z);
         }
 

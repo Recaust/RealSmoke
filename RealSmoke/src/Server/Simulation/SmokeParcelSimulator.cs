@@ -8,8 +8,6 @@ namespace RealSmoke.Smoke.Simulation;
 
 public sealed class SmokeParcelSimulator : IDisposable
 {
-    public const double BuoyancyToFlowConversion = 0.16;
-
     private readonly SmokeChunkReads chunkReads;
     private readonly EnvironmentSampler environmentSampler;
     private readonly SmokeFlowField flowField;
@@ -79,7 +77,7 @@ public sealed class SmokeParcelSimulator : IDisposable
         store.UpdateAnchor(denseIndex, physicsStepIndex);
         store.WindShelteredSteps[denseIndex] = SmokeWindShelter.NextShelteredSteps(
             store.WindShelteredSteps[denseIndex], store.StepsSincePinned[denseIndex], isEscaping, SmokeController.StepSeconds);
-        SmokeParcelStep.Complete(store, denseIndex, deltaTime, environment);
+        SmokeParcelStep.Complete(store, denseIndex, deltaTime);
         if (!slowWorkDue) return;
 
         bool removed = SmokeParcelStep.ApplyDissipation(
@@ -164,6 +162,7 @@ public sealed class SmokeParcelSimulator : IDisposable
         int region = field.RegionAt(positionX - cellX, positionY - cellY, positionZ - cellZ);
         return SmokeDisplacement.Advance(store, denseIndex, deltaTime, buoyancySign,
             flowField.FlowOf(field, buoyancySign, region), field, flowField.FieldAtLookup,
-            SmokeCeilingLayer.RestingDepth(ownCellAmount, buoyancy), BuoyancyToFlowConversion);
+            SmokeCeilingLayer.RestingDepth(ownCellAmount, buoyancy),
+            SmokeDisplacement.BuoyancyToFlowConversion);
     }
 }

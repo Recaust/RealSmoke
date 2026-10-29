@@ -14,7 +14,8 @@ namespace RealSmoke.Smoke.Simulation;
 /// (<c>Block.GetLiquidBarrierHeightOnSide</c>), so doors, trapdoors, chiseled blocks and slabs
 /// behave for smoke as they do for water; the porous and semiporous tags open every face. Chiseled
 /// blocks are the exception, judged from their voxels by <see cref="SmokeCell.OfVoxels"/>. A block
-/// carrying a gas pump that draws from below is marked so the flow can route smoke into it.
+/// whose gas pump can pump is marked with the faces leading to its intake, so the flow can route
+/// smoke there; that changes with the pump's state, which the reading lifetime picks up.
 /// Readings are kept until the engine reports a change: <c>ChunkDirty</c> for blocks set and chunks
 /// loaded, <c>ChunkColumnUnloaded</c>, and <see cref="Harmony_ServerWorldMap"/> for block entities.
 /// </summary>
@@ -105,10 +106,17 @@ public sealed class SmokeFlowField : IDisposable
 
         Cuboidf[] collisionBoxes = block.GetCollisionBoxes(blockAccessor, position);
         Cuboidf[] boxes = collisionBoxes is { Length: > 0 } ? collisionBoxes : null;
-        bool drawsFromBelow = BlockEntityBehaviorRealGasPump.DrawsFromBelow(block.BlockEntityBehaviors);
-        if (block is BlockMicroBlock) return SmokeCell.OfVoxels(boxes, drawsFromBelow);
+        int pumpIntakeFaces = PumpIntakeFaces(block, position);
+        if (block is BlockMicroBlock) return SmokeCell.OfVoxels(boxes, pumpIntakeFaces);
 
-        return new SmokeCell(SealedByLiquidBarrier(block, position), boxes, false, drawsFromBelow);
+        return new SmokeCell(SealedByLiquidBarrier(block, position), boxes, false, pumpIntakeFaces);
+    }
+
+    private int PumpIntakeFaces(Block block, BlockPos position)
+    {
+        if (!BlockEntityBehaviorRealGasPump.IsPumpBlock(block.BlockEntityBehaviors)) return 0;
+
+        return blockAccessor.GetBlockEntity(position)?.GetBehavior<BlockEntityBehaviorRealGasPump>()?.PumpIntakeFaces ?? 0;
     }
 
     private static int SealedByLiquidBarrier(Block block, BlockPos position)

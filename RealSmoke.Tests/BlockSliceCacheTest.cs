@@ -4,6 +4,7 @@ using RealSmoke.Smoke.Simulation;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class BlockSliceCacheTest
 {
     private const int VisitSteps = BlockSliceCache<string>.VisitIntervalSteps;

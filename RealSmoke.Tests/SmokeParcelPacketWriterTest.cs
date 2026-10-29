@@ -6,6 +6,7 @@ using RealSmoke.Smoke.Simulation;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SmokeParcelPacketWriterTest
 {
     private const float EffectiveDistance = 240;

@@ -2,6 +2,7 @@ using RealSmoke.Smoke.Simulation;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SmokeEmissionPlanTest
 {
     [Fact]

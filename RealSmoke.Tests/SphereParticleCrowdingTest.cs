@@ -3,6 +3,7 @@ using System.Collections.Generic;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SphereParticleCrowdingTest
 {
     private const float ParticleRadius = 1f;

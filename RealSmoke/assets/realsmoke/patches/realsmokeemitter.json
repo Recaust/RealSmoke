@@ -46,7 +46,12 @@
         "extinguishFunction": "CoolNow",
         "temperature": 600,
         "ventAbove": 1,
-        "canVentSideways": true
+        "canVentSideways": true,
+        "emitFromByType": {
+          "*-up": { "x": 7.95, "y": 16, "z": 7.95 },
+          "*": { "x": 7.95, "y": 16, "z": 10.56 }
+        },
+        "facingVariant": "orientation"
       }
     }]
   },
@@ -62,7 +67,9 @@
         "isSmoking": "Filled",
         "temperature": 600,
         "ventAbove": 1,
-        "canVentSideways": true
+        "canVentSideways": true,
+        "emitFrom": { "x": 8, "y": 16, "z": 2.4 },
+        "facingVariant": "horizontalorientation"
       }
     }]
   },
@@ -95,7 +102,8 @@
         "isSmoking": "IsBurning",
         "temperature": 700,
         "ventAbove": 2,
-        "canVentSideways": true
+        "canVentSideways": true,
+        "emitFrom": { "x": 8, "y": 32.8, "z": 8 }
       }
     }]
   },
@@ -161,7 +169,7 @@
         "smokeProduction": 6,
         "isSmoking": "Lit",
         "temperature": 500,
-        "ventAbove": 2,
+        "ventAboveCover": true,
         "multiVent": true,
         "canVentSideways": false
       }

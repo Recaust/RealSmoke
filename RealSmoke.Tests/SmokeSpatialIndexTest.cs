@@ -15,7 +15,7 @@ public class SmokeSpatialIndexTest
         List<SmokeParcelHandle> results = new List<SmokeParcelHandle>();
 
         index.Rebuild(store);
-        index.QueryRange(store, new Vec3d(), 500, 500, results, out SmokeSpatialQueryMetrics emptyMetrics);
+        index.Query(store, new SmokeQueryCylinder(new Vec3d(), 500, 500), results, out SmokeSpatialQueryMetrics emptyMetrics);
 
         Assert.Empty(results);
         Assert.Equal(0, emptyMetrics.BucketProbes);
@@ -23,7 +23,7 @@ public class SmokeSpatialIndexTest
         store.TryCreate(new SmokeParcelState(new FastVec3d(-10.25, 3, 4.5)), out SmokeParcelHandle inside);
         store.TryCreate(new SmokeParcelState(new FastVec3d(600, 0, 0)), out _);
         index.Rebuild(store);
-        index.QueryRange(store, new Vec3d(), 500, 500, results, out SmokeSpatialQueryMetrics sparseMetrics);
+        index.Query(store, new SmokeQueryCylinder(new Vec3d(), 500, 500), results, out SmokeSpatialQueryMetrics sparseMetrics);
 
         Assert.Equal(new[] { inside }, results);
         Assert.Equal(2, sparseMetrics.BucketProbes);
@@ -41,11 +41,11 @@ public class SmokeSpatialIndexTest
         store.TryCreate(new SmokeParcelState(new FastVec3d(-3.5, 1, 2)), out SmokeParcelHandle added);
 
         index.Add(store, added);
-        index.QueryRange(store, new Vec3d(-3, 1, 2), 1, 1, results);
+        index.Query(store, new SmokeQueryCylinder(new Vec3d(-3, 1, 2), 1, 1), results, out _);
 
         Assert.Equal(new[] { added }, results);
         index.Clear();
-        index.QueryRange(store, new Vec3d(-3, 1, 2), 1, 1, results);
+        index.Query(store, new SmokeQueryCylinder(new Vec3d(-3, 1, 2), 1, 1), results, out _);
         Assert.Empty(results);
     }
 
@@ -91,7 +91,7 @@ public class SmokeSpatialIndexTest
         store.TryCreate(new SmokeParcelState(new FastVec3d(-2, -1.01, -2)), out _);
         index.Rebuild(store);
 
-        index.QueryRange(store, new Vec3d(-1, 0, -2), 1, 1, results, out SmokeSpatialQueryMetrics metrics);
+        index.Query(store, new SmokeQueryCylinder(new Vec3d(-1, 0, -2), 1, 1), results, out SmokeSpatialQueryMetrics metrics);
 
         Assert.Equal(new[] { boundary }, results);
         Assert.Equal(1, metrics.ParcelCandidates);
@@ -128,7 +128,7 @@ public class SmokeSpatialIndexTest
         }
         index.Rebuild(store);
 
-        index.QueryRange(store, center, horizontalRange, verticalRange, actual, out _);
+        index.Query(store, new SmokeQueryCylinder(center, horizontalRange, verticalRange), actual, out _);
 
         Assert.Equal(expected, actual);
     }

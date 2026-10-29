@@ -54,12 +54,12 @@ public class BlockEntityBehaviorSmokeWisps : BlockEntityBehavior
 
     private SmokeWispShape ReadShape(JsonObject properties)
     {
-        float[] origin = SmokeWisps.FirstMatch(OriginsByType(properties["originByType"]), Blockentity.Block.Code.Path,
+        float[] origin = BlockVariantPoints.FirstMatch(OriginsByType(properties["originByType"]), Blockentity.Block.Code.Path,
             properties["origin"].AsArray<float>(null));
         if (origin?.Length != OriginComponents) origin = DefaultOrigin;
         string facingVariant = properties["facingVariant"].AsString(null);
         string facing = facingVariant == null ? null : Blockentity.Block.Variant[facingVariant];
-        (float originX, float originZ) = SmokeWisps.RotateToFacing(origin[0], origin[2], facing);
+        (float originX, float originZ) = BlockVariantPoints.RotateToFacing(origin[0], origin[2], facing);
 
         return SmokeWispShape.Create(
             properties["wispCount"].AsInt(DefaultWispCount),

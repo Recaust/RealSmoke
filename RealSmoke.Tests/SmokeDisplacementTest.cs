@@ -5,6 +5,7 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SmokeDisplacementTest
 {
     private const float DeltaTime = 0.1f;
@@ -22,6 +23,7 @@ public class SmokeDisplacementTest
     private const double BuoyantLiftPerStep = 0.1;
     private const double LayerRestingDepth = 0.4;
     private const double FullConversion = 1;
+    private const double SteeringConversion = 0.16;
 
     private static readonly Cuboidf[] FullBlock = { new Cuboidf(0, 0, 0, 1, 1, 1) };
     private static readonly Cuboidf[] BottomSlab = { new Cuboidf(0, 0, 0, 1, 0.5f, 1) };
@@ -110,7 +112,8 @@ public class SmokeDisplacementTest
         public FakeWorld Partial(int x, int y, int z, Cuboidf[] boxes) => Set(x, y, z, new SmokeCell(0, boxes, false));
 
         public FakeWorld Chimney(int x, int y, int z) => Set(x, y, z,
-            new SmokeCell(SmokeCellFaces.SealedBit(BlockFacing.indexDOWN), ChimneyPot, false, drawsFromBelow: true));
+            new SmokeCell(SmokeCellFaces.SealedBit(BlockFacing.indexDOWN), ChimneyPot, false,
+                pumpIntakeFaces: SmokeCellFaces.FaceBit(BlockFacing.indexDOWN)));
 
         public FakeWorld Door(int x, int y, int z) => Set(x, y, z,
             new SmokeCell(SmokeCellFaces.SealedBit(BlockFacing.indexSOUTH), DoorClosedToTheSouth, false));
@@ -304,11 +307,24 @@ public class SmokeDisplacementTest
     }
 
     [Fact]
-    public void Smoke_below_a_dead_end_recess_is_turned_before_it_rises_into_it()
+    public void Smoke_below_a_dead_end_recess_follows_the_flow_without_losing_its_rise()
     {
         SmokeParcelState moved = new FakeWorld().Advance(Parcel((0.5, 0.5, 0.5), (0, 2, 0)), BlockFacing.indexEAST);
 
-        AssertPosition((0.7, 0.5, 0.5), moved);
+        AssertPosition((0.7, 0.7, 0.5), moved);
+    }
+
+    [Fact]
+    public void Smoke_below_a_dead_end_recess_carries_its_full_rising_speed_into_the_next_step()
+    {
+        FakeWorld world = new FakeWorld();
+        SmokeParcelState start = Parcel((0.5, 0.5, 0.5), (0, 2, 0));
+
+        double freeRise = world.Advance(start).Velocity.Y;
+        double steeredRise = world.Advance(start, BlockFacing.indexEAST,
+            flowConversion: SteeringConversion).Velocity.Y;
+
+        Assert.Equal(freeRise, steeredRise, Tolerance);
     }
 
     [Fact]
@@ -433,7 +449,7 @@ public class SmokeDisplacementTest
             flowConversion: 0.5);
 
         Assert.InRange(moved.Position.X, 0.5 + Tolerance, 0.7 - Tolerance);
-        Assert.InRange(moved.Position.Y, 0.5 + Tolerance, 0.7 - Tolerance);
+        Assert.Equal(0.7, moved.Position.Y, Tolerance);
     }
 
     [Fact]

@@ -39,7 +39,8 @@ public readonly struct SmokeFlow
 /// direction aims a few cells along that path rather than at the first face, so smoke turned along
 /// a ceiling cuts corners instead of stair-stepping into each of them. A block divided by a voxel wall
 /// is searched as one cell per <see cref="SmokeVoxelRegions">region</see>, left only through the faces
-/// the region it was entered by reaches.
+/// the region it was entered by reaches. Stepping into a working pump's intake is a way out too,
+/// however little it climbs, since the pump carries the smoke on.
 /// </summary>
 public sealed class SmokeEscapeSearch
 {
@@ -53,6 +54,7 @@ public sealed class SmokeEscapeSearch
     };
 
     private readonly Func<int, int, int, int, bool> isFaceOpen;
+    private readonly Func<int, int, int, int, bool> entersPumpIntake;
     private readonly Func<int, int, int, int, int> regionsOnFace;
     private readonly int horizontalReach;
     private readonly int climbGoal;
@@ -64,10 +66,11 @@ public sealed class SmokeEscapeSearch
     private int searchStamp;
 
     /// <param name="regionsOnFace">the mask of a block's regions reaching one of its faces</param>
-    public SmokeEscapeSearch(Func<int, int, int, int, bool> isFaceOpen, Func<int, int, int, int, int> regionsOnFace,
-        int horizontalReach, int climbGoal)
+    public SmokeEscapeSearch(Func<int, int, int, int, bool> isFaceOpen, Func<int, int, int, int, bool> entersPumpIntake,
+        Func<int, int, int, int, int> regionsOnFace, int horizontalReach, int climbGoal)
     {
         this.isFaceOpen = isFaceOpen ?? throw new ArgumentNullException(nameof(isFaceOpen));
+        this.entersPumpIntake = entersPumpIntake ?? throw new ArgumentNullException(nameof(entersPumpIntake));
         this.regionsOnFace = regionsOnFace ?? throw new ArgumentNullException(nameof(regionsOnFace));
         if (horizontalReach < 0) throw new ArgumentOutOfRangeException(nameof(horizontalReach));
         if (climbGoal < 1) throw new ArgumentOutOfRangeException(nameof(climbGoal));
@@ -110,6 +113,12 @@ public sealed class SmokeEscapeSearch
             int worldZ = startZ + offsetZ;
             int firstFace = firstFaceByState[state];
 
+            if (LeadsIntoPump(worldX, worldY, worldZ, buoyantFace, region))
+            {
+                return FlowAlongPath(state, offsetX, climbed + 1, offsetZ, firstFace == NoFlow ? buoyantFace : firstFace,
+                    startX, startY, startZ, buoyancySign, startRegion);
+            }
+
             if (CanLeave(worldX, worldY, worldZ, buoyantFace, region))
             {
                 int faceOut = firstFace == NoFlow ? buoyantFace : firstFace;
@@ -128,6 +137,12 @@ public sealed class SmokeEscapeSearch
                 Vec3i normal = BlockFacing.ALLFACES[face].Normali;
                 int neighborX = offsetX + normal.X;
                 int neighborZ = offsetZ + normal.Z;
+                if (LeadsIntoPump(worldX, worldY, worldZ, face, region))
+                {
+                    return FlowAlongPath(state, neighborX, climbed, neighborZ, firstFace == NoFlow ? face : firstFace,
+                        startX, startY, startZ, buoyancySign, startRegion);
+                }
+
                 if (Math.Abs(neighborX) > horizontalReach || Math.Abs(neighborZ) > horizontalReach) continue;
                 if (!CanLeave(worldX, worldY, worldZ, face, region)) continue;
 
@@ -158,6 +173,9 @@ public sealed class SmokeEscapeSearch
 
     private bool CanLeave(int x, int y, int z, int face, int region) =>
         isFaceOpen(x, y, z, face) && (regionsOnFace(x, y, z, face) & 1 << region) != 0;
+
+    private bool LeadsIntoPump(int x, int y, int z, int face, int region) =>
+        entersPumpIntake(x, y, z, face) && (regionsOnFace(x, y, z, face) & 1 << region) != 0;
 
     // A face can reach more than one region of the block beyond it, and each is searched onward.
     private void QueueEntered(int offsetX, int climbed, int offsetZ, int worldX, int worldY, int worldZ, int entryFace,

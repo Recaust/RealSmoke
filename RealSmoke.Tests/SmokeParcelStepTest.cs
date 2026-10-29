@@ -5,20 +5,24 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SmokeParcelStepTest
 {
     [Fact]
-    public void Complete_leaves_a_wind_sheltered_parcel_out_of_the_wind()
+    public void Prepare_leaves_a_wind_sheltered_parcel_in_still_air()
     {
         SmokeParcelState state = new SmokeParcelState(
             new FastVec3d(0, 5, 0), new FastVec3d(-0.25, 0, 0), new FastVec3d(), 10,
             (100 + 273.15f) * 10 * 1.5f, 1, 0, 0, 1, 0, 0, true, false, 0) { WindShelteredSteps = 1 };
-        SmokeEnvironmentSample environment = new SmokeEnvironmentSample(0, 0.2, 0, true);
+        SmokeEnvironmentSample windy = new SmokeEnvironmentSample(0, 0.2, 0, true);
+        SmokeEnvironmentSample still = new SmokeEnvironmentSample(0, 0, 0, true);
 
-        SmokeParcelState completed = SingleParcelStore.Run(
-            state, (store, denseIndex) => SmokeParcelStep.Complete(store, denseIndex, 1, environment));
+        SmokeParcelState inWind = SingleParcelStore.Run(state,
+            (store, denseIndex) => SmokeParcelStep.Prepare(store, denseIndex, 1, windy, 0.5, 0.5, 0.5, isSettling: false));
+        SmokeParcelState inStillAir = SingleParcelStore.Run(state,
+            (store, denseIndex) => SmokeParcelStep.Prepare(store, denseIndex, 1, still, 0.5, 0.5, 0.5, isSettling: false));
 
-        Assert.Equal(-0.25, completed.Velocity.X, 0.0001);
+        Assert.Equal(inStillAir.Velocity.X, inWind.Velocity.X, 0.0001);
     }
 
     [Fact]
@@ -42,7 +46,7 @@ public class SmokeParcelStepTest
         Assert.Equal(12, createdState.WindShelteredSteps);
     }
     [Fact]
-    public void Prepare_stamps_environment_and_applies_non_wind_forces()
+    public void Prepare_stamps_environment_and_applies_buoyancy_and_wind()
     {
         SmokeParcelState state = new SmokeParcelState(
             new FastVec3d(), new FastVec3d(), new FastVec3d(), 10, (100 + 273.15f) * 10 * 1.5f,
@@ -55,21 +59,20 @@ public class SmokeParcelStepTest
         Assert.Equal(0, prepared.EnvironmentTemperature);
         Assert.True(prepared.IsOutside);
         Assert.True(prepared.Velocity.Y > 0);
-        Assert.Equal(0, prepared.Velocity.X);
+        Assert.True(prepared.Velocity.X > 0);
     }
 
     [Fact]
-    public void Complete_applies_wind_after_collision_then_advances_lifecycle_and_content()
+    public void Complete_advances_lifecycle_and_content_without_touching_velocity()
     {
         SmokeParcelState state = new SmokeParcelState(
             new FastVec3d(0, 5, 0), new FastVec3d(-0.25, 0, 0), new FastVec3d(), 10,
             (100 + 273.15f) * 10 * 1.5f, 1, 0, 0, 1, 0, 0, true, false, 0);
-        SmokeEnvironmentSample environment = new SmokeEnvironmentSample(0, 0.2, 0, true);
 
         SmokeParcelState completed = SingleParcelStore.Run(
-            state, (store, denseIndex) => SmokeParcelStep.Complete(store, denseIndex, 1, environment));
+            state, (store, denseIndex) => SmokeParcelStep.Complete(store, denseIndex, 1));
 
-        Assert.Equal(-0.15, completed.Velocity.X, 0.0001);
+        Assert.Equal(-0.25, completed.Velocity.X, 0.0001);
         Assert.Equal(2, completed.Lifetime);
         Assert.True(completed.CarbonContent < state.CarbonContent);
         Assert.Equal(5, completed.HighestBlockHeightReached);
@@ -83,11 +86,11 @@ public class SmokeParcelStepTest
         SmokeEnvironmentSample environment = new SmokeEnvironmentSample(5, 2, -4, true);
         int denseIndex = 0;
         SmokeParcelStep.Prepare(store, denseIndex, 0.1f, environment, 0.5, 0.5, 0.5, isSettling: false);
-        SmokeParcelStep.Complete(store, denseIndex, 0.1f, environment);
+        SmokeParcelStep.Complete(store, denseIndex, 0.1f);
 
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         SmokeParcelStep.Prepare(store, denseIndex, 0.1f, environment, 0.5, 0.5, 0.5, isSettling: false);
-        SmokeParcelStep.Complete(store, denseIndex, 0.1f, environment);
+        SmokeParcelStep.Complete(store, denseIndex, 0.1f);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
         Assert.Equal(0, allocated);
@@ -121,7 +124,7 @@ public class SmokeParcelStepTest
         for (int denseIndex = 0; denseIndex < store.Count; denseIndex++)
         {
             SmokeParcelStep.Prepare(store, denseIndex, 0.1f, environment, 0.5, 0.5, 0.5, isSettling: false);
-            SmokeParcelStep.Complete(store, denseIndex, 0.1f, environment);
+            SmokeParcelStep.Complete(store, denseIndex, 0.1f);
         }
     }
 

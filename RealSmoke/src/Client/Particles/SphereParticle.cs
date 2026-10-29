@@ -113,7 +113,7 @@ public class SphereParticle : ParticleBase
         motion.Set(Velocity.X * dt, Velocity.Y * dt, Velocity.Z * dt);
         if (Following.IsAttached)
         {
-            if (!Following.IsFadingOut) MoveWithParcelCollision(physicsSim, dt);
+            if (!Following.IsStopped) MoveWithParcelCollision(physicsSim, dt);
         }
         else
         {

@@ -263,7 +263,7 @@ public sealed class SmokeParcelParticleSpawner
         }
 
         parcelPositionScratch.Set(replica.PositionX, replica.PositionY, replica.PositionZ);
-        SphereSpawnSites sites = spheres.MeasureSpawnSites(parcelPositionScratch, largestRadius);
+        SphereSpawnSites sites = spheres.MeasureSpawnSites(parcelPositionScratch, largestRadius, plan.SpawnSiteSpacing);
         for (int sphereIndex = 0; sphereIndex < sphereCount; sphereIndex++)
         {
             ref SphereParticleSpawn request = ref batchRequests[sphereIndex];

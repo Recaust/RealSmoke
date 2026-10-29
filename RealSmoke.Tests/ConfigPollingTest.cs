@@ -7,7 +7,7 @@ using Vintagestory.API.Common;
 
 namespace RealSmoke.Tests;
 
-[Collection(GlobalConfigCollection.Name)]
+[Collection(RunsAloneCollection.Name)]
 public class ConfigPollingTest
 {
     private class ApiProxy : DispatchProxy
@@ -190,7 +190,8 @@ public class ConfigPollingTest
                 MaxSmokeParcels = 4000,
                 MaxSmokeDistanceToPlayer = 250,
                 Asphyxiation = false,
-                DisableSmallEmitters = true
+                DisableSmallEmitters = true,
+                DisableEquippedEmitters = true
             };
 
             Assert.True(ConfigManager.ApplyPolledConfig(edited));

@@ -21,6 +21,7 @@ public static class SmokeDisplacement
     // Share of free buoyant travel added sideways along a rising flow, so smoke drifts toward the
     // way out without that drift ever costing it height.
     private const double RisingFlowLean = 0.3;
+    public const double BuoyancyToFlowConversion = 0.16;
 
     private static readonly int[] AxisOrder = { Axis.Y, Axis.X, Axis.Z };
 
@@ -106,7 +107,8 @@ public static class SmokeDisplacement
     // turned; turning all of it would send smoke sideways a block below the ceiling it is fleeing.
     // Under a closed face the parcel stops at its resting depth in the ceiling layer, and one that
     // is above it, because the layer deepened or the parcel cooled, is eased back down to it.
-    // Travel left unconverted stays buoyant: it rises into an open dead end, or pools under a seal.
+    // Under an open dead end the turned share is added sideways and none is taken from the rise:
+    // the velocity is rewritten to the travel each step, so any share taken would compound.
     private static void RedirectBlockedBuoyancy(ref double travelX, ref double travelY, ref double travelZ,
         out double settleY, int buoyancySign, SmokeFlow flow, double localX, double localY, double localZ,
         SmokeBlockField field, double restingDepth, float deltaTime, double flowConversion)
@@ -138,7 +140,7 @@ public static class SmokeDisplacement
         if (!(travelWithBuoyancy > 0) || !(blockedTravel > 0)) return;
 
         double turnedTravel = blockedTravel * conversion;
-        travelY -= (field.IsOpen(buoyantFace) ? turnedTravel : blockedTravel) * sign;
+        if (!field.IsOpen(buoyantFace)) travelY -= blockedTravel * sign;
         travelX += flow.X * turnedTravel;
         travelZ += flow.Z * turnedTravel;
     }
@@ -146,8 +148,8 @@ public static class SmokeDisplacement
     private static double SafeConversion(double flowConversion) =>
         double.IsNaN(flowConversion) ? 0 : Math.Clamp(flowConversion, 0, 1);
 
-    // An open face overhead with a sideways flow is a dead end the search passed over, so smoke is
-    // turned before it can rise into it and pool there; with no flow at all, it is free to rise.
+    // An open face overhead with a sideways flow is a dead end the search passed over, so smoke rising
+    // into it is drawn toward the flow; with no flow at all, it is free to rise.
     // The resting place never leaves the cell, even when the layer is deeper than the room under a
     // voxel ceiling.
     private static bool TryFindRoomAlongBuoyancy(int sign, int buoyantFace, bool hasFlow, double localX,

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Smoke.Simulation;
 
@@ -54,39 +53,13 @@ public sealed class SmokeSpatialIndex
         return buckets.TryGetValue(BlockKey.Of(x, y, z), out Bucket bucket) ? bucket.Amount : 0;
     }
 
-    public void QueryRange(
-        SmokeParcelStore store,
-        Vec3d center,
-        double horizontalRange,
-        double verticalRange,
-        List<SmokeParcelHandle> results)
-    {
-        QueryRange(store, center, horizontalRange, verticalRange, results, out _);
-    }
-
-    public void QueryRange(
-        SmokeParcelStore store,
-        Vec3d center,
-        double horizontalRange,
-        double verticalRange,
-        List<SmokeParcelHandle> results,
+    public void Query<TRegion>(SmokeParcelStore store, in TRegion region, List<SmokeParcelHandle> results,
         out SmokeSpatialQueryMetrics metrics)
+        where TRegion : struct, ISmokeQueryRegion
     {
-        if (horizontalRange < 0 || verticalRange < 0)
-        {
-            throw new ArgumentOutOfRangeException(horizontalRange < 0 ? nameof(horizontalRange) : nameof(verticalRange));
-        }
-
         results.Clear();
-        double horizontalRangeSquared = horizontalRange * horizontalRange;
-        BucketPosition minimum = GetBucketPosition(
-            center.X - horizontalRange,
-            center.Y - verticalRange,
-            center.Z - horizontalRange);
-        BucketPosition maximum = GetBucketPosition(
-            center.X + horizontalRange,
-            center.Y + verticalRange,
-            center.Z + horizontalRange);
+        BucketPosition minimum = GetBucketPosition(region.MinX, region.MinY, region.MinZ);
+        BucketPosition maximum = GetBucketPosition(region.MaxX, region.MaxY, region.MaxZ);
         long bucketProbes = 0;
         long parcelCandidates = 0;
         if (CoordinateVolume(minimum, maximum) <= buckets.Count)
@@ -100,7 +73,7 @@ public sealed class SmokeSpatialIndex
                         bucketProbes++;
                         if (buckets.TryGetValue(BlockKey.Of(x, y, z), out Bucket bucket))
                         {
-                            AddRangeMatches(store, bucket.Parcels, center, horizontalRangeSquared, verticalRange, results, ref parcelCandidates);
+                            AddRegionMatches(store, bucket.Parcels, region, results, ref parcelCandidates);
                         }
                     }
                 }
@@ -113,7 +86,7 @@ public sealed class SmokeSpatialIndex
                 bucketProbes++;
                 if (bucket.Position.IsWithin(minimum, maximum))
                 {
-                    AddRangeMatches(store, bucket.Parcels, center, horizontalRangeSquared, verticalRange, results, ref parcelCandidates);
+                    AddRegionMatches(store, bucket.Parcels, region, results, ref parcelCandidates);
                 }
             }
         }
@@ -166,21 +139,19 @@ public sealed class SmokeSpatialIndex
         return bucket;
     }
 
-    private static void AddRangeMatches(
+    private static void AddRegionMatches<TRegion>(
         SmokeParcelStore store,
         List<SmokeParcelHandle> bucket,
-        Vec3d center,
-        double horizontalRangeSquared,
-        double verticalRange,
+        in TRegion region,
         List<SmokeParcelHandle> results,
         ref long parcelCandidates)
+        where TRegion : struct, ISmokeQueryRegion
     {
         parcelCandidates += bucket.Count;
         foreach (SmokeParcelHandle handle in bucket)
         {
             if (store.TryGetPosition(handle, out double parcelX, out double parcelY, out double parcelZ)
-                && HorizontalDistanceSquared(center.X, center.Z, parcelX, parcelZ) <= horizontalRangeSquared
-                && Math.Abs(parcelY - center.Y) <= verticalRange)
+                && region.Contains(parcelX, parcelY, parcelZ))
             {
                 results.Add(handle);
             }
@@ -260,13 +231,6 @@ public sealed class SmokeSpatialIndex
         double y = firstY - secondY;
         double z = firstZ - secondZ;
         return x * x + y * y + z * z;
-    }
-
-    private static double HorizontalDistanceSquared(double firstX, double firstZ, double secondX, double secondZ)
-    {
-        double x = firstX - secondX;
-        double z = firstZ - secondZ;
-        return x * x + z * z;
     }
 
     private sealed class Bucket

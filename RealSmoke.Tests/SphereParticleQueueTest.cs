@@ -2,7 +2,7 @@ using RealSmoke.Config;
 
 namespace RealSmoke.Tests;
 
-[Collection(GlobalConfigCollection.Name)]
+[Collection(RunsAloneCollection.Name)]
 public class SphereParticleQueueTest
 {
     private const int QueueProbeLimit = 100_000;

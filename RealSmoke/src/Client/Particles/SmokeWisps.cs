@@ -1,6 +1,5 @@
 using System;
 using Vintagestory.API.Client;
-using Vintagestory.API.Util;
 
 namespace RealSmoke;
 
@@ -31,7 +30,6 @@ public static class SmokeWisps
 
     private const int MinimumSegments = 1;
     private const int IndicesPerSegment = 6;
-    private const int QuarterTurnsPerCircle = 4;
     private const float LeftEdge = -1f;
     private const float RightEdge = 1f;
 
@@ -89,44 +87,12 @@ public static class SmokeWisps
         return ribbon;
     }
 
-    // Origins are authored for a block facing north, as vanilla authors its models; each facing
-    // turns them as far as the blocktype turns its shape.
-    public static (float X, float Z) RotateToFacing(float x, float z, string facing) => facing switch
-    {
-        "west" => RotateQuarterTurns(x, z, 1),
-        "south" => RotateQuarterTurns(x, z, 2),
-        "east" => RotateQuarterTurns(x, z, 3),
-        _ => (x, z)
-    };
-
-    public static (float X, float Z) RotateQuarterTurns(float x, float z, int quarterTurns)
-    {
-        int turnsWithinCircle = (quarterTurns % QuarterTurnsPerCircle + QuarterTurnsPerCircle) % QuarterTurnsPerCircle;
-        return turnsWithinCircle switch
-        {
-            1 => (z, 1 - x),
-            2 => (1 - x, 1 - z),
-            3 => (1 - z, x),
-            _ => (x, z)
-        };
-    }
-
     public static int TrailingNumber(string text)
     {
         if (string.IsNullOrEmpty(text)) return -1;
         int digitsStart = text.Length;
         while (digitsStart > 0 && char.IsAsciiDigit(text[digitsStart - 1])) digitsStart--;
         return digitsStart < text.Length && int.TryParse(text.AsSpan(digitsStart), out int number) ? number : -1;
-    }
-
-    public static T FirstMatch<T>((string Pattern, T Value)[] candidates, string code, T fallback)
-    {
-        if (code == null) return fallback;
-        foreach ((string pattern, T value) in candidates)
-        {
-            if (WildcardUtil.Match(pattern, code)) return value;
-        }
-        return fallback;
     }
 
     public static float Seed(int blockX, int blockY, int blockZ, int wisp)

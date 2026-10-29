@@ -4,6 +4,7 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SmokeParcelOperationsTest
 {
     private const float Tolerance = 0.0001f;

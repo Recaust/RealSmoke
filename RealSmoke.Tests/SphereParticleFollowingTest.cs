@@ -7,6 +7,7 @@ using static RealSmoke.SphereParticleFollowStep;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SphereParticleFollowingTest
 {
     private static readonly SmokeParcelHandle Source = new SmokeParcelHandle(3, 7);
@@ -28,7 +29,7 @@ public class SphereParticleFollowingTest
             for (int group = 0; group < groupCount; group++)
             {
                 particles[group].Advance(empty, 0, position, 0.1f, step, velocity);
-                Assert.Equal(group <= tick, particles[group].IsExtrapolating);
+                Assert.Equal(group <= tick, particles[group].IsFadingOut);
             }
         }
     }
@@ -58,22 +59,68 @@ public class SphereParticleFollowingTest
     }
 
     [Fact]
-    public void Missing_source_preserves_motion_and_leaves_fading_to_each_particles_age()
+    public void Missing_source_fades_each_particle_over_its_own_length_without_reattaching()
     {
-        SphereParticleFollowing particle = Following();
-        Vec3f before = Advance(ref particle, Snapshot(BlockedDistance, velocityY: 1), new Vec3d());
-        Vec3f after = Advance(ref particle, null, new Vec3d());
-        Assert.Equal(before.X, after.X, 5);
-        Assert.Equal(before.Y, after.Y, 5);
-        Assert.True(particle.IsExtrapolating);
-        Assert.False(particle.IsFadingOut);
-        particle.RecordCollisionSquared(1, 1, true, MaximumBlockedSeconds * 2);
-        Advance(ref particle, Snapshot(10, velocityY: -1), new Vec3d(), dt: 2);
-        Assert.False(particle.IsFadingOut);
-        Assert.Equal(1f, particle.OpacityMultiplier);
-        float youngerOpacity = SphereParticleMotion.OpacityAt(1, SphereParticleMotion.AgeFraction(2, 4));
-        float olderOpacity = SphereParticleMotion.OpacityAt(1, SphereParticleMotion.AgeFraction(3.9f, 4));
-        Assert.True(youngerOpacity > olderOpacity);
+        SphereParticleFollowing quick = Following(sourceLossFadeOutSeconds: 1);
+        SphereParticleFollowing slow = Following(sourceLossFadeOutSeconds: 2);
+        Advance(ref quick, null, new Vec3d(), dt: 1.5f);
+        Advance(ref slow, null, new Vec3d(), dt: 1.5f);
+
+        Assert.Equal(0f, quick.OpacityMultiplier);
+        Assert.True(slow.IsFadingOut);
+        Assert.False(slow.IsStopped);
+        float opacity = slow.OpacityMultiplier;
+        Assert.True(opacity > 0);
+        Advance(ref slow, Snapshot(velocityY: -1), new Vec3d());
+        Assert.True(slow.OpacityMultiplier < opacity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Losing_the_source_brakes_sideways_speed_indoors_but_keeps_the_outdoor_heading(bool isOutside)
+    {
+        SphereParticleFollowing particle = Following(sourceLossFadeOutSeconds: 10);
+        float following = Advance(ref particle, Snapshot(velocityX: 1, isOutside: isOutside), new Vec3d()).X;
+        float firstDrifting = Advance(ref particle, null, new Vec3d(), dt: 0.01f).X;
+        float laterDrifting = Advance(ref particle, null, new Vec3d(), dt: 1).X;
+
+        Assert.True(firstDrifting > 0 && firstDrifting <= following);
+        if (isOutside) Assert.Equal(firstDrifting, laterDrifting, 5);
+        else Assert.True(laterDrifting > 0 && laterDrifting < firstDrifting / 2);
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.5f)]
+    public void Drifting_rises_with_buoyancy_and_local_drift_no_longer_decays_on_its_own(float buoyancy)
+    {
+        SphereParticleSpawn spawn = Spawn(sourceLossFadeOutSeconds: 10);
+        spawn.Buoyancy = buoyancy;
+        spawn.VelocityY = spawn.LocalDriftY = 0.2f;
+        SphereParticleFollowing particle = new SphereParticleFollowing(spawn);
+        float first = Advance(ref particle, null, new Vec3d(), dt: 0.5f).Y;
+        float later = Advance(ref particle, null, new Vec3d(), dt: 0.5f).Y;
+
+        Assert.Equal(first + buoyancy * 0.5f, later, 5);
+    }
+
+    [Theory]
+    [InlineData(0f, 0f)]
+    [InlineData(-1f, 0f)]
+    [InlineData(float.NaN, float.NaN)]
+    [InlineData(float.PositiveInfinity, float.PositiveInfinity)]
+    public void Invalid_fade_lengths_or_buoyancy_cannot_poison_a_drifting_particle(float fadeSeconds, float buoyancy)
+    {
+        SphereParticleSpawn spawn = Spawn(sourceLossFadeOutSeconds: fadeSeconds);
+        spawn.Buoyancy = buoyancy;
+        SphereParticleFollowing particle = new SphereParticleFollowing(spawn);
+        Vec3f velocity = Advance(ref particle, null, new Vec3d());
+
+        Assert.True(float.IsFinite(velocity.Y));
+        Assert.InRange(particle.OpacityMultiplier, 0f, 1f);
+        Advance(ref particle, null, new Vec3d(), dt: 100);
+        Assert.Equal(0f, particle.OpacityMultiplier);
     }
 
     [Fact]
@@ -160,7 +207,8 @@ public class SphereParticleFollowingTest
     public void Recycling_clears_source_extrapolating_and_fade_out_state(bool extrapolating)
     {
         SphereParticle particle = new SphereParticle { Following = Following() };
-        Advance(ref particle.Following, extrapolating ? null : Snapshot(FadeOutDistance * 2), new Vec3d());
+        Advance(ref particle.Following, Snapshot(FadeOutDistance * 2), new Vec3d(),
+            snapshotAge: extrapolating ? MaximumSnapshotAgeSeconds * 2 : 0);
         Assert.Equal(extrapolating, particle.Following.IsExtrapolating);
         Assert.Equal(!extrapolating, particle.Following.IsFadingOut);
 
@@ -242,7 +290,7 @@ public class SphereParticleFollowingTest
         Assert.False(particle.IsFadingOut);
         Assert.True(after.Y > before.Y);
         particle.RecordCollisionSquared(1, 1, true, MaximumBlockedSeconds * 0.6f);
-        Assert.True(particle.IsFadingOut);
+        Assert.True(particle.IsStopped);
         Assert.Equal(0f, Advance(ref particle, snapshot, new Vec3d(), dt: FadeOutSeconds / 2).Length());
         Assert.True(particle.OpacityMultiplier > 0 && particle.OpacityMultiplier < 1);
         Advance(ref particle, snapshot, new Vec3d(), dt: FadeOutSeconds);
@@ -309,9 +357,16 @@ public class SphereParticleFollowingTest
 
         SphereParticleFollowing particle = Following();
         Advance(ref particle, new SphereParcelSnapshot(sources), new Vec3d());
-        Assert.True(particle.IsExtrapolating);
-        Advance(ref particle, snapshot, new Vec3d());
-        Assert.True(particle.IsExtrapolating);
+        Assert.True(particle.IsFadingOut);
+
+        SphereParticleFollowing renewed = Following();
+        SphereParcelSnapshot renewedSlot = new SphereParcelSnapshot(new[]
+        {
+            new SmokeParcelReplica(0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, false,
+                handle: new SmokeParcelHandle(Source.SlotId, Source.Generation + 1))
+        });
+        Advance(ref renewed, renewedSlot, new Vec3d());
+        Assert.True(renewed.IsFadingOut);
     }
 
     [Fact]
@@ -426,12 +481,12 @@ public class SphereParticleFollowingTest
     }
 
     [Fact]
-    public void Invalid_source_values_start_extrapolating_without_producing_invalid_motion()
+    public void Invalid_source_values_fade_out_without_producing_invalid_motion()
     {
         SphereParticleFollowing particle = Following();
         Vec3f velocity = Advance(ref particle, Snapshot(double.NaN), new Vec3d());
         Assert.Equal(0f, velocity.Length());
-        Assert.True(particle.IsExtrapolating);
+        Assert.True(particle.IsFadingOut);
     }
 
     [Fact]
@@ -458,16 +513,20 @@ public class SphereParticleFollowingTest
         return velocity;
     }
 
-    private static SphereParticleFollowing Following(double offset = 0) => new SphereParticleFollowing(Spawn(offset));
+    private static SphereParticleFollowing Following(double offset = 0, float sourceLossFadeOutSeconds = 0) =>
+        new SphereParticleFollowing(Spawn(offset, sourceLossFadeOutSeconds));
 
-    private static SphereParticleSpawn Spawn(double offset = 0) => new SphereParticleSpawn
+    private static SphereParticleSpawn Spawn(double offset = 0, float sourceLossFadeOutSeconds = 0) => new SphereParticleSpawn
     {
-        HasSource = true, SourceHandle = Source, PositionX = offset, Radius = 0.1f
+        HasSource = true, SourceHandle = Source, PositionX = offset, Radius = 0.1f,
+        SourceLossFadeOutSeconds = sourceLossFadeOutSeconds
     };
 
-    private static SphereParcelSnapshot Snapshot(double x = 0, double velocityY = 0) =>
-        new SphereParcelSnapshot(new[] { Replica(x, velocityY) });
+    private static SphereParcelSnapshot Snapshot(double x = 0, double velocityY = 0, double velocityX = 0,
+        bool isOutside = false) =>
+        new SphereParcelSnapshot(new[] { Replica(x, velocityY, velocityX, isOutside) });
 
-    private static SmokeParcelReplica Replica(double x = 0, double velocityY = 0) =>
-        new SmokeParcelReplica(x, 0, 0, 0, velocityY, 0, 1, 1, 1, 0, 0, false, handle: Source);
+    private static SmokeParcelReplica Replica(double x = 0, double velocityY = 0, double velocityX = 0,
+        bool isOutside = false) =>
+        new SmokeParcelReplica(x, 0, 0, velocityX, velocityY, 0, 1, 1, 1, 0, 0, isOutside, handle: Source);
 }

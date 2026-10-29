@@ -5,6 +5,7 @@ using RealSmoke.Smoke.Simulation;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SmokeEnvironmentSampleTest
 {
     [Fact]

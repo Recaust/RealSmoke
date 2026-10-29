@@ -86,11 +86,13 @@ public readonly struct SphereParticleFollowStep
 
     internal const float TransportResponseSeconds = 3.5f;
     internal const float DriftDecaySeconds = 2f;
+    internal const float BrakeSeconds = 0.5f;
 
     public readonly int UpdateGroup;
     public readonly float Seconds;
     public readonly float TransportBlend;
     public readonly float DriftDecay;
+    public readonly float BrakeDecay;
 
     public SphereParticleFollowStep(float seconds, int updateGroup = 0)
     {
@@ -98,6 +100,7 @@ public readonly struct SphereParticleFollowStep
         Seconds = SphereParticleMotion.NonNegativeFinite(seconds);
         TransportBlend = 1f - MathF.Exp(-Seconds / TransportResponseSeconds);
         DriftDecay = MathF.Exp(-Seconds / DriftDecaySeconds);
+        BrakeDecay = MathF.Exp(-Seconds / BrakeSeconds);
     }
 }
 
@@ -124,11 +127,17 @@ public struct SphereParticleFollowing
     private double excessSeparation;
     private float blockedSeconds;
     private float fadeOutElapsed;
+    private float fadeOutDuration;
+    private float sourceLossFadeOutSeconds;
+    private float buoyancy;
+    private bool isOutside;
 
     public bool IsAttached { get; private set; }
     public bool IsFadingOut { get; private set; }
     public bool IsExtrapolating { get; private set; }
-    public float OpacityMultiplier => IsFadingOut ? Math.Max(0, 1f - fadeOutElapsed / FadeOutSeconds) : 1f;
+    public bool IsStopped => IsFadingOut && !IsExtrapolating;
+    public bool IsDrifting => IsFadingOut && IsExtrapolating;
+    public float OpacityMultiplier => IsFadingOut ? Math.Max(0, 1f - fadeOutElapsed / fadeOutDuration) : 1f;
 
     public SphereParticleFollowing(in SphereParticleSpawn spawn, long spawnOrdinal = 0) : this()
     {
@@ -148,6 +157,8 @@ public struct SphereParticleFollowing
         targetVelocityX = transportX;
         targetVelocityY = transportY;
         targetVelocityZ = transportZ;
+        sourceLossFadeOutSeconds = spawn.SourceLossFadeOutSeconds;
+        buoyancy = FiniteVelocity(spawn.Buoyancy);
     }
 
     public static void AttachSource(ref SphereParticleSpawn spawn, in SphereParticlePlan plan, in SmokeParcelReplica source)
@@ -188,16 +199,17 @@ public struct SphereParticleFollowing
             else if (step.UpdateGroup == updateGroup)
             {
                 if (snapshot == null || !snapshot.TryGet(sourceHandle, out SmokeParcelReplica source))
-                    StartExtrapolating();
+                    StartDrifting();
                 else
                     RefreshTarget(source, Math.Clamp(snapshotAge, 0, MaximumExtrapolationSeconds), position, radius);
             }
         }
 
-        if (IsFadingOut)
+        if (IsFadingOut) fadeOutElapsed = Math.Min(fadeOutDuration, fadeOutElapsed + step.Seconds);
+        if (IsStopped) return;
+        if (IsDrifting)
         {
-            velocity.Set(0, 0, 0);
-            fadeOutElapsed = Math.Min(FadeOutSeconds, fadeOutElapsed + step.Seconds);
+            Drift(step, velocity);
             return;
         }
 
@@ -219,7 +231,36 @@ public struct SphereParticleFollowing
             && requestedLengthSquared > 0
             && removedLengthSquared > requestedLengthSquared * (BlockedMotionShare * BlockedMotionShare);
         blockedSeconds = stranded ? blockedSeconds + SphereParticleMotion.NonNegativeFinite(seconds) : 0;
-        if (blockedSeconds >= MaximumBlockedSeconds) IsFadingOut = true;
+        if (blockedSeconds >= MaximumBlockedSeconds) StartFadingOut(FadeOutSeconds);
+    }
+
+    private void StartFadingOut(float seconds)
+    {
+        IsFadingOut = true;
+        fadeOutDuration = float.IsFinite(seconds) && seconds > 0 ? seconds : FadeOutSeconds;
+    }
+
+    private void StartDrifting()
+    {
+        transportX = FiniteVelocity(transportX + (double)driftX);
+        transportY = FiniteVelocity(transportY + (double)driftY);
+        transportZ = FiniteVelocity(transportZ + (double)driftZ);
+        driftX = driftY = driftZ = 0;
+        StartExtrapolating();
+        StartFadingOut(sourceLossFadeOutSeconds);
+    }
+
+    // Outdoors a parcel's sideways speed is mostly wind, which keeps blowing after the parcel is gone.
+    private void Drift(in SphereParticleFollowStep step, Vec3f velocity)
+    {
+        if (!isOutside)
+        {
+            transportX *= step.BrakeDecay;
+            transportZ *= step.BrakeDecay;
+        }
+
+        transportY = FiniteVelocity(transportY + (double)buoyancy * step.Seconds);
+        velocity.Set(transportX, transportY, transportZ);
     }
 
     private void StartExtrapolating()
@@ -244,7 +285,7 @@ public struct SphereParticleFollowing
         excessSeparation = 0;
         if (!double.IsFinite(distanceSquared) || distanceSquared > fadeOutDistance * fadeOutDistance)
         {
-            IsFadingOut = true;
+            StartFadingOut(FadeOutSeconds);
             return;
         }
 
@@ -256,6 +297,7 @@ public struct SphereParticleFollowing
             correction = Math.Min(MaximumCorrectionSpeed, excessSeparation / CorrectionResponseSeconds) / distance;
         }
 
+        isOutside = source.IsOutside;
         targetVelocityX = FiniteVelocity(source.VelocityX);
         targetVelocityY = FiniteVelocity(source.VelocityY);
         targetVelocityZ = FiniteVelocity(source.VelocityZ);

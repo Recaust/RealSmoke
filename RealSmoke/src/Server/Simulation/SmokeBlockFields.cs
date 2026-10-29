@@ -74,7 +74,7 @@ public sealed class SmokeBlockFields
     {
         this.cellAt = cellAt ?? throw new ArgumentNullException(nameof(cellAt));
         this.changes = changes ?? throw new ArgumentNullException(nameof(changes));
-        escapeSearch = new SmokeEscapeSearch(IsFaceOpenToFlow, RegionsOnFace, horizontalReach, climbGoal);
+        escapeSearch = new SmokeEscapeSearch(IsFaceOpen, EntersPumpIntake, RegionsOnFace, horizontalReach, climbGoal);
         searchCells = new SearchWindowCells(cellAt, horizontalReach + 1, climbGoal + 1);
         fields = new BlockSliceCache<SmokeBlockField>(KeepUnlessChanged, changes.LifetimeSteps,
             phaseOffset: phaseOffset);
@@ -207,10 +207,17 @@ public sealed class SmokeBlockFields
 
     private int RegionsOnFace(int x, int y, int z, int face) => searchCells.CellAt(x, y, z).RegionsOnFace(face);
 
-    private bool IsFaceOpenToFlow(int x, int y, int z, int face)
+    private bool IsFaceOpen(int x, int y, int z, int face)
     {
         Vec3i normal = BlockFacing.ALLFACES[face].Normali;
-        return SmokeCellFaces.IsOpenToFlow(searchCells.CellAt(x, y, z),
+        return SmokeCellFaces.IsOpen(searchCells.CellAt(x, y, z).SealedFaces,
+            searchCells.CellAt(x + normal.X, y + normal.Y, z + normal.Z).SealedFaces, face);
+    }
+
+    private bool EntersPumpIntake(int x, int y, int z, int face)
+    {
+        Vec3i normal = BlockFacing.ALLFACES[face].Normali;
+        return SmokeCellFaces.EntersPumpIntake(searchCells.CellAt(x, y, z),
             searchCells.CellAt(x + normal.X, y + normal.Y, z + normal.Z), face);
     }
 

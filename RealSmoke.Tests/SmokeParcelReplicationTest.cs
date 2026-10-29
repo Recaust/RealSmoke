@@ -5,6 +5,7 @@ using Xunit;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SmokeParcelReplicaStoreTest
 {
     [Fact]

@@ -4,6 +4,7 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SmokeEscapeSearchTest
 {
     private const int HorizontalReach = 6;
@@ -54,8 +55,10 @@ public class SmokeEscapeSearchTest
             return this;
         }
 
-        public SmokeEscapeSearch CreateSearch() => new SmokeEscapeSearch(IsFaceOpen, UndividedRegionsOnFace, HorizontalReach,
-            ClimbGoal);
+        public SmokeEscapeSearch CreateSearch() => new SmokeEscapeSearch(IsFaceOpen, EntersNoPump, UndividedRegionsOnFace,
+            HorizontalReach, ClimbGoal);
+
+        private static bool EntersNoPump(int x, int y, int z, int face) => false;
 
         private static int UndividedRegionsOnFace(int x, int y, int z, int face) => SmokeVoxelRegions.UndividedRegions;
 

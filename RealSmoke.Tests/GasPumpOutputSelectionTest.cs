@@ -1,11 +1,13 @@
 using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
+using RealSmoke.Smoke.Simulation;
 using Vintagestory.API.Common;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class GasPumpOutputSelectionTest
 {
     [Fact]
@@ -25,42 +27,61 @@ public class GasPumpOutputSelectionTest
     }
 
     [Theory]
-    [InlineData(null, true)]
-    [InlineData("below", true)]
-    [InlineData("Below", true)]
-    [InlineData("within", false)]
-    [InlineData("front", false)]
-    public void A_block_draws_from_below_only_through_a_pump_whose_input_is_below(string inputLocation, bool expected)
+    [InlineData("below", "north", "down")]
+    [InlineData("Above", "north", "up")]
+    [InlineData("front", "north", "south")]
+    [InlineData("back", "north", "north")]
+    [InlineData("front", "east", "west")]
+    public void A_pump_draws_through_the_face_toward_its_input(string inputLocation, string facing, string intakeFace)
     {
-        JObject properties = inputLocation == null ? new JObject() : new JObject { ["inputLocation"] = inputLocation };
-        BlockEntityBehaviorType pump = PumpBehavior(new JsonObject(properties));
+        int intakeFaces = BlockEntityBehaviorRealGasPump.IntakeFaces(inputLocation, BlockFacing.FromCode(facing));
 
-        Assert.Equal(expected, BlockEntityBehaviorRealGasPump.DrawsFromBelow(new[] { pump }));
+        Assert.Equal(SmokeCellFaces.FaceBit(BlockFacing.FromCode(intakeFace).Index), intakeFaces);
     }
 
     [Fact]
-    public void A_block_without_a_pump_or_its_properties_reads_without_throwing()
+    public void Left_and_right_are_opposite_sides_beside_the_front()
+    {
+        int left = BlockEntityBehaviorRealGasPump.IntakeFaces("left", BlockFacing.NORTH);
+        int right = BlockEntityBehaviorRealGasPump.IntakeFaces("right", BlockFacing.NORTH);
+        int sides = SmokeCellFaces.FaceBit(BlockFacing.indexEAST) | SmokeCellFaces.FaceBit(BlockFacing.indexWEST);
+
+        Assert.NotEqual(left, right);
+        Assert.Equal(sides, left | right);
+    }
+
+    [Theory]
+    [InlineData("within")]
+    [InlineData("nonsense")]
+    public void A_pump_drawing_from_within_itself_is_reached_through_every_face(string inputLocation)
+    {
+        Assert.Equal(SmokeCellFaces.AllFaces, BlockEntityBehaviorRealGasPump.IntakeFaces(inputLocation, BlockFacing.NORTH));
+    }
+
+    [Fact]
+    public void A_pump_with_no_facing_draws_a_sided_input_from_within_itself_rather_than_failing()
+    {
+        Assert.Equal(SmokeCellFaces.AllFaces, BlockEntityBehaviorRealGasPump.IntakeFaces("front", null));
+    }
+
+    [Fact]
+    public void Only_a_block_carrying_a_pump_is_recognized_as_one()
     {
         BlockEntityBehaviorType other = new BlockEntityBehaviorType { Name = "Animatable" };
 
-        Assert.False(BlockEntityBehaviorRealGasPump.DrawsFromBelow(null));
-        Assert.False(BlockEntityBehaviorRealGasPump.DrawsFromBelow(new[] { other }));
-        Assert.True(BlockEntityBehaviorRealGasPump.DrawsFromBelow(new[] { other, PumpBehavior(null) }));
+        Assert.False(BlockEntityBehaviorRealGasPump.IsPumpBlock(null));
+        Assert.False(BlockEntityBehaviorRealGasPump.IsPumpBlock(new[] { other }));
+        Assert.True(BlockEntityBehaviorRealGasPump.IsPumpBlock(new[] { other, PumpBehavior(null) }));
     }
 
     [Fact]
-    public void Checking_whether_a_pump_draws_from_below_allocates_nothing()
+    public void Recognizing_a_pump_block_allocates_nothing()
     {
-        JObject properties = new JObject
-        {
-            ["inputLocation"] = "below",
-            ["outputLocations"] = new JArray("above", "north")
-        };
-        BlockEntityBehaviorType[] behaviors = { PumpBehavior(new JsonObject(properties)) };
-        BlockEntityBehaviorRealGasPump.DrawsFromBelow(behaviors);
+        BlockEntityBehaviorType[] behaviors = { PumpBehavior(new JsonObject(new JObject { ["inputLocation"] = "below" })) };
+        BlockEntityBehaviorRealGasPump.IsPumpBlock(behaviors);
 
         long before = System.GC.GetAllocatedBytesForCurrentThread();
-        BlockEntityBehaviorRealGasPump.DrawsFromBelow(behaviors);
+        BlockEntityBehaviorRealGasPump.IsPumpBlock(behaviors);
         long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Equal(0, allocated);

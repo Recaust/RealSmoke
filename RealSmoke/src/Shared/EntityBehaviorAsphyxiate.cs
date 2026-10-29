@@ -75,7 +75,7 @@ public class EntityBehaviorAsphyxiate : EntityBehavior
             Math.Ceiling(eyePos.Z) - 0.5f);
         
         float gasRange = _isInGas ? 1 : 0.5f;
-        int totalGas = smokeController.GetSmokeAmount(eyeBlock, gasRange, gasRange);
+        int totalGas = smokeController.GetSmokeAmount(new SmokeQueryCylinder(eyeBlock, gasRange, gasRange));
         
         if (totalGas < 8)
         {

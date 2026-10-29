@@ -6,6 +6,7 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SmokeBlockFieldsTest
 {
     private const int HorizontalReach = 4;
@@ -52,7 +53,19 @@ public class SmokeBlockFieldsTest
         public FakeWorld Chimney(int x, int y, int z)
         {
             cells[(x, y, z)] = new SmokeCell(SmokeCellFaces.SealedBit(BlockFacing.indexDOWN), null, false,
-                drawsFromBelow: true);
+                pumpIntakeFaces: SmokeCellFaces.FaceBit(BlockFacing.indexDOWN));
+            return this;
+        }
+
+        public FakeWorld SolidPump(int x, int y, int z, int pumpIntakeFaces)
+        {
+            cells[(x, y, z)] = new SmokeCell(SmokeCellFaces.AllFaces, FullBlock, false, pumpIntakeFaces);
+            return this;
+        }
+
+        public FakeWorld OpenPump(int x, int y, int z, int pumpIntakeFaces)
+        {
+            cells[(x, y, z)] = new SmokeCell(0, null, false, pumpIntakeFaces);
             return this;
         }
 
@@ -68,7 +81,7 @@ public class SmokeBlockFieldsTest
 
         public FakeWorld Chiseled(int x, int y, int z, Cuboidf[] voxelBoxes)
         {
-            cells[(x, y, z)] = SmokeCell.OfVoxels(voxelBoxes, false);
+            cells[(x, y, z)] = SmokeCell.OfVoxels(voxelBoxes, pumpIntakeFaces: 0);
             return this;
         }
 
@@ -348,6 +361,43 @@ public class SmokeBlockFieldsTest
         SmokeBlockFields fields = new FakeWorld().Chimney(0, 1, 0).CreateFields();
 
         Assert.Equal(BlockFacing.indexDOWN, fields.FlowOf(fields.FieldAt(0, 0, 0), -1).Face);
+    }
+
+    [Fact]
+    public void Smoke_under_a_ceiling_flows_sideways_into_a_pump_drawing_from_the_side_facing_it()
+    {
+        SmokeBlockFields fields = new FakeWorld().Ceiling(1).Air(-3, 1, 0)
+            .SolidPump(2, 0, 0, SmokeCellFaces.FaceBit(BlockFacing.indexWEST)).CreateFields();
+
+        Assert.Equal(BlockFacing.indexEAST, fields.FlowOf(fields.FieldAt(0, 0, 0), 1).Face);
+        Assert.Equal(BlockFacing.indexEAST, fields.FlowOf(fields.FieldAt(1, 0, 0), 1).Face);
+    }
+
+    [Fact]
+    public void A_pump_drawing_from_a_side_smoke_cannot_reach_is_no_way_out()
+    {
+        SmokeBlockFields fields = new FakeWorld().Ceiling(1).Corridor(0).Air(-3, 1, 0)
+            .SolidPump(2, 0, 0, SmokeCellFaces.FaceBit(BlockFacing.indexEAST)).CreateFields();
+
+        Assert.Equal(BlockFacing.indexWEST, fields.FlowOf(fields.FieldAt(0, 0, 0), 1).Face);
+    }
+
+    [Fact]
+    public void A_pump_that_cannot_pump_is_no_way_out()
+    {
+        SmokeBlockFields fields = new FakeWorld().Ceiling(1).Air(-3, 1, 0)
+            .SolidPump(2, 0, 0, pumpIntakeFaces: 0).CreateFields();
+
+        Assert.Equal(BlockFacing.indexWEST, fields.FlowOf(fields.FieldAt(0, 0, 0), 1).Face);
+    }
+
+    [Fact]
+    public void Smoke_flows_into_a_pump_drawing_from_within_itself()
+    {
+        SmokeBlockFields fields = new FakeWorld().Ceiling(1).Corridor(0).Air(-3, 1, 0)
+            .OpenPump(2, 0, 0, SmokeCellFaces.AllFaces).CreateFields();
+
+        Assert.Equal(BlockFacing.indexEAST, fields.FlowOf(fields.FieldAt(0, 0, 0), 1).Face);
     }
 
     [Fact]

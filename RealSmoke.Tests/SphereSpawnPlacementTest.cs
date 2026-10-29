@@ -4,6 +4,7 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SphereSpawnPlacementTest
 {
     private const int TakesPerProperty = 200;
@@ -14,8 +15,11 @@ public class SphereSpawnPlacementTest
         new Cuboidf(-1, -1, -1, 2, 0.2f, 2), new Cuboidf(-1, 0.8f, -1, 2, 2, 2)
     };
     private const float RequestedRadius = 0.5f;
+    private const double SiteSpacing = 0.25;
+    private const int SitesFromCenterToEdge = 1;
     private static readonly Cuboidf FullBlock = new Cuboidf(0, 0, 0, 1, 1, 1);
     private const double RoomTolerance = 1e-9;
+    private const float KeptRadiusShareAboveFullBlock = 0.9f;
     private static readonly Cuboidd ThinWall = new Cuboidd(0.4, -1, -1, 0.5, 1, 1);
 
     [Fact]
@@ -51,13 +55,13 @@ public class SphereSpawnPlacementTest
     [InlineData(-0.45, -0.45)]
     [InlineData(0, 0)]
     [InlineData(0.45, 0.2)]
-    public void Particles_from_smoke_vented_up_out_of_a_row_of_full_blocks_spawn_whole(double scatterX, double scatterZ)
+    public void Particles_from_smoke_vented_up_out_of_a_row_of_full_blocks_spawn_nearly_whole(double scatterX, double scatterZ)
     {
         BlockPos kiln = new BlockPos(0, 0, 0);
-        SmokeUtils.VentPosition(kiln, kiln.UpCopy(), SmokeUtils.SolidTop(new[] { FullBlock }),
+        SmokeUtils.VentPosition(kiln, kiln.UpCopy(), SmokeUtils.SolidTop(new[] { FullBlock }), null,
             out double ventX, out double ventY, out double ventZ);
         Vec3d parcel = new Vec3d(ventX + scatterX, ventY, ventZ + scatterZ);
-        SphereParticlePlan plan = SmokeParcels.Plan(SmokeParcels.Parcel(temperature: 950f, climb: 0));
+        SphereParticlePlan plan = SphereSmokeParticles.PlanSpheres(SmokeParcels.Parcel(temperature: 950f, climb: 0));
         Random random = new Random(1);
 
         for (int take = 0; take < TakesPerProperty; take++)
@@ -65,14 +69,14 @@ public class SphereSpawnPlacementTest
             SphereParticleSpawn request = SphereSmokeParticles.CreateSpawn(plan, random);
             float requested = request.Radius;
             SphereSpawnSites sites = new SphereSpawnSites();
-            sites.Begin(parcel, requested);
+            sites.Begin(parcel, requested, plan.SpawnSiteSpacing);
             for (int x = -1; x <= 1; x++)
             for (int z = -1; z <= 1; z++)
                 sites.AddObstacle(FullBlock, x, 0, z);
             sites.Measure();
 
             Assert.True(sites.TryPlace(ref request, random));
-            Assert.Equal(requested, request.Radius);
+            Assert.InRange(request.Radius, requested * KeptRadiusShareAboveFullBlock, requested);
         }
     }
 
@@ -171,10 +175,35 @@ public class SphereSpawnPlacementTest
     public void Measuring_again_forgets_the_previous_parcels_obstacles()
     {
         SphereSpawnSites sites = Measured(new Vec3d(0.5, 0.5, 0.5), new Cuboidf(-1, -1, -1, 2, 2, 2));
-        sites.Begin(new Vec3d(10.5, 0.5, 0.5), RequestedRadius);
+        sites.Begin(new Vec3d(10.5, 0.5, 0.5), RequestedRadius, SiteSpacing);
         sites.Measure();
 
         Assert.True(TryTake(sites, RequestedRadius, new Random(1), out _, out _));
+    }
+
+    [Fact]
+    public void Wider_site_spacing_places_particles_farther_out_but_within_its_reach()
+    {
+        double narrowReach = FurthestOffset(SiteSpacing);
+        double wideReach = FurthestOffset(SiteSpacing * 2);
+
+        Assert.True(wideReach > narrowReach);
+        Assert.True(wideReach <= SiteSpacing * 2 * (SitesFromCenterToEdge + 0.5) + RoomTolerance);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(-1.0)]
+    [InlineData(0.0)]
+    public void An_unusable_site_spacing_still_places_particles_near_the_parcel(double siteSpacing)
+    {
+        Vec3d parcel = new Vec3d(0.5, 0.5, 0.5);
+        SphereSpawnSites sites = Measured(parcel, siteSpacing);
+
+        Assert.True(TryTake(sites, RequestedRadius, new Random(1), out Vec3d position, out _));
+        Assert.True(double.IsFinite(position.X) && double.IsFinite(position.Y) && double.IsFinite(position.Z));
+        Assert.True(position.DistanceTo(parcel) < 1);
     }
 
     [Theory]
@@ -257,6 +286,22 @@ public class SphereSpawnPlacementTest
         }
     }
 
+    private static double FurthestOffset(double siteSpacing)
+    {
+        Vec3d parcel = new Vec3d(0.5, 0.5, 0.5);
+        SphereSpawnSites sites = Measured(parcel, siteSpacing);
+        Random random = new Random(1);
+        double furthest = 0;
+        for (int take = 0; take < TakesPerProperty; take++)
+        {
+            TryTake(sites, RequestedRadius, random, out Vec3d position, out _);
+            furthest = Math.Max(furthest, Math.Max(Math.Abs(position.X - parcel.X),
+                Math.Max(Math.Abs(position.Y - parcel.Y), Math.Abs(position.Z - parcel.Z))));
+        }
+
+        return furthest;
+    }
+
     private static bool TryTake(SphereSpawnSites sites, float requestedRadius, Random random, out Vec3d position, out float radius)
     {
         bool placed = sites.TryTake(requestedRadius, random, out double x, out double y, out double z, out radius);
@@ -266,8 +311,13 @@ public class SphereSpawnPlacementTest
 
     private static SphereSpawnSites Measured(Vec3d parcel, params Cuboidf[] obstacles)
     {
+        return Measured(parcel, SiteSpacing, obstacles);
+    }
+
+    private static SphereSpawnSites Measured(Vec3d parcel, double siteSpacing, params Cuboidf[] obstacles)
+    {
         SphereSpawnSites sites = new SphereSpawnSites();
-        sites.Begin(parcel, RequestedRadius);
+        sites.Begin(parcel, RequestedRadius, siteSpacing);
         foreach (Cuboidf obstacle in obstacles) sites.AddObstacle(obstacle, 0, 0, 0);
         sites.Measure();
         return sites;

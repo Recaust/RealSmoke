@@ -122,36 +122,12 @@ public sealed class SmokeParcelAuthority
         SmokeParcelHandle excluded,
         out SmokeParcelHandle nearest)
     {
-        nearest = SmokeParcelHandle.Invalid;
-        QueryRange(center, horizontalRange, verticalRange, queryResults);
-        double nearestDistanceSquared = double.MaxValue;
-        for (int parcelIndex = 0; parcelIndex < queryResults.Count; parcelIndex++)
-        {
-            SmokeParcelHandle parcel = queryResults[parcelIndex];
-            if (parcel.Equals(excluded)
-                || !store.TryGetPosition(parcel, out double x, out _, out double z))
-            {
-                continue;
-            }
-
-            double xDistance = center.X - x;
-            double zDistance = center.Z - z;
-            double distanceSquared = xDistance * xDistance + zDistance * zDistance;
-            if (!nearest.Equals(SmokeParcelHandle.Invalid) && distanceSquared >= nearestDistanceSquared)
-            {
-                continue;
-            }
-
-            nearest = parcel;
-            nearestDistanceSquared = distanceSquared;
-        }
-
-        return !nearest.Equals(SmokeParcelHandle.Invalid);
+        return TryFindNearest(new SmokeQueryCylinder(center, horizontalRange, verticalRange), excluded, out nearest);
     }
 
-    public int GetAmount(Vec3d center, double horizontalRange, double verticalRange)
+    public int GetAmount<TRegion>(in TRegion region) where TRegion : struct, ISmokeQueryRegion
     {
-        QueryRange(center, horizontalRange, verticalRange, queryResults);
+        Query(region, queryResults, out _);
         int totalAmount = 0;
         for (int parcelIndex = 0; parcelIndex < queryResults.Count; parcelIndex++)
         {
@@ -164,20 +140,49 @@ public sealed class SmokeParcelAuthority
         return totalAmount;
     }
 
-    public bool TryTransferIntoNearest(
-        Vec3d center,
-        double horizontalRange,
-        double verticalRange,
+    public bool TryTransferIntoNearest<TRegion>(
+        in TRegion region,
         int offeredAmount,
         float temperature,
         SmokeContent arrivingContent,
         out int transferredAmount,
         out int remainingAmount)
+        where TRegion : struct, ISmokeQueryRegion
     {
         transferredAmount = 0;
         remainingAmount = offeredAmount;
-        return TryFindNearest(center, horizontalRange, verticalRange, SmokeParcelHandle.Invalid, out SmokeParcelHandle nearest)
+        return TryFindNearest(region, SmokeParcelHandle.Invalid, out SmokeParcelHandle nearest)
             && commands.TryTransferInto(nearest, offeredAmount, temperature, arrivingContent, out transferredAmount, out remainingAmount);
+    }
+
+    private bool TryFindNearest<TRegion>(in TRegion region, SmokeParcelHandle excluded, out SmokeParcelHandle nearest)
+        where TRegion : struct, ISmokeQueryRegion
+    {
+        nearest = SmokeParcelHandle.Invalid;
+        Query(region, queryResults, out _);
+        double nearestDistanceSquared = double.MaxValue;
+        for (int parcelIndex = 0; parcelIndex < queryResults.Count; parcelIndex++)
+        {
+            SmokeParcelHandle parcel = queryResults[parcelIndex];
+            if (parcel.Equals(excluded)
+                || !store.TryGetPosition(parcel, out double x, out _, out double z))
+            {
+                continue;
+            }
+
+            double xDistance = region.CenterX - x;
+            double zDistance = region.CenterZ - z;
+            double distanceSquared = xDistance * xDistance + zDistance * zDistance;
+            if (!nearest.Equals(SmokeParcelHandle.Invalid) && distanceSquared >= nearestDistanceSquared)
+            {
+                continue;
+            }
+
+            nearest = parcel;
+            nearestDistanceSquared = distanceSquared;
+        }
+
+        return !nearest.Equals(SmokeParcelHandle.Invalid);
     }
 
     public bool TryRelocate(SmokeParcelHandle parcel, FastVec3d position, FastVec3d velocity)
@@ -315,17 +320,22 @@ public sealed class SmokeParcelAuthority
     public void QueryRange(Vec3d center, double horizontalRange, double verticalRange, List<SmokeParcelHandle> results,
         out SmokeSpatialQueryMetrics metrics)
     {
+        Query(new SmokeQueryCylinder(center, horizontalRange, verticalRange), results, out metrics);
+    }
+
+    public void Query<TRegion>(in TRegion region, List<SmokeParcelHandle> results, out SmokeSpatialQueryMetrics metrics)
+        where TRegion : struct, ISmokeQueryRegion
+    {
         if (results == null)
         {
             throw new ArgumentNullException(nameof(results));
         }
 
-        spatialIndex.QueryRange(store, center, horizontalRange, verticalRange, results, out SmokeSpatialQueryMetrics indexed);
-        createdSinceRebuild.QueryRange(store, center, horizontalRange, verticalRange, createdQueryResults,
-            out SmokeSpatialQueryMetrics created);
+        spatialIndex.Query(store, region, results, out SmokeSpatialQueryMetrics indexed);
+        createdSinceRebuild.Query(store, region, createdQueryResults, out SmokeSpatialQueryMetrics created);
         results.AddRange(createdQueryResults);
         long relocatedCandidates = relocatedSinceRebuild.Count > 0
-            ? AddRelocatedInRange(center, horizontalRange, verticalRange, results)
+            ? AddRelocatedIn(region, results)
             : 0;
 
         metrics = new SmokeSpatialQueryMetrics(
@@ -334,16 +344,14 @@ public sealed class SmokeParcelAuthority
             results.Count);
     }
 
-    private int AddRelocatedInRange(Vec3d center, double horizontalRange, double verticalRange,
-        List<SmokeParcelHandle> results)
+    private int AddRelocatedIn<TRegion>(in TRegion region, List<SmokeParcelHandle> results)
+        where TRegion : struct, ISmokeQueryRegion
     {
         results.RemoveAll(wasRelocated);
-        double horizontalRangeSquared = horizontalRange * horizontalRange;
         foreach (SmokeParcelHandle parcel in relocatedSinceRebuild)
         {
             if (store.TryGetPosition(parcel, out double x, out double y, out double z)
-                && HorizontalDistanceSquared(center.X, center.Z, x, z) <= horizontalRangeSquared
-                && Math.Abs(y - center.Y) <= verticalRange)
+                && region.Contains(x, y, z))
             {
                 results.Add(parcel);
             }
@@ -382,12 +390,5 @@ public sealed class SmokeParcelAuthority
         relocatedSinceRebuild.Clear();
         maintenancePending = false;
         MaintenancePassCount++;
-    }
-
-    private static double HorizontalDistanceSquared(double firstX, double firstZ, double secondX, double secondZ)
-    {
-        double x = firstX - secondX;
-        double z = firstZ - secondZ;
-        return x * x + z * z;
     }
 }

@@ -7,6 +7,7 @@ using Vintagestory.Server;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class ChunkPreparationTest
 {
     [Fact]

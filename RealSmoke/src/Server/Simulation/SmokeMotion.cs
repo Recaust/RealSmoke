@@ -7,7 +7,9 @@ public static class SmokeMotion
 {
     private const float SmokeDragCoefficient = 0.2f;
     private const float BuoyancyAccelerationScale = 0.005f;
-    private const float WindImpulseScale = 0.5f;
+    // The engine's wind is a strength from 0 to about 1; full strength moves air at the speed the
+    // smoke used to reach when wind pushed it as a force.
+    public const double AirSpeedPerWindStrength = 1.6;
     // A full neighboring parcel (64) pushes at about 0.25 blocks/s².
     private const double DensityPushPerAmount = 0.004;
     private const float FullCellAmount = 1 / SmokeParcelLimits.VolumePerAmount;
@@ -17,11 +19,15 @@ public static class SmokeMotion
     private const double RandomWalkScale = 2;
     private const float NeutralBuoyancy = 3f;
 
-    public static void ApplyNonWindForces(
+    // Drag acts on the parcel's speed through the air, so smoke the wind carries is not braked by
+    // that sideways travel and rises as freely as smoke in still air.
+    public static void ApplyForces(
         float deltaTime,
         float environmentTemperature,
         float amount,
         float energy,
+        double windX,
+        double windZ,
         double randomX,
         double randomY,
         double randomZ,
@@ -40,7 +46,12 @@ public static class SmokeMotion
         x += RandomDisplacement(randomX, safeDeltaTime);
         y += RandomDisplacement(randomY, safeDeltaTime);
         z += RandomDisplacement(randomZ, safeDeltaTime);
-        GasUtils.ApplyDrag(ref x, ref y, ref z, SmokeDragCoefficient, safeDeltaTime);
+        double airX = FiniteComponent(windX) * AirSpeedPerWindStrength;
+        double airZ = FiniteComponent(windZ) * AirSpeedPerWindStrength;
+        double throughAirX = x - airX, throughAirZ = z - airZ;
+        GasUtils.ApplyDrag(ref throughAirX, ref y, ref throughAirZ, SmokeDragCoefficient, safeDeltaTime);
+        x = throughAirX + airX;
+        z = throughAirZ + airZ;
         if (isSettling)
         {
             double keptShare = Math.Max(0, 1 - SettlingDampingPerSecond * safeDeltaTime);
@@ -82,13 +93,6 @@ public static class SmokeMotion
             velocityY = FiniteComponent(velocityY) + towardNeighbor.Y * push;
             velocityZ = FiniteComponent(velocityZ) + towardNeighbor.Z * push;
         }
-    }
-
-    public static void ApplyWind(float deltaTime, double windX, double windZ, ref double velocityX, ref double velocityZ)
-    {
-        float safeDeltaTime = SafeDeltaTime(deltaTime);
-        velocityX = FiniteComponent(velocityX) + FiniteComponent(windX) * safeDeltaTime * WindImpulseScale;
-        velocityZ = FiniteComponent(velocityZ) + FiniteComponent(windZ) * safeDeltaTime * WindImpulseScale;
     }
 
     private static float SafeDeltaTime(float deltaTime)

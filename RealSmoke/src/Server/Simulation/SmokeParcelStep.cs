@@ -143,12 +143,15 @@ public static class SmokeParcelStep
         store.OutsideStates[denseIndex] = environment.IsOutside;
         if (environment.HasTemperature) store.EnvironmentTemperatures[denseIndex] = environment.Temperature;
 
+        bool isWindSheltered = SmokeWindShelter.IsSheltered(store.WindShelteredSteps[denseIndex]);
         store.GetVelocity(denseIndex, out double velocityX, out double velocityY, out double velocityZ);
-        SmokeMotion.ApplyNonWindForces(
+        SmokeMotion.ApplyForces(
             deltaTime,
             store.EnvironmentTemperatures[denseIndex],
             store.Amounts[denseIndex],
             store.Energies[denseIndex],
+            isWindSheltered ? 0 : environment.WindSpeedX,
+            isWindSheltered ? 0 : environment.WindSpeedZ,
             randomX,
             randomY,
             randomZ,
@@ -159,15 +162,8 @@ public static class SmokeParcelStep
         store.SetVelocity(denseIndex, velocityX, velocityY, velocityZ);
     }
 
-    public static void Complete(SmokeParcelStore store, int denseIndex, float deltaTime, SmokeEnvironmentSample environment)
+    public static void Complete(SmokeParcelStore store, int denseIndex, float deltaTime)
     {
-        if (!SmokeWindShelter.IsSheltered(store.WindShelteredSteps[denseIndex]))
-        {
-            store.GetVelocity(denseIndex, out double velocityX, out double velocityY, out double velocityZ);
-            SmokeMotion.ApplyWind(deltaTime, environment.WindSpeedX, environment.WindSpeedZ, ref velocityX, ref velocityZ);
-            store.SetVelocity(denseIndex, velocityX, velocityY, velocityZ);
-        }
-
         SmokeParcelLifecycle.Advance(store, denseIndex, deltaTime);
         SmokeParcelOperations.ApplyEnvironmentalHeatOrCold(store, denseIndex, deltaTime);
         float carbonDeltaTime = store.SemiporousStates[denseIndex] ? deltaTime * 2 : deltaTime;

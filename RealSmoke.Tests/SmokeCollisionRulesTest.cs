@@ -3,6 +3,7 @@ using RealSmoke.Smoke.Simulation;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SmokeCollisionRulesTest
 {
     private const double Tolerance = 0.0001;

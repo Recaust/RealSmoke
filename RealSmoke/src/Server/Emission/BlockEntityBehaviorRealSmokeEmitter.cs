@@ -14,6 +14,7 @@ namespace RealSmoke;
 public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
 {
     private const int MultiVentShareCount = 3;
+    private const int DeepestCover = 4;
 
     private Func<bool> _isSmoking;
     private Action _extinguish;
@@ -24,7 +25,11 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
     private int _smokeProduction;
     private SmokeContent _content;
     private int _ventAboveHeight;
-    private double? _cachedSolidTop;
+    private bool _ventAboveCover;
+    private Vec3d _emitFrom;
+    private int? _cachedVentAboveHeight;
+    private double? _cachedSourceSolidTop;
+    private double? _cachedVentAboveSolidTop;
     private bool _multiVent;
     private bool _canVentSideways;
     private bool _canVentFront;
@@ -41,6 +46,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
     private SmokeController _smokeController;
     private Action<float> _scheduledTick;
     private BlockPos _ventTarget;
+    private BlockPos _belowVentAbove;
 
     public int StoredSmoke
     {
@@ -59,13 +65,21 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
 
         _ba = _sapi.World.BlockAccessor;
 
+        Block block = Blockentity.Block;
         CompiledSmokeConfig config = ConfigCache<CompiledSmokeConfig>.GetOrCreate(
-            Blockentity.Block.Code.ToString(),
-            () => SmokeEmitterConfigurator.Compile(new SmokeEmitterJsonConfig(properties)));
+            block.Code.ToString(),
+            () =>
+            {
+                SmokeEmitterJsonConfig jsonConfig = new SmokeEmitterJsonConfig(properties);
+                string facing = jsonConfig.FacingVariant == null ? null : block.Variant[jsonConfig.FacingVariant];
+                return SmokeEmitterConfigurator.Compile(jsonConfig, block.Code.Path, facing);
+            });
 
         _baseSmokeProduction = config.SmokeProduction;
         _smokeProduction = CalculateSmokeProduction();
         _ventAboveHeight = config.VentAbove;
+        _ventAboveCover = config.VentAboveCover;
+        _emitFrom = config.EmitFrom;
         _multiVent = config.MultiVent;
         _canVentSideways = config.CanVentSideways;
         _canVentFront = config.CanVentFront;
@@ -75,6 +89,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         _getSmokeTemperature = config.TemperatureFunctionFactory(targetObject);
         _extinguish = config.ExtinguishActionFactory?.Invoke(targetObject);
         _ventTarget = Pos.Copy();
+        _belowVentAbove = Pos.Copy();
 
         ModSystem modSystem = _sapi.ModLoader.GetModSystem<ModSystem>();
         _tickSchedule = modSystem.EmitterTickSchedule;
@@ -117,13 +132,13 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         if (_settingsCheckTimer > _settingsCheckInterval)
         {
             _smokeProduction = CalculateSmokeProduction();
-            _cachedSolidTop = null;
+            ForgetSolidTops();
             _settingsCheckTimer = 0;
         }
         
         if (_canVentSideways) _chimneyRecheckTimer += deltaTime;
 
-        if (!_isSmoking()) _cachedSolidTop = null;
+        if (!_isSmoking()) ForgetSolidTops();
         else
         {
             StoredSmoke += IsSmallEmitter
@@ -140,11 +155,46 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
     }
 
     // A pit kiln's box grows from a blade of grass to a full block after the emitter is initialized,
-    // and a burning coal pile loses layers, so the cache lapses with the settings check. A coal pile
-    // reports a flat particle box whatever its height, hence the collision boxes too.
-    private double SolidTop => _cachedSolidTop ??= Math.Max(
-        SmokeUtils.SolidTop(Blockentity.Block.GetCollisionBoxes(_ba, Pos)),
-        SmokeUtils.SolidTop(Blockentity.Block.GetParticleCollisionBoxes(_ba, Pos)));
+    // a burning coal pile loses layers, and the block over a charcoal pit can be dug away, so the caches
+    // lapse with the settings check. A coal pile reports a flat particle box whatever its height, hence
+    // the collision boxes too.
+    private double SourceSolidTop => _cachedSourceSolidTop ??= SmokeUtils.SolidTop(_ba, Pos);
+    private double VentAboveSolidTop
+    {
+        get
+        {
+            if (_cachedVentAboveSolidTop.HasValue) return _cachedVentAboveSolidTop.Value;
+
+            int ventAboveHeight = VentAboveHeight;
+            _cachedVentAboveSolidTop = SmokeUtils.SolidTop(_ba, _belowVentAbove.Set(Pos).Up(ventAboveHeight - 1));
+            return _cachedVentAboveSolidTop.Value;
+        }
+    }
+
+    private int VentAboveHeight => _cachedVentAboveHeight ??= _ventAboveCover ? HeightAboveCover() : _ventAboveHeight;
+
+    // A charcoal pit is buried under however much soil the player heaps on it; its smoke leaves from the
+    // first cell above that it can rise into, as vanilla's does.
+    private int HeightAboveCover()
+    {
+        BlockPos below = _belowVentAbove.Set(Pos);
+        BlockPos cell = _ventTarget.Set(Pos);
+        for (int height = 1; height <= DeepestCover; height++)
+        {
+            cell.Up();
+            if (GasUtils.IsAdjacentSidePorous(_ba, below, cell)) return height;
+            below.Up();
+        }
+
+        return DeepestCover;
+    }
+
+    private void ForgetSolidTops()
+    {
+        _cachedSourceSolidTop = null;
+        _cachedVentAboveSolidTop = null;
+        _cachedVentAboveHeight = null;
+    }
 
     private int CalculateSmokeProduction()
     {
@@ -180,15 +230,16 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
             TryVentTowardChimney(smokeTemp, ref amountToVent);
         }
         
-        BlockPos targetPos = _ventTarget.Set(Pos).Up(_ventAboveHeight);
+        double ventAboveSolidTop = VentAboveSolidTop;
+        BlockPos targetPos = _ventTarget.Set(Pos).Up(VentAboveHeight);
         if (_multiVent)
         {
             SmokeUtils.TryMultiVentSmoke(
-                _ba, _smokeController, _sapi.World.Rand, Pos, SolidTop, targetPos, smokeTemp, MultiVentShare(amountToVent), _content, ref amountToVent);
+                _ba, _smokeController, _sapi.World.Rand, Pos, ventAboveSolidTop, _emitFrom, targetPos, smokeTemp, MultiVentShare(amountToVent), _content, ref amountToVent);
         }
         else
         {
-            SmokeUtils.TryVentSmoke(_ba, _smokeController, _sapi.World.Rand, Pos, SolidTop, targetPos, smokeTemp, _content, ref amountToVent);
+            SmokeUtils.TryVentSmoke(_ba, _smokeController, _sapi.World.Rand, Pos, ventAboveSolidTop, _emitFrom, targetPos, smokeTemp, _content, ref amountToVent);
         }
         
         if (amountToVent >= SmokeUtils.MinimumVentAmount)
@@ -212,8 +263,8 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
 
         var successful = _multiVent
             ? SmokeUtils.TryMultiVentSmoke(
-                _ba, _smokeController, _sapi.World.Rand, Pos, SolidTop, _chimneyDirection, smokeTemp, MultiVentShare(releasable), _content, ref releasable)
-            : SmokeUtils.TryVentSmoke(_ba, _smokeController, _sapi.World.Rand, Pos, SolidTop, _chimneyDirection, smokeTemp, _content, ref releasable);
+                _ba, _smokeController, _sapi.World.Rand, Pos, SourceSolidTop, _emitFrom, _chimneyDirection, smokeTemp, MultiVentShare(releasable), _content, ref releasable)
+            : SmokeUtils.TryVentSmoke(_ba, _smokeController, _sapi.World.Rand, Pos, SourceSolidTop, _emitFrom, _chimneyDirection, smokeTemp, _content, ref releasable);
         
         if ( ! successful )
         {
@@ -226,7 +277,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
     private void TryVentFront(int smokeTemp, ref int releasable)
     {
         BlockPos inFront = _ventTarget.Set(Pos).Add(GasUtils.HorizontalFacing(Block).Opposite);
-        SmokeUtils.TryVentSmoke(_ba, _smokeController, _sapi.World.Rand, Pos, SolidTop, inFront, smokeTemp, _content, ref releasable);
+        SmokeUtils.TryVentSmoke(_ba, _smokeController, _sapi.World.Rand, Pos, SourceSolidTop, null, inFront, smokeTemp, _content, ref releasable);
     }
     
     private static readonly BlockFacing[] directions = { BlockFacing.EAST, BlockFacing.WEST, BlockFacing.NORTH, BlockFacing.SOUTH };
@@ -245,7 +296,7 @@ public class BlockEntityBehaviorRealSmokeEmitter : BlockEntityBehavior
         foreach (int idx in indices)
         {
             BlockPos sideways = _ventTarget.Set(Pos).Add(directions[idx]);
-            SmokeUtils.TryVentSmoke(_ba, _smokeController, _sapi.World.Rand, Pos, SolidTop, sideways, smokeTemp, _content, ref releasable);
+            SmokeUtils.TryVentSmoke(_ba, _smokeController, _sapi.World.Rand, Pos, SourceSolidTop, null, sideways, smokeTemp, _content, ref releasable);
             if (releasable < SmokeUtils.MinimumVentAmount) return;
         }
     }

@@ -6,6 +6,7 @@ using Vintagestory.API.MathTools;
 
 namespace RealSmoke.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public class SmokeParcelAuthorityTest
 {
     [Fact]
@@ -176,17 +177,17 @@ public class SmokeParcelAuthorityTest
         authority.TryCreate(state, out SmokeParcelHandle target);
 
         Assert.True(authority.TryTransferIntoNearest(
-            new Vec3d(-1, 2, 3), 0, 0, 10, 100, new SmokeContent(0, 1, 0),
+            new SmokeQueryCylinder(new Vec3d(-1, 2, 3), 0, 0), 10, 100, new SmokeContent(0, 1, 0),
             out int accepted, out int unaccepted));
         Assert.Equal(10, accepted + unaccepted);
         Assert.Equal(4, accepted);
         Assert.True(authority.TryGet(target, out SmokeParcelState updated));
         Assert.Equal(64, updated.Amount);
-        Assert.Equal(64, authority.GetAmount(new Vec3d(-1, 2, 3), 0, 0));
+        Assert.Equal(64, authority.GetAmount(new SmokeQueryCylinder(new Vec3d(-1, 2, 3), 0, 0)));
         Assert.True(updated.Energy > state.Energy);
 
         Assert.True(authority.TryTransferIntoNearest(
-            new Vec3d(-1, 2, 3), 0, 0, unaccepted, 100, new SmokeContent(0, 1, 0),
+            new SmokeQueryCylinder(new Vec3d(-1, 2, 3), 0, 0), unaccepted, 100, new SmokeContent(0, 1, 0),
             out accepted, out int stillUnaccepted));
         Assert.Equal(0, accepted);
         Assert.Equal(unaccepted, stillUnaccepted);
@@ -198,7 +199,7 @@ public class SmokeParcelAuthorityTest
         SmokeParcelAuthority authority = new SmokeParcelAuthority(1);
 
         Assert.False(authority.TryTransferIntoNearest(
-            new Vec3d(), 0, 0, 7, 100, new SmokeContent(1, 0, 0),
+            new SmokeQueryCylinder(new Vec3d(), 0, 0), 7, 100, new SmokeContent(1, 0, 0),
             out int accepted, out int unaccepted));
         Assert.Equal(0, accepted);
         Assert.Equal(7, unaccepted);
@@ -217,13 +218,52 @@ public class SmokeParcelAuthorityTest
         authority.RebuildIndex();
         Vec3d center = new Vec3d(4, 0, 4);
         authority.TryFindNearest(center, 4, 1, SmokeParcelHandle.Invalid, out _);
-        authority.GetAmount(center, 4, 1);
+        authority.GetAmount(new SmokeQueryCylinder(center, 4, 1));
+        authority.GetAmount(new SmokeQueryBox(3, -1, 3, 5, 1, 5));
 
         long before = System.GC.GetAllocatedBytesForCurrentThread();
         authority.TryFindNearest(center, 4, 1, SmokeParcelHandle.Invalid, out _);
-        authority.GetAmount(center, 4, 1);
+        authority.GetAmount(new SmokeQueryCylinder(center, 4, 1));
+        authority.GetAmount(new SmokeQueryBox(3, -1, 3, 5, 1, 5));
         long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Equal(0, allocated);
+    }
+
+    [Fact]
+    public void A_box_query_counts_only_parcels_inside_it_whether_indexed_created_or_relocated()
+    {
+        SmokeParcelAuthority authority = new SmokeParcelAuthority(8);
+        CreateWithAmount(authority, new FastVec3d(0.5, 0.25, 0.5), 1, out _);
+        CreateWithAmount(authority, new FastVec3d(0.5, 0.75, 0.5), 2, out SmokeParcelHandle relocated);
+        authority.RebuildIndex();
+        CreateWithAmount(authority, new FastVec3d(0.9, 0.1, 0.9), 4, out _);
+        CreateWithAmount(authority, new FastVec3d(0.5, 1.05, 0.5), 8, out _);
+        SmokeQueryBox lowerHalf = new SmokeQueryBox(0, 0, 0, 1, 0.5, 1);
+
+        Assert.Equal(1 + 4, authority.GetAmount(lowerHalf));
+
+        authority.TryRelocate(relocated, new FastVec3d(0.2, 0.4, 0.2), new FastVec3d());
+        Assert.Equal(1 + 2 + 4, authority.GetAmount(lowerHalf));
+    }
+
+    [Fact]
+    public void A_box_transfer_refuses_a_parcel_outside_the_box()
+    {
+        SmokeParcelAuthority authority = new SmokeParcelAuthority(1);
+        CreateWithAmount(authority, new FastVec3d(0.5, 0.55, 0.5), 10, out _);
+
+        Assert.False(authority.TryTransferIntoNearest(
+            new SmokeQueryBox(0, 0, 0, 1, 0.5, 1), 5, 100, new SmokeContent(0, 1, 0),
+            out int accepted, out int unaccepted));
+        Assert.Equal(0, accepted);
+        Assert.Equal(5, unaccepted);
+    }
+
+    private static void CreateWithAmount(SmokeParcelAuthority authority, FastVec3d position, int amount,
+        out SmokeParcelHandle parcel)
+    {
+        authority.TryCreate(new SmokeParcelState(position, new FastVec3d(), new FastVec3d(),
+            amount, 100, 0, 0, 0, 0, 0, 0, false, false), out parcel);
     }
 }

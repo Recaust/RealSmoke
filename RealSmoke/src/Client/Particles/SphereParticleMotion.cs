@@ -145,7 +145,7 @@ public static class SphereParticleMotion
         return Math.Min(age / FadeInShare, FadeOutRemaining(age));
     }
 
-    private static float ClampedRadius(float radius)
+    public static float ClampedRadius(float radius)
     {
         return float.IsFinite(radius) ? Math.Clamp(radius, SmallestVisibleRadius, MaximumRadius) : SmallestVisibleRadius;
     }

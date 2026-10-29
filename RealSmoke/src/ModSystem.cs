@@ -50,6 +50,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
 
         api.RegisterEntity(EntitySmokeLegacy.ClassName, typeof(EntitySmokeLegacy));
         api.RegisterEntityBehaviorClass("entityasphyxiate", typeof(EntityBehaviorAsphyxiate));
+        api.RegisterEntityBehaviorClass(EntityBehaviorRealSmokeCarried.Code, typeof(EntityBehaviorRealSmokeCarried));
 
         api.RegisterBlockEntityBehaviorClass("BlockEntityBehaviorRealSmokeEmitter", typeof(BlockEntityBehaviorRealSmokeEmitter));
         api.RegisterBlockEntityBehaviorClass(BlockEntityBehaviorRealGasPump.ClassName, typeof(BlockEntityBehaviorRealGasPump));
@@ -60,6 +61,17 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
             .RegisterMessageType<SmokeParcelDebugBatch>()
             .RegisterMessageType<SmokeConfigUpdate>()
             .RegisterMessageType<SmokeParcelCountReport>();
+    }
+
+    public override void AssetsFinalize(ICoreAPI api)
+    {
+        base.AssetsFinalize(api);
+        if (api.Side != EnumAppSide.Server) return;
+
+        foreach (CollectibleObject collectible in api.World.Collectibles)
+        {
+            CarriedSmokeConfig.For(collectible, api.Logger);
+        }
     }
 
     public override void StartClientSide(ICoreClientAPI api)
@@ -93,6 +105,8 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         api.Event.RegisterGameTickListener(elapsedSeconds => serverSchedule.Advance(elapsedSeconds,
             smokeController.AdvanceServerSlice, replicationService.OnReplicationSliceTick,
             EmitterTickSchedule.Advance), SmokeServerSchedule.SliceMilliseconds);
+        api.Event.OnEntitySpawn += entity => EntityBehaviorRealSmokeCarried.AttachIfCarryingSmoke(entity, api.Logger);
+        api.Event.OnEntityLoaded += entity => EntityBehaviorRealSmokeCarried.AttachIfCarryingSmoke(entity, api.Logger);
         api.Event.RegisterGameTickListener(_ =>
         {
             ConfigManager.PollModConfig(api);

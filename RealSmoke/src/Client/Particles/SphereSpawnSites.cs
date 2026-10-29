@@ -8,25 +8,27 @@ namespace RealSmoke;
 // measured once from one pass over the nearby collision boxes and then dealt out particle by particle.
 public sealed class SphereSpawnSites
 {
-    public const double SiteSpacing = SphereParticleOcclusion.SpawnOpeningVoxels / SphereParticleOcclusion.VoxelsPerBlock;
-    public const double MaximumSpawnOffset = SiteSpacing / 2;
-
     private const int SitesPerAxis = 3;
     private const int SiteCount = SitesPerAxis * SitesPerAxis * SitesPerAxis;
     private const int CenterSiteOffset = SitesPerAxis / 2;
     private const int BoundsPerObstacle = 6;
+    public const double MinimumSiteSpacing = 1 / SphereParticleOcclusion.VoxelsPerBlock;
 
     private readonly List<double> obstacleBounds = new List<double>();
     private readonly double[] siteRooms = new double[SiteCount];
     private readonly Vec3d parcelPosition = new Vec3d();
     private readonly Vec3d siteScratch = new Vec3d();
     private double roomCap;
+    private double siteSpacing;
 
-    public double Reach => SiteSpacing * CenterSiteOffset + roomCap;
+    public double Reach => siteSpacing * CenterSiteOffset + roomCap;
 
-    public void Begin(Vec3d parcel, float largestRadius)
+    private double MaximumSpawnOffset => siteSpacing / 2;
+
+    public void Begin(Vec3d parcel, float largestRadius, double siteSpacing)
     {
         parcelPosition.Set(parcel);
+        this.siteSpacing = double.IsFinite(siteSpacing) && siteSpacing > 0 ? siteSpacing : MinimumSiteSpacing;
         roomCap = float.IsFinite(largestRadius) ? Math.Max(largestRadius, 0f) + MaximumSpawnOffset : 0;
         obstacleBounds.Clear();
     }
@@ -139,7 +141,7 @@ public sealed class SphereSpawnSites
         return radius > room ? MathF.BitDecrement(radius) : radius;
     }
 
-    private static double SiteOffset(int index) => (index - CenterSiteOffset) * SiteSpacing;
+    private double SiteOffset(int index) => (index - CenterSiteOffset) * siteSpacing;
 
     private static double SpawnOffset(Random random, double limit) => (random.NextDouble() * 2 - 1) * limit;
 }
