@@ -1,0 +1,113 @@
+--- a/RealSmoke/src/Client/Particles/SphereSmokeParticles.cs
++++ b/RealSmoke/src/Client/Particles/SphereSmokeParticles.cs
+@@ -18,6 +18,7 @@
+ public struct SphereParticlePlan
+ {
+     public int Count;
++    public float DriftSpread;
+     public float StartRadius;
+     public float PersistentDepth;
+     public float SteamDepth;
+@@ -50,7 +51,7 @@
+ 
+     private const float SpawnIntervalSeconds = 0.8f;
+     private const float BaseDriftSpread = 0.3f;
+-    private const float DriftSpreadPerParticle = 0.06f;
++    private const float DriftSpreadPerAmount = 0.006f;
+     private const float RollReferenceTilt = 0.5f;
+     private const float RollMultiplier = 0.5f;
+     private const float RollMultiplierVariance = 0.1f;
+@@ -137,6 +138,7 @@
+         return new SphereParticlePlan
+         {
+             Count = count,
++            DriftSpread = BaseDriftSpread + DriftSpreadPerAmount * appearance.Amount,
+             StartRadius = startRadius,
+             PersistentDepth = persistentDepth,
+             SteamDepth = steamDepth,
+@@ -213,7 +215,7 @@
+ 
+     public static SphereParticleSpawn CreateSpawn(in SphereParticlePlan plan, Random random)
+     {
+-        float driftSpread = BaseDriftSpread + DriftSpreadPerParticle * Math.Clamp(plan.Count, 1, MaximumSpheresPerTick);
++        float driftSpread = float.IsFinite(plan.DriftSpread) && plan.DriftSpread >= 0 ? plan.DriftSpread : BaseDriftSpread;
+         float radius = Math.Clamp(Vary(plan.StartRadius, plan.StartRadius * RadiusVarianceShare, random.NextDouble()),
+             SphereParticleMotion.SmallestVisibleRadius, SphereParticleMotion.MaximumRadius);
+         float lifeLength = Math.Clamp(plan.LifeLength * (1f - LifeVarianceShare * (float)random.NextDouble()),
+--- a/RealSmoke.Tests/SphereSmokeParticlesTest.cs
++++ b/RealSmoke.Tests/SphereSmokeParticlesTest.cs
+@@ -655,12 +655,12 @@
+     }
+ 
+     [Fact]
+-    public void More_planned_particles_increase_drift_on_every_axis_without_changing_particle_matter()
++    public void A_wider_drift_spread_increases_drift_on_every_axis_without_changing_particle_matter()
+     {
+         SphereParticlePlan plan = Plan();
+-        plan.Count = 1;
++        plan.DriftSpread = 0.3f;
+         SphereParticleSpawn thin = SphereSmokeParticles.CreateSpawn(plan, new Random(7));
+-        plan.Count = 10;
++        plan.DriftSpread = 0.9f;
+         SphereParticleSpawn thick = SphereSmokeParticles.CreateSpawn(plan, new Random(7));
+ 
+         Assert.True(Math.Abs(thick.VelocityX - plan.VelocityX) > Math.Abs(thin.VelocityX - plan.VelocityX));
+@@ -674,6 +674,41 @@
+     }
+ 
+     [Fact]
++    public void A_parcel_with_more_smoke_plans_a_wider_drift_spread()
++    {
++        SphereParticlePlan small = SphereSmokeParticles.PlanSpheres(SmokeParcels.Parcel(amount: 4f));
++        SphereParticlePlan large = SphereSmokeParticles.PlanSpheres(SmokeParcels.Parcel(amount: 32f));
++
++        Assert.True(large.DriftSpread > small.DriftSpread);
++    }
++
++    [Fact]
++    public void A_faint_parcel_spreads_as_wide_as_a_dense_one_with_the_same_amount()
++    {
++        SphereParticlePlan dense = SphereSmokeParticles.PlanSpheres(SmokeParcels.Parcel(amount: 32f));
++        SphereParticlePlan faint = SphereSmokeParticles.PlanSpheres(
++            SmokeParcels.Parcel(amount: 32f, temperature: 250f, carbon: 0f, moisture: 1f, unburnt: 0f));
++
++        Assert.True(faint.Count < dense.Count);
++        Assert.Equal(dense.DriftSpread, faint.DriftSpread);
++    }
++
++    [Theory]
++    [InlineData(float.NaN)]
++    [InlineData(float.PositiveInfinity)]
++    [InlineData(-1f)]
++    public void An_invalid_drift_spread_still_gives_finite_bounded_velocities(float driftSpread)
++    {
++        SphereParticlePlan plan = Plan();
++        plan.DriftSpread = driftSpread;
++
++        SphereParticleSpawn spawn = SphereSmokeParticles.CreateSpawn(plan, new Random(7));
++
++        Assert.True(float.IsFinite(spawn.VelocityX) && float.IsFinite(spawn.VelocityY) && float.IsFinite(spawn.VelocityZ));
++        Assert.True(Math.Abs(spawn.VelocityX - plan.VelocityX) <= 1f);
++    }
++
++    [Fact]
+     public void A_particle_varied_in_size_carries_the_same_matter_as_the_plan_gave_it()
+     {
+         SphereParticlePlan plan = Plan();
+--- a/.agents/PLAN.md
++++ b/.agents/PLAN.md
+@@ -632,9 +632,11 @@
+ 
+ **Particle drift variation (implemented).** Each spawn draws independent velocity offsets on
+ X, Y and Z around the parcel's planned motion. One full spread range is calculated as
+-`0.3 + 0.03 * plan.Count`, with the count clamped between one and the batch limit.
+-The thickness preference controls spawn frequency only. `BaseDriftSpread` and
+-`DriftSpreadPerParticle` tune that formula.
++`0.3 + 0.006 * parcel amount`, planned once per parcel as `SphereParticlePlan.DriftSpread`. It
++follows the smoke the parcel holds rather than the particle count, since the count drops wherever
++visibility thins the particles out, and a faint parcel would otherwise spread less than a dense one
++of the same amount. The thickness preference controls spawn frequency only. `BaseDriftSpread` and
++`DriftSpreadPerAmount` tune that formula.
+ Each axis draws independently within plus or minus half that range. Separate draws remove the diagonal correlation and shared rise speed that
+ kept a batch moving together. Attached particles preserve these offsets as decaying local drift around
+ replicated velocity rather than the planned buoyant rise. Spawn variation has

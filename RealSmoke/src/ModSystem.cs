@@ -92,6 +92,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         api.Event.RegisterRenderer(debugRenderer, EnumRenderStage.Opaque, "realsmoke-parcel-debug");
         api.Event.RegisterGameTickListener(particleSpawner.OnTick, SmokeParcelParticleSpawner.SliceMilliseconds);
         api.Event.RegisterGameTickListener(_ => ClientConfigManager.PollClientConfig(api), ConfigPollIntervalMilliseconds);
+        RegisterClientCommands(api);
     }
 
     public override void StartServerSide(ICoreServerAPI api)
@@ -162,6 +163,27 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
             .RequiresPlayer()
             .HandleWith(args => ToggleParcelDebug((IServerPlayer)args.Caller.Player, args[0] as int? ?? DefaultDebugRadius))
             .EndSub();
+    }
+
+    private static void RegisterClientCommands(ICoreClientAPI api)
+    {
+        api.ChatCommands.Create("realsmoke")
+            .RequiresPrivilege(Privilege.chat)
+            .WithDescription("Client-side RealSmoke preferences.")
+            .BeginSub("square")
+            .WithDescription("Draws smoke particles as flat squares.")
+            .HandleWith(_ => SetParticleShape(api, square: true))
+            .EndSub()
+            .BeginSub("round")
+            .WithDescription("Draws smoke particles as spheres.")
+            .HandleWith(_ => SetParticleShape(api, square: false))
+            .EndSub();
+    }
+
+    private static TextCommandResult SetParticleShape(ICoreClientAPI api, bool square)
+    {
+        ClientConfigManager.SetSquareSmokeParticles(api, square);
+        return TextCommandResult.Success(square ? "Smoke particles are now square." : "Smoke particles are now round.");
     }
 
     private static bool IsValidCommandRadius(int radius) => radius >= MinimumCommandRadius && radius <= MaximumCommandRadius;

@@ -43,6 +43,12 @@ public class ClientConfigManager
         }
     }
 
+    public static void SetSquareSmokeParticles(ICoreAPI api, bool square)
+    {
+        RealSmokeClientConfig.Instance.SquareSmokeParticles = square;
+        api.StoreModConfig(RealSmokeClientConfig.Instance, RealSmokeClientConfig.ConfigPath);
+    }
+
     internal static bool ApplyPolledConfig(RealSmokeClientConfig diskConfig)
     {
         ValidateConfig(diskConfig);

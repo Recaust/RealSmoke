@@ -77,7 +77,14 @@ public class SphereParticle : ParticleBase
 
     public void OnSpawned(ParticlePhysics physicsSim, long spawnOrdinal)
     {
-        SlowTick(physicsSim);
+        try
+        {
+            SlowTick(physicsSim);
+        }
+        catch (Exception)
+        {
+            Alive = false;
+        }
         tickCount = SphereParticleSlowSchedule.InitialCounter(spawnOrdinal);
     }
 
@@ -89,43 +96,19 @@ public class SphereParticle : ParticleBase
         TickNow(step.Seconds, step.Seconds, api, physicsSim);
     }
 
+    // This runs on the particle thread, but the collision boxes of doors, trapdoors and rotatable
+    // blocks come from block entities that the main thread replaces as chunks load and doors swing,
+    // so a read can land mid-change and throw. Losing one particle is invisible; an exception
+    // escaping this thread takes the whole client down.
     public override void TickNow(float dt, float physicsdt, ICoreClientAPI api, ParticlePhysics physicsSim)
     {
-        SecondsAlive += dt;
-        if (SecondsAlive >= LifeLength || Following.OpacityMultiplier <= 0)
+        try
+        {
+            Advance(dt, api, physicsSim);
+        }
+        catch (Exception)
         {
             Alive = false;
-            return;
-        }
-
-        float ageFraction = SphereParticleMotion.AgeFraction(SecondsAlive, LifeLength);
-        Radius = SphereParticleMotion.RadiusAt(StartRadius, GrowthRate, SecondsAlive);
-        float depth = SphereParticleMotion.OpticalDepth(PersistentDepth, RemainingSteamDepth(), StartRadius, Radius);
-        float opacity = SphereParticleMotion.OpacityAt(depth, ageFraction) * Following.OpacityMultiplier;
-        IsDrawn = SphereParticleMotion.ShouldDraw(IsDrawn, opacity);
-        ColorAlpha = SphereParticleMotion.DrawnAlpha(IsDrawn, opacity);
-
-        if (!Following.IsAttached) Velocity.Y += Buoyancy * dt;
-
-        double previousX = Position.X;
-        double previousY = Position.Y;
-        double previousZ = Position.Z;
-        motion.Set(Velocity.X * dt, Velocity.Y * dt, Velocity.Z * dt);
-        if (Following.IsAttached)
-        {
-            if (!Following.IsStopped) MoveWithParcelCollision(physicsSim, dt);
-        }
-        else
-        {
-            updatePositionWithCollision(dt, api, physicsSim, SphereParticleMotion.CollisionSize);
-        }
-        motion.Set((float)(Position.X - previousX), (float)(Position.Y - previousY), (float)(Position.Z - previousZ));
-        SpinAngle = SphereParticleMotion.AdvanceRoll(SpinAngle, motion.Length(), Radius, RollMultiplier, dt);
-
-        tickCount++;
-        if (tickCount > SlowTickInterval)
-        {
-            SlowTick(physicsSim);
         }
     }
 
@@ -166,6 +149,46 @@ public class SphereParticle : ParticleBase
         instanceBytes[rgbaPosition++] = HighlightShare;
 
         buffer.Flags[flagPosition++] = VertexFlags;
+    }
+
+    private void Advance(float dt, ICoreClientAPI api, ParticlePhysics physicsSim)
+    {
+        SecondsAlive += dt;
+        if (SecondsAlive >= LifeLength || Following.OpacityMultiplier <= 0)
+        {
+            Alive = false;
+            return;
+        }
+
+        float ageFraction = SphereParticleMotion.AgeFraction(SecondsAlive, LifeLength);
+        Radius = SphereParticleMotion.RadiusAt(StartRadius, GrowthRate, SecondsAlive);
+        float depth = SphereParticleMotion.OpticalDepth(PersistentDepth, RemainingSteamDepth(), StartRadius, Radius);
+        float opacity = SphereParticleMotion.OpacityAt(depth, ageFraction) * Following.OpacityMultiplier;
+        IsDrawn = SphereParticleMotion.ShouldDraw(IsDrawn, opacity);
+        ColorAlpha = SphereParticleMotion.DrawnAlpha(IsDrawn, opacity);
+
+        if (!Following.IsAttached) Velocity.Y += Buoyancy * dt;
+
+        double previousX = Position.X;
+        double previousY = Position.Y;
+        double previousZ = Position.Z;
+        motion.Set(Velocity.X * dt, Velocity.Y * dt, Velocity.Z * dt);
+        if (Following.IsAttached)
+        {
+            if (!Following.IsStopped) MoveWithParcelCollision(physicsSim, dt);
+        }
+        else
+        {
+            updatePositionWithCollision(dt, api, physicsSim, SphereParticleMotion.CollisionSize);
+        }
+        motion.Set((float)(Position.X - previousX), (float)(Position.Y - previousY), (float)(Position.Z - previousZ));
+        SpinAngle = SphereParticleMotion.AdvanceRoll(SpinAngle, motion.Length(), Radius, RollMultiplier, dt);
+
+        tickCount++;
+        if (tickCount > SlowTickInterval)
+        {
+            SlowTick(physicsSim);
+        }
     }
 
     private void MoveWithParcelCollision(ParticlePhysics physicsSim, float dt)

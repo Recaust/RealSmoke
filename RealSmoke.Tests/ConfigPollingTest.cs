@@ -146,6 +146,35 @@ public class ConfigPollingTest
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_chosen_particle_shape_is_saved_and_survives_the_next_poll(bool square)
+    {
+        RealSmokeClientConfig previous = RealSmokeClientConfig.Instance;
+        try
+        {
+            RealSmokeClientConfig.Instance = new RealSmokeClientConfig { SquareSmokeParticles = !square };
+            string storedJson = null;
+            ICoreAPI api = (ICoreAPI)Proxy(typeof(ICoreAPI), (method, arguments) => method.Name switch
+            {
+                "StoreModConfig" => storedJson = JsonConvert.SerializeObject(arguments[0]),
+                "LoadModConfig" => JsonConvert.DeserializeObject<RealSmokeClientConfig>(storedJson),
+                _ => throw new InvalidOperationException(method.Name)
+            });
+
+            ClientConfigManager.SetSquareSmokeParticles(api, square);
+            ClientConfigManager.PollClientConfig(api);
+
+            Assert.Equal(square, RealSmokeClientConfig.Instance.SquareSmokeParticles);
+        }
+        finally
+        {
+            ClientConfigManager.UnloadModClientConfig();
+            RealSmokeClientConfig.Instance = previous;
+        }
+    }
+
     private static ICoreAPI RecordingApi(Action onPublished, Func<RealSmokeConfig> loadModConfig)
     {
         Type worldType = typeof(ICoreAPI).GetProperty("World").PropertyType;

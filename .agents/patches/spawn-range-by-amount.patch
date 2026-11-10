@@ -1,0 +1,242 @@
+--- a/RealSmoke/src/Client/Particles/SphereSmokeParticles.cs
++++ b/RealSmoke/src/Client/Particles/SphereSmokeParticles.cs
+@@ -19,6 +19,7 @@
+ {
+     public int Count;
+     public float DriftSpread;
++    public float SpawnSiteSpacing;
+     public float StartRadius;
+     public float PersistentDepth;
+     public float SteamDepth;
+@@ -70,6 +71,8 @@
+     private const float ShortestEvaporationSeconds = 0.1f;
+ 
+     private const float ParcelRadiusPerCubeRootAmount = 0.1f;
++    // Particles are placed across one and a half site spacings either side, so a full parcel reaches 0.6 blocks.
++    private const float SpawnSiteSpacingPerParcelRadius = 1f;
+     private const float ParticlesPerAmount = 0.1f;
+     private const float PlumeWideningPerBlock = 0.6f;
+     private const float MassExtinction = 0.105f;
+@@ -139,6 +142,8 @@
+         {
+             Count = count,
+             DriftSpread = BaseDriftSpread + DriftSpreadPerAmount * appearance.Amount,
++            SpawnSiteSpacing = Math.Max(parcelRadius * SpawnSiteSpacingPerParcelRadius,
++                (float)SphereSpawnSites.MinimumSiteSpacing),
+             StartRadius = startRadius,
+             PersistentDepth = persistentDepth,
+             SteamDepth = steamDepth,
+--- a/RealSmoke/src/Client/Particles/SphereSpawnSites.cs
++++ b/RealSmoke/src/Client/Particles/SphereSpawnSites.cs
+@@ -8,25 +8,27 @@
+ // measured once from one pass over the nearby collision boxes and then dealt out particle by particle.
+ public sealed class SphereSpawnSites
+ {
+-    public const double SiteSpacing = SphereParticleOcclusion.SpawnOpeningVoxels / SphereParticleOcclusion.VoxelsPerBlock;
+-    public const double MaximumSpawnOffset = SiteSpacing / 2;
+-
+     private const int SitesPerAxis = 3;
+     private const int SiteCount = SitesPerAxis * SitesPerAxis * SitesPerAxis;
+     private const int CenterSiteOffset = SitesPerAxis / 2;
+     private const int BoundsPerObstacle = 6;
++    public const double MinimumSiteSpacing = 1 / SphereParticleOcclusion.VoxelsPerBlock;
+ 
+     private readonly List<double> obstacleBounds = new List<double>();
+     private readonly double[] siteRooms = new double[SiteCount];
+     private readonly Vec3d parcelPosition = new Vec3d();
+     private readonly Vec3d siteScratch = new Vec3d();
+     private double roomCap;
++    private double siteSpacing;
++
++    public double Reach => siteSpacing * CenterSiteOffset + roomCap;
+ 
+-    public double Reach => SiteSpacing * CenterSiteOffset + roomCap;
++    private double MaximumSpawnOffset => siteSpacing / 2;
+ 
+-    public void Begin(Vec3d parcel, float largestRadius)
++    public void Begin(Vec3d parcel, float largestRadius, double siteSpacing)
+     {
+         parcelPosition.Set(parcel);
++        this.siteSpacing = double.IsFinite(siteSpacing) && siteSpacing > 0 ? siteSpacing : MinimumSiteSpacing;
+         roomCap = float.IsFinite(largestRadius) ? Math.Max(largestRadius, 0f) + MaximumSpawnOffset : 0;
+         obstacleBounds.Clear();
+     }
+@@ -139,7 +141,7 @@
+         return radius > room ? MathF.BitDecrement(radius) : radius;
+     }
+ 
+-    private static double SiteOffset(int index) => (index - CenterSiteOffset) * SiteSpacing;
++    private double SiteOffset(int index) => (index - CenterSiteOffset) * siteSpacing;
+ 
+     private static double SpawnOffset(Random random, double limit) => (random.NextDouble() * 2 - 1) * limit;
+ }
+--- a/RealSmoke/src/Client/Particles/SphereParticleSystem.cs
++++ b/RealSmoke/src/Client/Particles/SphereParticleSystem.cs
+@@ -176,9 +176,9 @@
+ 
+     public void CommitParcelRevision() => parcelSnapshots.CommitPublish();
+ 
+-    public SphereSpawnSites MeasureSpawnSites(Vec3d parcelPosition, float largestRadius)
++    public SphereSpawnSites MeasureSpawnSites(Vec3d parcelPosition, float largestRadius, double siteSpacing)
+     {
+-        spawnSites.Begin(parcelPosition, largestRadius);
++        spawnSites.Begin(parcelPosition, largestRadius, siteSpacing);
+         IBlockAccessor blockAccessor = particlePhysics.BlockAccess;
+         BlockPos blockPosition = spawnSiteBlockPosition;
+         double reach = spawnSites.Reach;
+--- a/RealSmoke/src/Client/Particles/SmokeParcelParticleSpawner.cs
++++ b/RealSmoke/src/Client/Particles/SmokeParcelParticleSpawner.cs
+@@ -263,7 +263,7 @@
+         }
+ 
+         parcelPositionScratch.Set(replica.PositionX, replica.PositionY, replica.PositionZ);
+-        SphereSpawnSites sites = spheres.MeasureSpawnSites(parcelPositionScratch, largestRadius);
++        SphereSpawnSites sites = spheres.MeasureSpawnSites(parcelPositionScratch, largestRadius, plan.SpawnSiteSpacing);
+         for (int sphereIndex = 0; sphereIndex < sphereCount; sphereIndex++)
+         {
+             ref SphereParticleSpawn request = ref batchRequests[sphereIndex];
+--- a/RealSmoke.Tests/SphereSpawnPlacementTest.cs
++++ b/RealSmoke.Tests/SphereSpawnPlacementTest.cs
+@@ -14,6 +14,8 @@
+         new Cuboidf(-1, -1, -1, 2, 0.2f, 2), new Cuboidf(-1, 0.8f, -1, 2, 2, 2)
+     };
+     private const float RequestedRadius = 0.5f;
++    private const double SiteSpacing = 0.25;
++    private const int SitesFromCenterToEdge = 1;
+     private static readonly Cuboidf FullBlock = new Cuboidf(0, 0, 0, 1, 1, 1);
+     private const double RoomTolerance = 1e-9;
+     private const float KeptRadiusShareAboveFullBlock = 0.9f;
+@@ -66,7 +68,7 @@
+             SphereParticleSpawn request = SphereSmokeParticles.CreateSpawn(plan, random);
+             float requested = request.Radius;
+             SphereSpawnSites sites = new SphereSpawnSites();
+-            sites.Begin(parcel, requested);
++            sites.Begin(parcel, requested, plan.SpawnSiteSpacing);
+             for (int x = -1; x <= 1; x++)
+             for (int z = -1; z <= 1; z++)
+                 sites.AddObstacle(FullBlock, x, 0, z);
+@@ -172,12 +174,37 @@
+     public void Measuring_again_forgets_the_previous_parcels_obstacles()
+     {
+         SphereSpawnSites sites = Measured(new Vec3d(0.5, 0.5, 0.5), new Cuboidf(-1, -1, -1, 2, 2, 2));
+-        sites.Begin(new Vec3d(10.5, 0.5, 0.5), RequestedRadius);
++        sites.Begin(new Vec3d(10.5, 0.5, 0.5), RequestedRadius, SiteSpacing);
+         sites.Measure();
+ 
+         Assert.True(TryTake(sites, RequestedRadius, new Random(1), out _, out _));
+     }
+ 
++    [Fact]
++    public void Wider_site_spacing_places_particles_farther_out_but_within_its_reach()
++    {
++        double narrowReach = FurthestOffset(SiteSpacing);
++        double wideReach = FurthestOffset(SiteSpacing * 2);
++
++        Assert.True(wideReach > narrowReach);
++        Assert.True(wideReach <= SiteSpacing * 2 * (SitesFromCenterToEdge + 0.5) + RoomTolerance);
++    }
++
++    [Theory]
++    [InlineData(double.NaN)]
++    [InlineData(double.PositiveInfinity)]
++    [InlineData(-1.0)]
++    [InlineData(0.0)]
++    public void An_unusable_site_spacing_still_places_particles_near_the_parcel(double siteSpacing)
++    {
++        Vec3d parcel = new Vec3d(0.5, 0.5, 0.5);
++        SphereSpawnSites sites = Measured(parcel, siteSpacing);
++
++        Assert.True(TryTake(sites, RequestedRadius, new Random(1), out Vec3d position, out _));
++        Assert.True(double.IsFinite(position.X) && double.IsFinite(position.Y) && double.IsFinite(position.Z));
++        Assert.True(position.DistanceTo(parcel) < 1);
++    }
++
+     [Theory]
+     [InlineData(float.NaN)]
+     [InlineData(float.PositiveInfinity)]
+@@ -258,6 +285,22 @@
+         }
+     }
+ 
++    private static double FurthestOffset(double siteSpacing)
++    {
++        Vec3d parcel = new Vec3d(0.5, 0.5, 0.5);
++        SphereSpawnSites sites = Measured(parcel, siteSpacing);
++        Random random = new Random(1);
++        double furthest = 0;
++        for (int take = 0; take < TakesPerProperty; take++)
++        {
++            TryTake(sites, RequestedRadius, random, out Vec3d position, out _);
++            furthest = Math.Max(furthest, Math.Max(Math.Abs(position.X - parcel.X),
++                Math.Max(Math.Abs(position.Y - parcel.Y), Math.Abs(position.Z - parcel.Z))));
++        }
++
++        return furthest;
++    }
++
+     private static bool TryTake(SphereSpawnSites sites, float requestedRadius, Random random, out Vec3d position, out float radius)
+     {
+         bool placed = sites.TryTake(requestedRadius, random, out double x, out double y, out double z, out radius);
+@@ -267,8 +310,13 @@
+ 
+     private static SphereSpawnSites Measured(Vec3d parcel, params Cuboidf[] obstacles)
+     {
++        return Measured(parcel, SiteSpacing, obstacles);
++    }
++
++    private static SphereSpawnSites Measured(Vec3d parcel, double siteSpacing, params Cuboidf[] obstacles)
++    {
+         SphereSpawnSites sites = new SphereSpawnSites();
+-        sites.Begin(parcel, RequestedRadius);
++        sites.Begin(parcel, RequestedRadius, siteSpacing);
+         foreach (Cuboidf obstacle in obstacles) sites.AddObstacle(obstacle, 0, 0, 0);
+         sites.Measure();
+         return sites;
+--- a/RealSmoke.Tests/SphereSmokeParticlesTest.cs
++++ b/RealSmoke.Tests/SphereSmokeParticlesTest.cs
+@@ -683,6 +683,17 @@
+     }
+ 
+     [Fact]
++    public void A_parcel_with_more_smoke_places_its_particles_over_a_wider_range()
++    {
++        SphereParticlePlan small = SphereSmokeParticles.PlanSpheres(SmokeParcels.Parcel(amount: 4f));
++        SphereParticlePlan large = SphereSmokeParticles.PlanSpheres(SmokeParcels.Parcel(amount: 32f));
++        SphereParticlePlan empty = SphereSmokeParticles.PlanSpheres(SmokeParcels.Parcel(amount: 0f));
++
++        Assert.True(large.SpawnSiteSpacing > small.SpawnSiteSpacing);
++        Assert.True(empty.SpawnSiteSpacing > 0);
++    }
++
++    [Fact]
+     public void A_faint_parcel_spreads_as_wide_as_a_dense_one_with_the_same_amount()
+     {
+         SphereParticlePlan dense = SphereSmokeParticles.PlanSpheres(SmokeParcels.Parcel(amount: 32f));
+@@ -821,9 +832,10 @@
+         SmokeParcelReplica replica = SmokeParcels.Parcel();
+         Random random = new Random(7);
+         SphereSpawnSites sites = new SphereSpawnSites();
+-        sites.Begin(new Vec3d(replica.PositionX, replica.PositionY, replica.PositionZ), largestRadius: 1f);
+-        sites.Measure();
+         SphereParticlePlan plan = SphereSmokeParticles.PlanSpheres(replica);
++        sites.Begin(new Vec3d(replica.PositionX, replica.PositionY, replica.PositionZ), largestRadius: 1f,
++            plan.SpawnSiteSpacing);
++        sites.Measure();
+         SphereParticleSpawn warmed = SphereSmokeParticles.CreateSpawn(plan, random);
+         sites.TryPlace(ref warmed, random);
+ 
+--- a/.agents/PLAN.md
++++ b/.agents/PLAN.md
+@@ -636,7 +636,11 @@
+ follows the smoke the parcel holds rather than the particle count, since the count drops wherever
+ visibility thins the particles out, and a faint parcel would otherwise spread less than a dense one
+ of the same amount. The thickness preference controls spawn frequency only. `BaseDriftSpread` and
+-`DriftSpreadPerAmount` tune that formula.
++`DriftSpreadPerAmount` tune that formula. Where particles start follows the amount too: the 3×3×3
++grid of spawn sites is spaced at the parcel's `ParcelRadius` (`0.1 × ∛amount`), with jitter up to half
++a spacing, so a full parcel places particles up to 0.6 blocks out and a small one stays tight. The
++spacing never drops below one voxel, so a near-empty parcel does not stack its particles on one
++point. `SpawnSiteSpacingPerParcelRadius` and `SphereSpawnSites.MinimumSiteSpacing` tune it.
+ Each axis draws independently within plus or minus half that range. Separate draws remove the diagonal correlation and shared rise speed that
+ kept a batch moving together. Attached particles preserve these offsets as decaying local drift around
+ replicated velocity rather than the planned buoyant rise. Spawn variation has

@@ -30,6 +30,8 @@ uniform mat4 projectionMatrix;
 
 const float SquareHalfWidthInRadii = 0.5;
 const float SmallestSquareDivisor = 0.0001;
+// Matches particlesquad.fsh: alpha ramps to zero across the outer tenth of the quad's UV span.
+const float VanillaQuadEdgeInset = 0.1;
 
 // Mirrors SphereParticleOcclusion.BitFor. A particle's collision proxy stands in for its center alone,
 // so its surface overlaps the blocks around it and the depth buffer can only hide the part lying
@@ -241,6 +243,16 @@ void emit(vec4 shadedColor, float oitDepth)
 }
 
 
+// Measuring the overshoot as a length rounds the corners off the same way vanilla's does.
+float vanillaQuadEdgeFade(vec2 squarePosition)
+{
+	vec2 squareUv = squarePosition / (2.0 * SquareHalfWidthInRadii) + 0.5;
+	vec2 beyondInset = max(max(vec2(0.0), VanillaQuadEdgeInset - squareUv),
+		squareUv - (1.0 - VanillaQuadEdgeInset));
+	return clamp(1.0 - length(beyondInset) / VanillaQuadEdgeInset, 0.0, 1.0);
+}
+
+
 void drawParticleSurface()
 {
 	if (cameraProximityFade <= InvisibleCoverage)
@@ -283,7 +295,7 @@ void drawParticleSurface()
 
 		vec4 squareColor = vec4(mix(color.rgb, highlightColor.rgb, highlightColor.a)
 			* mix(SootCreaseShade, PaleCreaseShade, highlightColor.a),
-			color.a * cameraProximityFade);
+			color.a * cameraProximityFade * vanillaQuadEdgeFade(squarePosition));
 		emit(squareColor, squareClipPosition.z);
 		return;
 	}
