@@ -19,10 +19,19 @@ public static class CarriedSmokePlacement
     public const double ReleaseHeightAboveModel = 0.125;
 
     // Pitch, roll, step pitch, swimming bob and mounts move the plume by less than a parcel's own size.
-    public static void LoadBodyMatrix(float[] output, float bodyYaw, float shapeRotateYDegrees, float size)
+    public static void LoadBodyMatrix(float[] output, float bodyYaw, float shapeRotateYDegrees, float size) =>
+        LoadEntityModelMatrix(output, bodyYaw, 0, 0, 0, shapeRotateYDegrees, 0, size, 0);
+
+    // Mirrors EntityShapeRenderer.loadModelMatrix for an entity that is not climbing, swimming or mounted.
+    public static void LoadEntityModelMatrix(float[] output, float yaw, float pitch, float roll,
+        float shapeRotateXDegrees, float shapeRotateYDegrees, float shapeRotateZDegrees, float size, float pivotHeight)
     {
         Mat4f.Identity(output);
-        Mat4f.RotateY(output, output, bodyYaw + (ShapeFacingOffsetDegrees + shapeRotateYDegrees) * GameMath.DEG2RAD);
+        Mat4f.Translate(output, output, 0, pivotHeight, 0);
+        Mat4f.RotateX(output, output, pitch + shapeRotateXDegrees * GameMath.DEG2RAD);
+        Mat4f.RotateY(output, output, yaw + (ShapeFacingOffsetDegrees + shapeRotateYDegrees) * GameMath.DEG2RAD);
+        Mat4f.RotateZ(output, output, roll + shapeRotateZDegrees * GameMath.DEG2RAD);
+        Mat4f.Translate(output, output, 0, -pivotHeight, 0);
         Mat4f.Scale(output, output, size, size, size);
         Mat4f.Translate(output, output, -BodyCenterOffset, 0, -BodyCenterOffset);
     }

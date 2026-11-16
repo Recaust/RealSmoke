@@ -278,4 +278,46 @@ public class SmokeEmitterRulesTest
 
         Assert.Equal(0, allocated);
     }
+
+    [Theory]
+    [InlineData(float.NaN, 0)]
+    [InlineData(float.PositiveInfinity, 0)]
+    [InlineData(-3f, 0)]
+    [InlineData(0.4f, 0)]
+    [InlineData(2.6f, 3)]
+    [InlineData(1e12f, SmokeParcelLimits.MaximumAmount)]
+    public void A_variable_production_rounds_to_whole_smoke_no_more_than_one_parcel(float production, int expected)
+    {
+        Assert.Equal(expected, SmokeUtils.WholeSmokeProduction(production));
+    }
+
+    [Fact]
+    public void A_source_producing_nothing_stores_nothing_even_though_it_counts_as_small()
+    {
+        int storedSmoke = 0;
+
+        Assert.False(SmokeUtils.AccumulateCappedAtOneParcel(ref storedSmoke, 0, 1, () => 0));
+        Assert.Equal(0, storedSmoke);
+    }
+
+    [Fact]
+    public void A_source_that_never_goes_out_stores_at_most_one_parcel()
+    {
+        int storedSmoke = SmokeParcelLimits.MaximumAmount - 1;
+
+        Assert.True(SmokeUtils.AccumulateCappedAtOneParcel(ref storedSmoke, 1000, 1, () => 0));
+        Assert.Equal(SmokeParcelLimits.MaximumAmount, storedSmoke);
+    }
+
+    [Fact]
+    public void A_small_source_is_ready_to_release_once_it_holds_a_vent_of_smoke()
+    {
+        int storedSmoke = 0;
+        for (int tick = 1; tick < SmokeUtils.MinimumVentAmount; tick++)
+        {
+            Assert.False(SmokeUtils.AccumulateCappedAtOneParcel(ref storedSmoke, TorchProduction, 1, () => 0.99f));
+        }
+
+        Assert.True(SmokeUtils.AccumulateCappedAtOneParcel(ref storedSmoke, TorchProduction, 1, () => 0.99f));
+    }
 }

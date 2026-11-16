@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq.Expressions;
 using System.Reflection;
 using Vintagestory.GameContent;
@@ -38,6 +39,27 @@ public static class ReflectionHelper
         Func<object, T> openGetter = (Func<object, T>)OpenGettersByMember.GetOrAdd(
             (target.GetType(), name, typeof(T)), key => CompileOpenGetter<T>(key.Target, key.Member));
         return openGetter == null ? null : () => openGetter(target);
+    }
+
+    public static Func<float> CreateNumberGetter(object target, string name)
+    {
+        Func<float> floatGetter = CreateGetter<float>(target, name);
+        if (floatGetter != null) return floatGetter;
+
+        Func<int> intGetter = CreateGetter<int>(target, name);
+        return intGetter == null ? null : () => intGetter();
+    }
+
+    public static TGetter FirstGetter<TGetter>(IEnumerable<object> targets, Func<object, TGetter> createGetter)
+        where TGetter : Delegate
+    {
+        foreach (object target in targets)
+        {
+            TGetter getter = createGetter(target);
+            if (getter != null) return getter;
+        }
+
+        return null;
     }
 
     public static MethodInfo GetMethod(object target, string name, Type[] parameterTypes)

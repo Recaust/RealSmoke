@@ -170,11 +170,8 @@ public class SmokeEmitterConfigurator
         string temperatureFunction = _config.TemperatureFunction;
         return targetObject =>
         {
-            Func<float> floatGetter = ReflectionHelper.CreateGetter<float>(targetObject, temperatureFunction);
-            if (floatGetter != null) return () => SmokeTemperature(floatGetter());
-
-            Func<int> intGetter = ReflectionHelper.CreateGetter<int>(targetObject, temperatureFunction);
-            if (intGetter != null) return () => SmokeTemperature(intGetter());
+            Func<float> fireTemperature = ReflectionHelper.CreateNumberGetter(targetObject, temperatureFunction);
+            if (fireTemperature != null) return () => SmokeTemperature(fireTemperature());
 
             throw new InvalidOperationException(
                 $"Cannot find temperatureFunction '{temperatureFunction}' on {targetObject.GetType().Name}");

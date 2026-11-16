@@ -169,4 +169,35 @@ public class SmokeConfigReflectionTest
     {
         Assert.Equal(SmokeEmitterConfigurator.SmokeTemperature(0), SmokeEmitterConfigurator.SmokeTemperature(blockTemperature));
     }
+
+    [Fact]
+    public void A_number_getter_reads_float_and_int_members_as_floats()
+    {
+        Target target = new Target();
+
+        Assert.Equal(325.5f, ReflectionHelper.CreateNumberGetter(target, "Temperature")());
+        Assert.Equal(3f, ReflectionHelper.CreateNumberGetter(target, "Fuel")());
+    }
+
+    [Theory]
+    [InlineData("Active")]
+    [InlineData("Missing")]
+    [InlineData(null)]
+    public void A_number_getter_is_absent_for_a_member_that_is_not_a_number(string member)
+    {
+        Assert.Null(ReflectionHelper.CreateNumberGetter(new Target(), member));
+    }
+
+    [Fact]
+    public void A_number_getter_is_found_on_the_first_target_that_has_the_member()
+    {
+        Target first = new Target { Fuel = 7 };
+        Target second = new Target { Fuel = 9 };
+
+        Func<float> FuelOnFirst(params object[] targets) =>
+            ReflectionHelper.FirstGetter(targets, target => ReflectionHelper.CreateNumberGetter(target, "Fuel"));
+
+        Assert.Equal(7f, FuelOnFirst("no members", first, second)());
+        Assert.Null(FuelOnFirst("no members"));
+    }
 }

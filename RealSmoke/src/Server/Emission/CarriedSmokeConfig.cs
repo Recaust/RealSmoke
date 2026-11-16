@@ -19,7 +19,7 @@ public sealed class CarriedSmokeConfig
 {
     public const string AttributeKey = "realSmokeCarried";
     private const float ModelCenterCoordinate = 8;
-    private const int MinimumSmokeProduction = 1;
+    public const int MinimumSmokeProduction = 1;
 
     public int SmokeProduction { get; }
     public int SmokeTemperature { get; }
@@ -70,10 +70,7 @@ public sealed class CarriedSmokeConfig
         config = null;
         void Warn(string field, string problem) => warn($"RealSmoke: {AttributeKey}.{field} on {itemCode} {problem}.");
 
-        JToken production = attribute["smokeProduction"].Token;
-        if (production?.Type != JTokenType.Integer
-            || production.Value<long>() < MinimumSmokeProduction
-            || production.Value<long>() > int.MaxValue)
+        if (!TryReadSmokeProduction(attribute["smokeProduction"].Token, out int smokeProduction))
         {
             Warn("smokeProduction", $"must be a whole number of at least {MinimumSmokeProduction}; the item gives no smoke");
             return false;
@@ -106,7 +103,7 @@ public sealed class CarriedSmokeConfig
             Warn("element", "is only used when the item is worn, and 'when' does not include worn");
         }
 
-        config = new CarriedSmokeConfig((int)production.Value<long>(),
+        config = new CarriedSmokeConfig(smokeProduction,
             SmokeEmitterConfigurator.SmokeTemperature(temperature), when, emitFrom, element);
         return true;
     }
@@ -153,7 +150,19 @@ public sealed class CarriedSmokeConfig
         return true;
     }
 
-    private static bool TryReadFinite(JToken numberToken, out float number)
+    internal static bool TryReadSmokeProduction(JToken productionToken, out int smokeProduction)
+    {
+        smokeProduction = 0;
+        if (productionToken?.Type != JTokenType.Integer) return false;
+
+        long production = productionToken.Value<long>();
+        if (production < MinimumSmokeProduction || production > int.MaxValue) return false;
+
+        smokeProduction = (int)production;
+        return true;
+    }
+
+    internal static bool TryReadFinite(JToken numberToken, out float number)
     {
         number = 0;
         if (numberToken?.Type is not (JTokenType.Integer or JTokenType.Float)) return false;

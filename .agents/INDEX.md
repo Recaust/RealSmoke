@@ -364,6 +364,24 @@ a NAMES_WITHOUT_CODE entry in `.agents/tools/project_conventions.py`.
   attribute; `ModSystem` attaches it to dropped items and projectiles whose stack carries smoke as they
   spawn or load. The `DisableEquippedEmitters` server setting silences held and worn stacks while
   landed ones keep smoking. The JSON contract for other mods is `api_definitions.md`.
+- **Smoke from a moving entity** — `RealSmoke/src/Server/Emission/EntityBehaviorRealSmokeEmitter.cs`
+  (`realsmokeemitter`) makes an entity itself emit, for vehicles and machines that are entities rather
+  than blocks. Its behavior properties are parsed once per entity code by
+  `RealSmoke/src/Server/Emission/EntitySmokeEmitterConfig.cs` (`RealSmoke.Tests/EntitySmokeEmitterConfigTest.cs`).
+  `smokeProductionFunction`, `temperatureFunction` and `isSmoking` are bound in `AfterInitialized`
+  to the first of the entity and its behaviors that has the member (`ReflectionHelper.FirstGetter`).
+  `emitFrom` goes through `CarriedSmokePlacement.LoadEntityModelMatrix`, the client's entity model
+  matrix with yaw, pitch and roll (`RealSmoke.Tests/CarriedSmokePlacementTest.cs`). Accumulation and
+  release are shared with carried smoke through `SmokeUtils.AccumulateCappedAtOneParcel` and
+  `SmokeUtils.TryVentFromMovingSource` (`RealSmoke.Tests/SmokeEmitterRulesTest.cs`). The JSON contract is
+  `api_definitions.md`.
+- **Other mods reading smoke** — `RealSmoke/src/Server/Api/SmokeQueryApi.cs` publishes
+  `realsmoke:smokeAmountNear` and `realsmoke:isSmokeNear` into `ICoreAPI.ObjectCache` as plain `Func`
+  delegates from `ModSystem.StartServerSide` and withdraws them on dispose. Queries use the sphere
+  region `SmokeQuerySphere` in `RealSmoke/src/Server/Simulation/SmokeQueryRegion.cs`, are clamped to
+  `SmokeQueryApi.MaximumRadius`, and refuse any thread but the one they were published on.
+  `RealSmoke.Tests/SmokeQueryApiTest.cs` covers the sphere, input checks, the thread guard and the
+  published delegate types. The contract for other mods is `api_definitions.md`.
 - **Smoke composition** — `RealSmoke/src/Shared/SmokeContent.cs` is the renderer-safe carbon,
   moisture, and unburnt-content value type and performs amount-weighted mixing.
 - **Suppressing vanilla smoke** — three separate mechanisms, all of which have to agree.

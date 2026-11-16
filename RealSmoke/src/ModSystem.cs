@@ -1,3 +1,4 @@
+using System;
 using HarmonyLib;
 using RealSmoke.Config;
 using RealSmoke.Smoke.Simulation;
@@ -51,6 +52,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         api.RegisterEntity(EntitySmokeLegacy.ClassName, typeof(EntitySmokeLegacy));
         api.RegisterEntityBehaviorClass("entityasphyxiate", typeof(EntityBehaviorAsphyxiate));
         api.RegisterEntityBehaviorClass(EntityBehaviorRealSmokeCarried.Code, typeof(EntityBehaviorRealSmokeCarried));
+        api.RegisterEntityBehaviorClass(EntityBehaviorRealSmokeEmitter.Code, typeof(EntityBehaviorRealSmokeEmitter));
 
         api.RegisterBlockEntityBehaviorClass("BlockEntityBehaviorRealSmokeEmitter", typeof(BlockEntityBehaviorRealSmokeEmitter));
         api.RegisterBlockEntityBehaviorClass(BlockEntityBehaviorRealGasPump.ClassName, typeof(BlockEntityBehaviorRealGasPump));
@@ -103,6 +105,8 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         smokeController = new SmokeController(api);
         parcelReplicationChannel = api.Network.GetChannel(ParcelReplicationChannelName);
         replicationService = new SmokeParcelReplicationService(api, smokeController, parcelReplicationChannel);
+        new SmokeQueryApi(sphere => smokeController.GetSmokeAmount(sphere), Environment.CurrentManagedThreadId)
+            .Publish(api.ObjectCache);
         api.Event.RegisterGameTickListener(elapsedSeconds => serverSchedule.Advance(elapsedSeconds,
             smokeController.AdvanceServerSlice, replicationService.OnReplicationSliceTick,
             EmitterTickSchedule.Advance), SmokeServerSchedule.SliceMilliseconds);
@@ -122,6 +126,7 @@ public class ModSystem : Vintagestory.API.Common.ModSystem
         ClientConfigManager.UnloadModClientConfig();
         ConfigManager.UnloadModConfig();
         if (debugRenderer != null) capi?.Event.UnregisterRenderer(debugRenderer, EnumRenderStage.Opaque);
+        if (sapi != null) SmokeQueryApi.Withdraw(sapi.ObjectCache);
         smokeController?.Dispose();
         harmony?.UnpatchAll(HarmonyId);
         base.Dispose();

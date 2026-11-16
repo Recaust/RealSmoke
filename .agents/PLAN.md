@@ -749,6 +749,46 @@ so a long item worn on the back emits from the element it hangs on. Slot-specifi
 (saddle-style attachable slots) are internal to the engine and are not followed; the attribute's
 `element` names a parent explicitly.
 
+### 2.13 Smoke from moving entities
+
+**Status:** partial — built and unit tested, not yet checked in game.
+
+A locomotive, a steam cart or any other mod's entity can smoke on its own, without carrying a
+smoking item: `realsmokeemitter` is the entity counterpart of the block emitter. It shares carried
+smoke's source model, because both are a point that moves: a backlog capped at one parcel, release
+at a point with half the source's velocity, and the vent's upward kick. Production and temperature
+may be constants or members read every tick, since an engine's output varies with its throttle and
+firebox. A member is looked up on the entity first and then on each of its behaviors, since a mod
+is as likely to keep that state in a behavior as on its entity class; the lookup waits for
+`AfterInitialized`, because a behavior listed after this one does not exist yet in `Initialize`.
+A bad property or a member that cannot be found logs one warning per entity code and silences
+that entity, rather than throwing, because a throw in an entity behavior breaks that entity
+spawning at all.
+
+`emitFrom` is authored in the entity's own shape coordinates and placed through the client's
+entity model matrix, including pitch and roll about the middle of the selection box, so a train
+on a slope vents from its stack. Mounting, climbing and swimming bob are not reproduced; nor is
+the pose of an animated element.
+
+### 2.14 Other mods reading smoke
+
+**Status:** partial — built and unit tested, not yet checked in game; publishing into the object cache
+runs only in a live server.
+
+Another mod reads smoke through two delegates RealSmoke puts in `ICoreAPI.ObjectCache`, not through a
+RealSmoke type. A direct reference makes the caller fail to load when RealSmoke is missing and fail at the
+call when an older RealSmoke lacks a method; a keyed lookup with a type check turns both into an empty
+result, and keeps the caller from having to isolate RealSmoke types from the JIT. A key's delegate type is
+fixed for good, so a changed signature is a new key. That also rules out optional parameters, which a
+plain `Func` cannot carry: `isSmokeNear` takes its minimum explicitly, and treats one below 1 as 1 so that
+0 does not mean "always".
+
+The query is a sphere, the shape a caller means by "within", rather than the cylinder asphyxiation and
+pumps use. Its radius is clamped so a mistaken call cannot walk the whole index, non-finite input reports no
+smoke instead of reaching the index, and a call off the server main thread throws, since the parcel store
+is mutated there without locks. The amounts are the same smoke units every emitter uses; the API document
+gives reference points rather than a derived density.
+
 ## 3. Technical architecture
 
 **Status:** reference
@@ -888,6 +928,7 @@ There is no way around that: the code under test refers to engine types in its s
 
 - `RealSmoke/src/Server/Simulation/` — authoritative parcels, physics and collision.
 - `RealSmoke/src/Server/Emission/` — smoke production, venting, pumps and per-block configuration.
+- `RealSmoke/src/Server/Api/` — what other mods call to read smoke.
 - `RealSmoke/src/Client/Particles/` — smoke rendering and stock ember particles.
 - `RealSmoke/src/Client/VanillaSuppression/` — Harmony patches for vanilla client particles.
 - `RealSmoke/src/Client/Config/` — the one client-owned preference and its loader.

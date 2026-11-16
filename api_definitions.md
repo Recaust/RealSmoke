@@ -1,13 +1,15 @@
 # RealSmoke API
 
-Everything another mod does with RealSmoke is done in JSON: a patch onto the mod's own blocks, items or entities.
-No C# is needed and nothing has to be registered. There are three parts:
+Making smoke is done in JSON: a patch onto the mod's own blocks, items or entities. No C# is needed and nothing
+has to be registered. [Reading smoke](#querying-smoke) is done from C#, without referencing RealSmoke.dll.
+There are four ways to make smoke:
 
 | Part | Attach to | Makes |
 | --- | --- | --- |
 | [`BlockEntityBehaviorRealSmokeEmitter`](#block-emitter) | a block's `entityBehaviors` | smoke from a placed block while it burns |
 | [`BlockEntityBehaviorRealGasPump`](#gas-pump) | a block's `entityBehaviors` | a chimney section that moves smoke onward |
 | [`realSmokeCarried`](#carried-items) attribute | an item's or block's `attributes` | smoke from an item that is held, worn, dropped or thrown |
+| [`realsmokeemitter`](#entity-emitter) | an entity's `server.behaviors` | smoke from an entity itself, such as a train or a cart |
 
 The [`realsmokecarried`](#the-realsmokecarried-entity-behavior) entity behavior reads the carried attribute.
 RealSmoke attaches it to players, dropped items and projectiles itself. A mod adds it by hand only to its own creatures.
@@ -254,9 +256,141 @@ while its chunk isn't fully loaded. Whether a player is nearby makes no differen
 
 ---
 
+## Entity emitter
+
+The `realsmokeemitter` entity behavior makes an entity give off smoke itself, the way a block emitter
+does for a placed block. Use it for vehicles and machines that are entities: a locomotive's stack, a
+steam tractor. For a creature that only carries something burning, use [carried items](#carried-items)
+instead.
+
+The properties go on the behavior entry itself, next to its `code`.
+
+| Property | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `smokeProduction` | int | — | Smoke per tick (see [shared units](#shared-units)). At least 1. |
+| `smokeProductionFunction` | string | — | The name of a `float` or `int` member giving the smoke per tick, read every tick. Used when `smokeProduction` is absent. A fraction is rounded to the nearest whole unit, so a value under 0.5 makes no smoke that tick; a negative or non-finite value makes none; values above 64 count as 64. |
+| `temperature` | number | — | A constant fire temperature in °C. |
+| `temperatureFunction` | string | — | The name of a `float` or `int` member giving the fire temperature, read every tick. Used when `temperature` is absent. |
+| `isSmoking` | string | *always smoking* | The name of a `bool` member. Smoke is made only while it is `true`. |
+| `emitFrom` | `{x, y, z}` | *top center of the selection box* | Where the smoke comes from, in the entity's own shape coordinates (see below). |
+
+One of `smokeProduction` and `smokeProductionFunction` is needed, and one of `temperature` and
+`temperatureFunction`. When both of a pair are given, the constant is used.
+
+**Where a named member is looked for.** Each name is a property, field or no-argument method. It is looked
+for first on the entity's own class, then on each of its behaviors in the order they are listed, and the
+first that has a member of that name and type is used. So a mod can keep its throttle and firebox state on
+its entity class or in a behavior of its own, and either works. Non-public members are found too.
+
+**`emitFrom`** is in the coordinates the entity's shape file is written in, where 16 is one block and the
+entity's position is at `{8, 0, 8}`. It is moved through the same transform the client draws the entity
+with: the entity's yaw, pitch and roll, the shape's `rotateX`/`rotateY`/`rotateZ`, and its client `size`. So a
+point read off the chimney element of the shape stays on the chimney as the train turns and climbs. Pitch
+and roll turn about the middle of the selection box's height, as the engine's renderer does. The pose of an
+animated element is not followed.
+
+Smoke starts an eighth of a block above that point and leaves with half the entity's velocity plus a vent's
+upward push, as [carried smoke](#carried-items) does. The emitter never goes out, so while its smoke can't be
+released (the point is inside a solid block, say) its store stops growing at one parcel (64).
+
+**Invalid values.** A bad property never crashes the game. The entity gives no smoke and the server log gets
+one warning per entity code, naming the field, when: a production or temperature is missing or of the wrong
+type; `smokeProduction` is below 1 or not a whole number; `emitFrom` has a missing or non-finite coordinate;
+or a named member is on neither the entity nor any of its behaviors with the right type.
+
+```json
+{
+  "file": "mymod:entities/locomotive.json", "op": "addmerge", "path": "/server/behaviors",
+  "value": [{
+    "code": "realsmokeemitter",
+    "smokeProductionFunction": "SmokePerSecond",
+    "temperatureFunction": "FireboxTemperature",
+    "isSmoking": "IsFired",
+    "emitFrom": { "x": 8, "y": 58, "z": 34 }
+  }]
+}
+```
+
+Like every RealSmoke source, it gives no smoke while RealSmoke is disabled or while its chunk isn't fully
+loaded, and `DisableSmallEmitters` silences it on any tick its production is 1 or 2.
+
+---
+
+## Querying smoke
+
+A server-side mod can ask how much smoke is near a point, for example a block entity that checks every few
+seconds whether smoke is within 1.25 blocks of it. RealSmoke publishes two functions into the game's
+`api.ObjectCache` when the server starts:
+
+| Key | Type | Returns |
+| --- | --- | --- |
+| `realsmoke:smokeAmountNear` | `Func<double, double, double, double, int>` | the smoke amount within `radius` of `(x, y, z)` |
+| `realsmoke:isSmokeNear` | `Func<double, double, double, double, int, bool>` | whether that amount is at least `minimumAmount` |
+
+The arguments are `x, y, z, radius`, then `minimumAmount` for `isSmokeNear`.
+
+```csharp
+// In a server-side block entity's Initialize: nothing from RealSmoke needs to be referenced.
+Func<double, double, double, double, int, bool> isSmokeNear = null;
+if (Api.Side == EnumAppSide.Server
+    && Api.ObjectCache.TryGetValue("realsmoke:isSmokeNear", out object found))
+{
+    isSmokeNear = found as Func<double, double, double, double, int, bool>;
+}
+
+// Then, every few seconds:
+bool smoky = isSmokeNear != null && isSmokeNear(Pos.X + 0.5, Pos.Y + 0.5, Pos.Z + 0.5, 1.25, 1);
+```
+
+**Why it works this way.** If your mod calls a RealSmoke class directly, it fails to load when RealSmoke is
+missing, and it fails at the call when an older RealSmoke lacks the method. A lookup by key with a type check
+just comes back empty in both cases, with no reference to add and no load order to get right. A published
+key's type never changes. A future signature gets a new key, so code written against these keeps working.
+
+**Rules that keep it safe:**
+
+- **Server only.** The keys exist only on the server. On a client the lookup comes back empty, the same as
+  when RealSmoke isn't installed, so a missing key doesn't mean RealSmoke is absent from the server.
+- **Main thread only.** Smoke is simulated on the server main thread. A call from any other thread throws
+  `InvalidOperationException` instead of reading smoke mid-update. Block entity and entity ticks, game tick
+  listeners and chat commands all run on the main thread.
+- **Coordinates are world coordinates.** A `BlockPos` is the block's corner. Add 0.5 to each axis for its center.
+- **The region is a sphere.** It counts every smoke parcel whose center lies within `radius`. A parcel is a
+  blob of gas, so a thin wisp centered just outside the radius isn't counted.
+- **Bad input reports no smoke.** A negative or non-finite radius, or a non-finite coordinate, returns 0
+  (`false`). A radius above 16 blocks is treated as 16.
+- **`minimumAmount` below 1 counts as 1**, so 0 means "any smoke", never "always".
+- While RealSmoke is disabled there is no smoke, so every query returns 0.
+
+**What the numbers mean.** Amounts are in the units of [shared units](#shared-units). One parcel holds at
+most 64, a torch makes 1 a second and a firepit 8. A player starts choking at 8 within about a block of their eyes.
+
+**Cost.** A query looks up nearby parcels in a spatial index and makes no allocation, so polling every few
+seconds from many blocks is cheap. Offset each caller's first poll by a random fraction of the interval so
+that a hundred blocks placed together don't all query on the same tick.
+
+### Checking which version is installed
+
+To test for a feature, check its key. That is the question you mean, and it is answered correctly for
+pre-releases too. To require a version, for example for a bug fix, compare with the game's own `SemVer`:
+
+```csharp
+using ProperVersion;
+
+Mod realSmoke = api.ModLoader.GetMod("realsmoke");
+bool atLeast = realSmoke != null
+    && SemVer.TryParse(realSmoke.Info.Version, out SemVer installed)
+    && installed >= SemVer.Parse("2.1.0-pre.1");
+```
+
+Compare against the first pre-release that has what you need, not the release. Under semantic versioning
+`2.1.0-pre.3` sorts *below* `2.1.0`, so `>= 2.1.0` rejects every 2.1 pre-release.
+
+---
+
 ## Known limits
 
-Carried smoke is built and unit tested but has not yet been checked in game; held placement, worn placement and
+The entity emitter is built and unit tested but has not yet been checked in game. Carried smoke is built and unit tested but has not yet been checked in game; held placement, worn placement and
 landed projectiles are unverified. The design reasoning is in `.agents/PLAN.md` section 2.12.
 
 Worn smoke is placed on the pose of the element the item hangs from. The wearable's own offset inside its shape is

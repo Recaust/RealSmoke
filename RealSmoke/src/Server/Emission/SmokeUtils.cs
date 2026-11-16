@@ -80,6 +80,25 @@ public static class SmokeUtils
             smokeProduction * ReleaseAfterProductionTicks, MinimumVentAmount, SmokeParcelLimits.MaximumAmount / 2);
     }
 
+    public static int WholeSmokeProduction(float smokeProduction)
+    {
+        if (!float.IsFinite(smokeProduction) || smokeProduction <= 0) return 0;
+        return (int)MathF.Round(Math.Min(smokeProduction, SmokeParcelLimits.MaximumAmount));
+    }
+
+    public static bool AccumulateCappedAtOneParcel(ref int storedSmoke, int baseSmokeProduction, float smokeMultiplier,
+        Func<float> nextRandom)
+    {
+        if (baseSmokeProduction <= 0) return false;
+
+        int smokeProduction = SmokeProduction(baseSmokeProduction, smokeMultiplier);
+        int producedSmoke = IsSmallEmitter(baseSmokeProduction)
+            ? SmallEmitterProduction(storedSmoke, nextRandom)
+            : smokeProduction;
+        storedSmoke = Math.Min(storedSmoke + producedSmoke, SmokeParcelLimits.MaximumAmount);
+        return HasEnoughToRelease(storedSmoke, smokeProduction);
+    }
+
     public static bool MultiVentMayHoldBack(int storedSmoke, int smokeProduction)
     {
         return storedSmoke < GameMath.Clamp(
@@ -192,6 +211,15 @@ public static class SmokeUtils
         return Release(controller, random, new SmokeQueryCylinder(point, NearbyParcelRange, NearbyParcelRange),
             new FastVec3d(point.X, point.Y, point.Z), velocity, temperature, SmokeParcelLimits.MaximumAmount, content,
             false, ref releasableSmoke);
+    }
+
+    public static bool TryVentFromMovingSource(IBlockAccessor blockAccessor, SmokeController controller, Random random,
+        Vec3d modelTop, Vec3d sourceMotion, int temperature, ref int releasableSmoke)
+    {
+        modelTop.Y += CarriedSmokePlacement.ReleaseHeightAboveModel;
+        return TryVentAtPoint(blockAccessor, controller, random, modelTop,
+            CarriedSmokePlacement.ReleaseVelocity(sourceMotion.X, sourceMotion.Y, sourceMotion.Z), temperature,
+            ContentAtTemperature(temperature), ref releasableSmoke);
     }
 
     private static bool Release<TRegion>(SmokeController controller, Random random, in TRegion ventRegion,

@@ -86,3 +86,38 @@ public readonly struct SmokeQueryBox : ISmokeQueryRegion
             && z >= MinZ && z <= MaxZ;
     }
 }
+
+public readonly struct SmokeQuerySphere : ISmokeQueryRegion
+{
+    private readonly double centerY;
+    private readonly double radius;
+    private readonly double radiusSquared;
+
+    public SmokeQuerySphere(double centerX, double centerY, double centerZ, double radius)
+    {
+        if (radius < 0) throw new ArgumentOutOfRangeException(nameof(radius));
+
+        CenterX = centerX;
+        this.centerY = centerY;
+        CenterZ = centerZ;
+        this.radius = radius;
+        radiusSquared = radius * radius;
+    }
+
+    public double MinX => CenterX - radius;
+    public double MinY => centerY - radius;
+    public double MinZ => CenterZ - radius;
+    public double MaxX => CenterX + radius;
+    public double MaxY => centerY + radius;
+    public double MaxZ => CenterZ + radius;
+    public double CenterX { get; }
+    public double CenterZ { get; }
+
+    public bool Contains(double x, double y, double z)
+    {
+        double xDistance = x - CenterX;
+        double yDistance = y - centerY;
+        double zDistance = z - CenterZ;
+        return xDistance * xDistance + yDistance * yDistance + zDistance * zDistance <= radiusSquared;
+    }
+}

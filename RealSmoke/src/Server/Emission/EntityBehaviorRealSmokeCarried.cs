@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using RealSmoke.Config;
-using RealSmoke.Smoke;
 using RealSmoke.Smoke.Simulation;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
@@ -192,27 +191,13 @@ public class EntityBehaviorRealSmokeCarried : EntityBehavior
         return config;
     }
 
-    private bool Accumulate(int sourceIndex, CarriedSmokeConfig config)
-    {
-        int storedSmoke = storedSmokeBySource[sourceIndex];
-        int smokeProduction = SmokeUtils.SmokeProduction(config.SmokeProduction, RealSmokeConfig.Instance.SmokeMultiplier);
-        int producedSmoke = SmokeUtils.IsSmallEmitter(config.SmokeProduction)
-            ? SmokeUtils.SmallEmitterProduction(storedSmoke, sapi.World.Rand.NextSingle)
-            : smokeProduction;
-        // A carried source never goes out, so a vent that stays crowded must not build an endless backlog.
-        storedSmoke = Math.Min(storedSmoke + producedSmoke, SmokeParcelLimits.MaximumAmount);
-        storedSmokeBySource[sourceIndex] = storedSmoke;
-        return SmokeUtils.HasEnoughToRelease(storedSmoke, smokeProduction);
-    }
+    private bool Accumulate(int sourceIndex, CarriedSmokeConfig config) =>
+        SmokeUtils.AccumulateCappedAtOneParcel(ref storedSmokeBySource[sourceIndex], config.SmokeProduction,
+            RealSmokeConfig.Instance.SmokeMultiplier, sapi.World.Rand.NextSingle);
 
-    private void Release(int sourceIndex, CarriedSmokeConfig config)
-    {
-        Vec3d motion = entity.Pos.Motion;
-        EmitPoint.Y += CarriedSmokePlacement.ReleaseHeightAboveModel;
-        SmokeUtils.TryVentAtPoint(sapi.World.BlockAccessor, smokeController, sapi.World.Rand, EmitPoint,
-            CarriedSmokePlacement.ReleaseVelocity(motion.X, motion.Y, motion.Z), config.SmokeTemperature,
-            SmokeUtils.ContentAtTemperature(config.SmokeTemperature), ref storedSmokeBySource[sourceIndex]);
-    }
+    private void Release(int sourceIndex, CarriedSmokeConfig config) =>
+        SmokeUtils.TryVentFromMovingSource(sapi.World.BlockAccessor, smokeController, sapi.World.Rand, EmitPoint,
+            entity.Pos.Motion, config.SmokeTemperature, ref storedSmokeBySource[sourceIndex]);
 
     private IAnimator PosedAnimator() => entity.requirePosesOnServer ? entity.AnimManager?.Animator : null;
 

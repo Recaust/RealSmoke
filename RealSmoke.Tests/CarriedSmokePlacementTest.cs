@@ -207,4 +207,45 @@ public class CarriedSmokePlacementTest
         Assert.Equal(stillRelease.Y, velocity.Y);
         Assert.Equal(stillRelease.Z, velocity.Z);
     }
+
+    private static float[] EntityMatrix(float pitch, float roll, float pivotHeight)
+    {
+        float[] matrix = Mat4f.Create();
+        CarriedSmokePlacement.LoadEntityModelMatrix(matrix, yaw: 0.3f, pitch, roll,
+            shapeRotateXDegrees: 0, shapeRotateYDegrees: 0, shapeRotateZDegrees: 0, size: 1, pivotHeight);
+        return matrix;
+    }
+
+    [Fact]
+    public void Pitching_and_rolling_an_entity_turns_its_model_about_the_middle_of_its_selection_box()
+    {
+        const float pivotHeight = 1.5f;
+        Vec3f pivot = new Vec3f(8, pivotHeight * CarriedSmokePlacement.ModelUnitsPerBlock, 8);
+
+        (double x, double y, double z) = Place(EntityMatrix(pitch: 0.7f, roll: -0.4f, pivotHeight), pivot);
+
+        Assert.Equal(0, x, Tolerance);
+        Assert.Equal(pivotHeight, y, Tolerance);
+        Assert.Equal(0, z, Tolerance);
+    }
+
+    [Fact]
+    public void Rolling_an_entity_upside_down_puts_a_point_above_its_pivot_below_it()
+    {
+        const float pivotHeight = 1;
+        Vec3f chimneyTop = new Vec3f(8, 3 * CarriedSmokePlacement.ModelUnitsPerBlock, 8);
+
+        (double _, double upright, double _) = Place(EntityMatrix(pitch: 0, roll: 0, pivotHeight), chimneyTop);
+        (double _, double overturned, double _) = Place(EntityMatrix(pitch: 0, roll: MathF.PI, pivotHeight), chimneyTop);
+
+        Assert.Equal(3, upright, Tolerance);
+        Assert.Equal(-1, overturned, Tolerance);
+    }
+
+    [Fact]
+    public void A_non_finite_entity_pitch_is_reported_rather_than_placed()
+    {
+        Assert.False(CarriedSmokePlacement.TryTransformModelPoint(
+            EntityMatrix(pitch: float.NaN, roll: 0, pivotHeight: 1), ModelCenter, out _, out _, out _));
+    }
 }
