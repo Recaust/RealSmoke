@@ -29,6 +29,12 @@ jobs:
           echo "VINTAGE_STORY=$VS_DIR" >> "$GITHUB_ENV"
           echo "Found VINTAGE_STORY at: $VS_DIR"
 
+      - name: Inspect BlockEntityBeeHiveKiln
+        run: |
+          dotnet tool install -g ilspycmd
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          ilspycmd -t Vintagestory.GameContent.BlockEntityBeeHiveKiln "$VINTAGE_STORY/Mods/VSSurvivalMod.dll"
+
       - name: Build RealSmoke
         run: |
           CSPROJ=$(find . -name 'RealSmoke.csproj' | head -n 1)
