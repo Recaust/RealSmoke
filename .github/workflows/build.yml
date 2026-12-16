@@ -20,29 +20,43 @@ jobs:
 
       - name: Download Vintage Story 1.23.0-pre.4
         run: |
-          mkdir -p vs
-          URL=$(curl -fsSL "https://info.vintagestory.at/v1dot23" | grep -oE 'https://[^"]+server[^"]+1\.23\.0-pre\.4\.tar\.gz' | head -n 1)
+          set -euo pipefail
+          mkdir -p "$HOME/vs_download"
+          URL=$(curl -fsSL https://api.vintagestory.at/unstable.json | jq -r '."1.23.0-pre.4".linux.urls.cdn // ."1.23.0-pre.4".linuxserver.urls.cdn // empty')
+          if [ -z "$URL" ]; then
+            echo "ERROR: Could not find download URL for 1.23.0-pre.4"
+            exit 1
+          fi
           echo "Downloading: $URL"
-          curl -fL "$URL" -o vs.tar.gz
-          tar -xzf vs.tar.gz -C vs
-          ls -la vs/VintagestoryAPI.dll
+          curl -fL "$URL" -o "$HOME/vs_download/vs.tar.gz"
+          tar -xzf "$HOME/vs_download/vs.tar.gz" -C "$HOME/vs_download"
+          API_DLL=$(find "$HOME/vs_download" -iname 'VintagestoryAPI.dll' | head -n 1)
+          if [ -z "$API_DLL" ]; then
+            echo "ERROR: VintagestoryAPI.dll not found in archive"
+            ls -la "$HOME/vs_download"
+            exit 1
+          fi
+          VS_DIR=$(dirname "$API_DLL")
+          echo "VINTAGE_STORY=$VS_DIR" >> "$GITHUB_ENV"
+          echo "Found VINTAGE_STORY at: $VS_DIR"
 
       - name: Inspect BlockEntityBeeHiveKiln
         run: |
+          set -euo pipefail
           dotnet tool install -g ilspycmd
           export PATH="$PATH:$HOME/.dotnet/tools"
-          ilspycmd -t Vintagestory.GameContent.BlockEntityBeeHiveKiln "$VINTAGE_STORY/Mods/VSSurvivalMod.dll"
+          SURVIVAL_DLL=$(find "$VINTAGE_STORY" -iname 'VSSurvivalMod.dll' | head -n 1)
+          echo "Inspecting: $SURVIVAL_DLL"
+          ilspycmd -t Vintagestory.GameContent.BlockEntityBeeHiveKiln "$SURVIVAL_DLL"
 
       - name: Build RealSmoke
         run: |
           CSPROJ=$(find . -name 'RealSmoke.csproj' | head -n 1)
-          echo "Building: $CSPROJ"
           dotnet build "$CSPROJ" -c Release
 
       - name: Package Mod Zip
         run: |
           MOD_DIR=$(find . -type d -path '*/bin/Release/Mods/mod' | head -n 1)
-          echo "Packaging from: $MOD_DIR"
           (cd "$MOD_DIR" && zip -r "$GITHUB_WORKSPACE/realsmoke_1.23.0-pre.4.zip" . -x "*.pdb" "*.xml")
 
       - name: Upload Artifact
