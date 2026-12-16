@@ -1,0 +1,48 @@
+name: Build RealSmoke (1.23.0-pre.4)
+
+on:
+  push:
+    branches: [ rs_v2, main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download Vintage Story 1.23.0-pre.4
+        run: |
+          mkdir -p "$HOME/vs_download"
+          URL=$(curl -fsSL https://api.vintagestory.at/unstable.json | jq -r '."1.23.0-pre.4".linux.urls.cdn')
+          echo "Downloading: $URL"
+          curl -fL "$URL" -o "$HOME/vs_download/vs.tar.gz"
+          tar -xzf "$HOME/vs_download/vs.tar.gz" -C "$HOME/vs_download"
+          VS_DIR=$(dirname "$(find "$HOME/vs_download" -name 'VintagestoryAPI.dll' | head -n 1)")
+          echo "VINTAGE_STORY=$VS_DIR" >> "$GITHUB_ENV"
+          echo "Found VINTAGE_STORY at: $VS_DIR"
+
+      - name: Build RealSmoke
+        run: |
+          CSPROJ=$(find . -name 'RealSmoke.csproj' | head -n 1)
+          echo "Building: $CSPROJ"
+          dotnet build "$CSPROJ" -c Release
+
+      - name: Package Mod Zip
+        run: |
+          MOD_DIR=$(find . -type d -path '*/bin/Release/Mods/mod' | head -n 1)
+          echo "Packaging from: $MOD_DIR"
+          (cd "$MOD_DIR" && zip -r "$GITHUB_WORKSPACE/realsmoke_1.23.0-pre.4.zip" . -x "*.pdb" "*.xml")
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: realsmoke-1.23.0-pre.4
+          path: realsmoke_1.23.0-pre.4.zip
