@@ -36,8 +36,9 @@ jobs:
 
       - name: Package Mod Zip
         run: |
-          MOD_DIR=$(find . -type d -path '*/bin/Release/Mods/mod' | head -n 1)
-          (cd "$MOD_DIR" && zip -r "$GITHUB_WORKSPACE/realsmoke_1.23.0-pre.4.zip" . -x "*.pdb" "*.xml")
+          MOD_DIR=$(find . -type d -path '*/bin/Release/Mods/mod/net10.0' | head -n 1)
+          ls -la "$MOD_DIR"
+          (cd "$MOD_DIR" && zip -r "$GITHUB_WORKSPACE/realsmoke_1.23.0-pre.4.zip" . -x "*.pdb" "*.xml" "*.deps.json")
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
