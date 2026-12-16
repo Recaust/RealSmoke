@@ -255,7 +255,7 @@ public class EntityBehaviorRealSmokeCarried : EntityBehavior
     private Shape WearableShape(ItemStack stack)
     {
         CollectibleObject collectible = stack.Collectible;
-        CompositeShape compositeShape = IAttachableToEntity.FromCollectible(collectible)?.GetAttachedShape(stack, "")
+        CompositeShape compositeShape = IAttachableToEntity.FromCollectible(collectible)?.GetAttachedShape(stack, entity, "")
             ?? (collectible as Item)?.Shape
             ?? (collectible as Block)?.Shape;
         return compositeShape?.Base == null
