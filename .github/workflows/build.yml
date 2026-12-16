@@ -28,15 +28,6 @@ jobs:
           VS_DIR=$(dirname "$(find vs -name 'VintagestoryAPI.dll' | head -n 1)")
           ls -la "$VS_DIR/Lib/OpenTK.Graphics.dll"
           echo "VINTAGE_STORY=$GITHUB_WORKSPACE/$VS_DIR" >> "$GITHUB_ENV"
-  
-      - name: Inspect BlockEntityStoneCoffin
-        run: |
-          dotnet tool install -g ilspycmd
-          export PATH="$PATH:$HOME/.dotnet/tools"
-          ilspycmd -t Vintagestory.GameContent.BlockEntityStoneCoffin "$VINTAGE_STORY/Mods/VSSurvivalMod.dll" > coffin.cs
-          grep -n "Tick" coffin.cs
-          echo "=== PARTICLES ==="
-          grep -n -C 20 -i "smoke\|particle" coffin.cs
 
       - name: Build RealSmoke
         run: |
