@@ -21,12 +21,13 @@ jobs:
       - name: Download Vintage Story 1.23.0-pre.4
         run: |
           mkdir -p vs
-          URL=$(curl -fsSL "https://info.vintagestory.at/v1dot23" | grep -oE 'https://[^"]+server[^"]+1\.23\.0-pre\.4\.tar\.gz' | head -n 1)
+          URL=$(curl -fsSL "https://info.vintagestory.at/v1dot23" | grep -oE 'https://[^"]+client[^"]+linux[^"]+1\.23\.0-pre\.4\.tar\.gz' | head -n 1)
           echo "Downloading: $URL"
           curl -fL "$URL" -o vs.tar.gz
           tar -xzf vs.tar.gz -C vs
-          ls -la vs/VintagestoryAPI.dll
-          echo "VINTAGE_STORY=$GITHUB_WORKSPACE/vs" >> "$GITHUB_ENV"
+          VS_DIR=$(dirname "$(find vs -name 'VintagestoryAPI.dll' | head -n 1)")
+          ls -la "$VS_DIR/Lib/OpenTK.Graphics.dll"
+          echo "VINTAGE_STORY=$GITHUB_WORKSPACE/$VS_DIR" >> "$GITHUB_ENV"
 
       - name: Build RealSmoke
         run: |
