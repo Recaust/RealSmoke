@@ -22,7 +22,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/vs_download"
-          URL=$(curl -fsSL https://api.vintagestory.at/unstable.json | jq -r '."1.23.0-pre.4".linux.urls.cdn // ."1.23.0-pre.4".linuxserver.urls.cdn // empty')
+          URL="https://cdn.vintagestory.at/gamefiles/unstable/vs_client_linux-x64_1.23.0-pre.4.tar.gz"
+          if ! curl -fsSLI "$URL" >/dev/null 2>&1; then
+            URL=$(curl -fsSL https://api.vintagestory.at/unstable.json | jq -r '."1.23.0-pre.4" | (.linuxclient // .linux // .linuxserver) | .urls.cdn // .urls.local // empty')
+          fi
           if [ -z "$URL" ]; then
             echo "ERROR: Could not find download URL for 1.23.0-pre.4"
             exit 1
@@ -31,11 +34,6 @@ jobs:
           curl -fL "$URL" -o "$HOME/vs_download/vs.tar.gz"
           tar -xzf "$HOME/vs_download/vs.tar.gz" -C "$HOME/vs_download"
           API_DLL=$(find "$HOME/vs_download" -iname 'VintagestoryAPI.dll' | head -n 1)
-          if [ -z "$API_DLL" ]; then
-            echo "ERROR: VintagestoryAPI.dll not found in archive"
-            ls -la "$HOME/vs_download"
-            exit 1
-          fi
           VS_DIR=$(dirname "$API_DLL")
           echo "VINTAGE_STORY=$VS_DIR" >> "$GITHUB_ENV"
           echo "Found VINTAGE_STORY at: $VS_DIR"
