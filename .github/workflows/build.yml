@@ -28,15 +28,6 @@ jobs:
           ls -la vs/VintagestoryAPI.dll
           echo "VINTAGE_STORY=$GITHUB_WORKSPACE/vs" >> "$GITHUB_ENV"
 
-      - name: Inspect BlockEntityBeeHiveKiln
-        run: |
-          dotnet tool install -g ilspycmd
-          export PATH="$PATH:$HOME/.dotnet/tools"
-          ilspycmd -t Vintagestory.GameContent.BlockEntityBeeHiveKiln "$VINTAGE_STORY/Mods/VSSurvivalMod.dll" > kiln.cs
-          grep -n "Tick" kiln.cs
-          echo "=== SMOKE PARTICLES ==="
-          grep -n -C 25 "smokeParticles" kiln.cs
-
       - name: Build RealSmoke
         run: |
           CSPROJ=$(find . -name 'RealSmoke.csproj' | head -n 1)
